@@ -1,0 +1,43 @@
+<!doctype html><html lang="en"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'">
+<title>Span</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<main>
+<header><div class="brand"><i></i>Span</div><span id="status">Starting…</span></header>
+<div id="warning" role="alert" hidden></div>
+<section id="pair">
+<h1>Connect your computers</h1>
+<p>Open Span on both computers using the same private network.</p>
+<div id="devices"></div>
+<div id="match" hidden><p>Verify this code on both screens before pairing.</p><strong id="code"></strong>
+<div class="row"><button id="confirm">Codes match</button><button id="reject" class="plain">Decline</button></div></div>
+</section>
+<section id="linked" hidden>
+<h1 id="heading">Workspace</h1>
+<div class="row"><div class="grow"><h2>Live window</h2><p id="session">Keep the original app open and visible.</p></div>
+<button id="pick">Choose window</button><button id="stop" hidden>Return window</button></div>
+<div class="row" id="choices" hidden><select id="windows" aria-label="Window to share"></select><button id="share">Share</button></div>
+<label><input type="checkbox" id="input">Allow remote control of the shared window</label>
+<label><input type="checkbox" id="audio">Share all system audio, including other apps</label>
+<hr>
+<h2>Display arrangement</h2>
+<div class="row"><select id="display" aria-label="Local display"></select><span>Peer is on my</span>
+<select id="side" aria-label="Peer position"><option>right</option><option>left</option><option>top</option><option>bottom</option></select></div>
+<label><input type="checkbox" id="drag">Offer a window when dragged to this edge</label>
+<label><input type="checkbox" id="control">Allow full desktop control across the edge</label>
+<p id="edge">Enable on both computers. Escape returns control.</p>
+<hr>
+<h2>Clipboard & files</h2>
+<label><input type="checkbox" id="clip">Sync new text and images, which may include secrets</label>
+<div id="drop">Drop a file or folder here to offer a copy</div>
+<div class="row" id="transfer" hidden><span id="progress" class="grow"></span><button id="accept">Receive</button><button id="out" draggable="true">Drag out</button><button id="cancel" class="plain">Cancel</button></div>
+</section>
+<section>
+<div class="row"><h2 class="grow">Diagnostics</h2><button class="plain" id="fixture">Open test pattern</button></div>
+<p id="permissions"></p><p id="diagnostics"></p>
+<div class="row"><button class="plain" id="network">Disconnect</button><button id="forget" class="plain">Forget device</button><span class="grow"></span><span id="shortcut">Ctrl + Shift + Esc to release</span></div>
+</section>
+</main>
+<script src="desk.js"></script>
+</body></html>

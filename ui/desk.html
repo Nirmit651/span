@@ -3,124 +3,226 @@
   <meta charset="utf-8" />
   <meta
     http-equiv="Content-Security-Policy"
-    content="default-src 'none'; script-src 'self'; style-src 'self'"
+    content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'"
   />
-  <title>Span</title>
+  <title>Workspace</title>
   <link rel="stylesheet" href="style.css" />
   <body>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="gear" viewBox="0 0 24 24">
+        <path
+          d="m9.6 2-.5 2.5-2 .99-2.35-.84L2.3 8.8 4.2 10.5v3L2.3 15.2l2.45 4.15 2.35-.84 2 .99.5 2.5h4.8l.5-2.5 2-.99 2.35.84 2.45-4.15-1.9-1.7v-3l1.9-1.7-2.45-4.15-2.35.84-2-.99L14.4 2z"
+        />
+        <circle cx="12" cy="12" r="3.6" />
+      </symbol>
+      <symbol id="swap" viewBox="0 0 24 24"><path d="M3 8h17l-4-4m5 12H4l4 4" /></symbol>
+      <symbol id="arrangeIcon" viewBox="0 0 24 24">
+        <rect x="2" y="6" width="9" height="12" rx="2" />
+        <rect x="14" y="3" width="8" height="12" rx="2" />
+      </symbol>
+      <symbol id="windowIcon" viewBox="0 0 24 24">
+        <rect x="2" y="4" width="20" height="16" rx="2.5" />
+        <path d="M2 9h20M6 6.5h.1M9 6.5h.1" />
+      </symbol>
+      <symbol id="folder" viewBox="0 0 24 24">
+        <path
+          d="M2 18V6a2 2 0 0 1 2-2h5l3 3h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2ZM2 10h20"
+        />
+      </symbol>
+      <symbol id="dragIcon" viewBox="0 0 24 24">
+        <path
+          d="M11 20H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4M2 9h18M12 12l3.3 9 1.8-3.8L21 15zM17.3 17.5 21 21"
+        />
+      </symbol>
+      <symbol id="mouse" viewBox="0 0 24 24">
+        <rect x="5" y="2" width="14" height="20" rx="7" />
+        <path d="M12 6v4" />
+      </symbol>
+      <symbol id="clipboard" viewBox="0 0 24 24">
+        <path
+          d="M8 5H6a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2M8.5 12h7m-7 4H14"
+        />
+        <rect x="8" y="2" width="8" height="5" rx="2" />
+      </symbol>
+      <symbol id="unlink" viewBox="0 0 24 24">
+        <path d="m10 7 3-3a5 5 0 0 1 7 7l-3 3m-3 3-3 3a5 5 0 0 1-7-7l3-3M4 4l16 16" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
+    </svg>
     <main>
       <header>
-        <div class="brand"><i></i>Span</div>
-        <span id="status">Starting…</span>
+        <h1>
+          <svg viewBox="0 0 38 34" class="logo" aria-hidden="true">
+            <rect x="2" y="9" width="23" height="21" rx="5" fill="#0b8376" />
+            <rect x="13" y="3" width="23" height="21" rx="5" fill="#44cfb2" />
+            <path d="M13 9h7a5 5 0 0 1 5 5v10h-7a5 5 0 0 1-5-5z" fill="#005b55" /></svg
+          >Span
+        </h1>
+        <span id="status" role="status">Starting…</span>
+        <button class="icon" id="settings" aria-label="Settings" title="Settings">
+          <svg><use href="#gear" /></svg>
+        </button>
       </header>
-      <p id="temporary" hidden>
-        Temporary session. Pairing and display settings are forgotten when you quit.
-      </p>
-      <div id="warning" role="alert" hidden></div>
-      <section id="pair">
-        <h1>Connect your computers</h1>
-        <p>Open Span on both computers using the same private network.</p>
-        <div id="devices"></div>
-        <div id="match" hidden>
-          <p>Verify this code on both screens before pairing.</p>
-          <strong id="code"></strong>
-          <div class="row">
-            <button id="confirm">Codes match</button
-            ><button id="reject" class="plain">Decline</button>
+      <p id="temporary" hidden>Temporary session · Pairing and layout are forgotten on quit.</p>
+      <p id="warning" role="alert" hidden></p>
+      <div id="workspace" hidden>
+        <div id="devicesView">
+          <button id="arrange" class="small" hidden>
+            <svg><use href="#arrangeIcon" /></svg>Arrange
+          </button>
+          <div id="computers">
+            <div id="here">
+              <div class="hardware"><div class="monitor"></div></div>
+              <strong></strong>
+            </div>
+            <div class="bridge" aria-hidden="true">
+              <svg><use href="#swap" /></svg>
+            </div>
+            <div id="there">
+              <div class="hardware"><div class="monitor"></div></div>
+              <strong></strong>
+            </div>
           </div>
         </div>
-      </section>
-      <section id="linked" hidden>
-        <h1 id="heading">Workspace</h1>
-        <div class="row">
-          <div class="grow">
-            <h2>Live window</h2>
-            <p id="session">Keep the original app open and visible.</p>
+        <section id="pair">
+          <h2 id="pairTitle">Connect your computers</h2>
+          <p id="pairHint"></p>
+          <div id="devices"></div>
+          <div id="match" hidden>
+            <strong id="code"></strong>
+            <div class="row">
+              <button id="reject">Decline</button
+              ><button id="confirm" class="primary">Codes match</button>
+            </div>
           </div>
-          <button id="pick">Choose window</button><button id="stop" hidden>Return window</button>
-        </div>
-        <div class="row" id="choices" hidden>
-          <input
-            type="search"
-            id="filter"
-            placeholder="Filter by window title"
-            aria-label="Filter by window title"
-            autocomplete="off"
-            spellcheck="false"
-          />
-          <select id="windows" aria-label="Window to share"></select
-          ><button id="share" disabled>Share</button
-          ><button id="cancelPick" class="plain">Cancel</button>
-        </div>
-        <label><input type="checkbox" id="input" />Allow remote control of the shared window</label>
-        <label
-          ><input type="checkbox" id="resize" />Resize the original window when the viewer is
-          resized</label
-        >
-        <label
-          ><input type="checkbox" id="audio" />Share all system audio, including other apps</label
-        >
-        <hr />
-        <h2>Display arrangement</h2>
-        <div id="arrangement" hidden>
-          <div id="screens" aria-hidden="true">
-            <div id="localScreen">This computer</div>
-            <div id="peerScreen">Peer</div>
+        </section>
+        <section id="linked" hidden>
+          <p id="session" role="status" hidden></p>
+          <div class="actions">
+            <button id="pick" class="primary">
+              <svg><use href="#windowIcon" /></svg><span>Share a window</span>
+            </button>
+            <button id="sendFiles">
+              <svg><use href="#folder" /></svg>Send files
+            </button>
           </div>
-          <p id="layoutHint"></p>
-        </div>
-        <div class="row">
-          <select id="display" aria-label="Local display"></select
-          ><span>Peer is on my</span>
-          <select id="side" aria-label="Peer position">
-            <option>right</option>
-            <option>left</option>
-            <option>top</option>
-            <option>bottom</option>
-          </select>
-          <select id="alignment" aria-label="Edge alignment">
-            <option value="full">Map full edges</option>
-            <option id="alignStart" value="start">Align tops</option>
-            <option value="center">Align centers</option>
-            <option id="alignEnd" value="end">Align bottoms</option>
-          </select>
-        </div>
-        <label><input type="checkbox" id="drag" />Offer a window when dragged to this edge</label>
-        <label
-          ><input type="checkbox" id="control" />Allow full desktop control across the edge</label
+          <div id="transfer" hidden>
+            <p id="progress" role="status"></p>
+            <progress id="bar" aria-label="File transfer"></progress>
+            <div class="row">
+              <button id="cancel">Cancel</button><button class="primary" id="accept">Receive</button
+              ><button id="copyFiles">Copy files</button
+              ><button class="primary" id="out" draggable="true">Drag out</button>
+            </div>
+          </div>
+          <div class="features">
+            <label
+              ><svg><use href="#dragIcon" /></svg
+              ><span>Window dragging<small id="dragHint"></small></span
+              ><input type="checkbox" role="switch" id="drag"
+            /></label>
+            <label
+              ><svg><use href="#mouse" /></svg
+              ><span>Keyboard &amp; mouse<small id="edge"></small></span
+              ><input type="checkbox" role="switch" id="control"
+            /></label>
+            <label
+              ><svg><use href="#clipboard" /></svg
+              ><span>Shared clipboard<small id="clipHint"></small></span
+              ><input type="checkbox" role="switch" id="clip"
+            /></label>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <span id="shortcut"
+          >Release control <kbd>Ctrl</kbd><b>+</b><kbd>Shift</kbd><b>+</b><kbd>F12</kbd></span
         >
-        <p id="edge">Enable on both computers. Escape returns control.</p>
-        <hr />
-        <h2>Clipboard & files</h2>
-        <label
-          ><input type="checkbox" id="clip" />Sync new text and images, which may include
-          secrets</label
-        >
-        <div id="drop">
-          Drop a file or folder here, or
-          <button class="plain" id="offerFiles">Offer copied files</button>
-        </div>
-        <div class="row" id="transfer" hidden>
-          <span id="progress" class="grow"></span><button id="accept">Receive</button
-          ><button id="copyFiles">Copy files</button
-          ><button id="out" draggable="true">Drag out</button
-          ><button id="cancel" class="plain">Cancel</button>
-        </div>
-      </section>
-      <section>
-        <div class="row">
-          <h2 class="grow">Diagnostics</h2>
-          <button class="plain" id="fixture">Open test pattern</button>
-        </div>
-        <p id="permissions"></p>
-        <p id="diagnostics"></p>
-        <div class="row">
-          <button class="plain" id="network">Disconnect</button
-          ><button id="forget" class="plain">Forget device</button><span class="grow"></span
-          ><span id="shortcut">Ctrl + Shift + F12 to release</span>
-        </div>
-      </section>
+        <span id="noShortcut" hidden>Release shortcut unavailable</span
+        ><button id="network" class="text">
+          <svg><use href="#unlink" /></svg><span>Disconnect</span>
+        </button>
+      </footer>
     </main>
+
+    <dialog id="preferences" aria-labelledby="prefTitle">
+      <h2 id="prefTitle">Settings</h2>
+      <h3>Permissions</h3>
+      <p id="permissions"></p>
+      <h3>Diagnostics</h3>
+      <p id="addresses"></p>
+      <p id="diagnostics"></p>
+      <div class="row">
+        <button id="fixture">Open test pattern</button
+        ><button class="text danger" id="forget">Forget device</button>
+      </div>
+    </dialog>
+    <dialog id="layout" aria-labelledby="layoutTitle">
+      <h2 id="layoutTitle">Arrange displays</h2>
+      <div id="arrangement">
+        <div id="screens" aria-hidden="true">
+          <div id="localScreen">This computer</div>
+          <div id="peerScreen">Peer</div>
+        </div>
+        <p id="layoutHint"></p>
+      </div>
+      <label>Local display<select id="display"></select></label>
+      <label
+        >Other computer<select id="side">
+          <option value="right">On the right</option>
+          <option value="left">On the left</option>
+          <option value="top">Above</option>
+          <option value="bottom">Below</option>
+        </select></label
+      >
+      <label
+        >Edge alignment<select id="alignment">
+          <option value="full">Map full edges</option>
+          <option id="alignStart" value="start">Align tops</option>
+          <option value="center">Align centers</option>
+          <option id="alignEnd" value="end">Align bottoms</option>
+        </select></label
+      >
+    </dialog>
+    <dialog id="picker" aria-labelledby="pickerTitle">
+      <h2 id="pickerTitle">Share a window</h2>
+      <div id="choices">
+        <input
+          type="search"
+          id="filter"
+          placeholder="Filter by window title"
+          aria-label="Filter by window title"
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <select id="windows" size="5" aria-label="Window to share"></select>
+        <p id="pickerHint"></p>
+      </div>
+      <label><input type="checkbox" id="input" />Allow keyboard and mouse control</label>
+      <label><input type="checkbox" id="resize" />Allow resizing the original window</label>
+      <label id="audioRow"
+        ><input type="checkbox" id="audio" />Share all system audio, including other apps</label
+      >
+      <p id="accessHint"></p>
+      <button class="primary" id="share" disabled>Share</button>
+      <button class="danger" id="stop" hidden>Stop sharing</button>
+    </dialog>
+    <dialog id="filePicker" aria-labelledby="filesTitle">
+      <h2 id="filesTitle">Send files</h2>
+      <div id="drop">
+        <svg><use href="#folder" /></svg>Drop files or folders here<button
+          id="browse"
+          class="primary"
+        >
+          Choose files
+        </button>
+      </div>
+      <button class="text" id="offerFiles">Offer copied files</button>
+    </dialog>
+    <template id="dismiss"
+      ><button class="icon close" aria-label="Close">
+        <svg><use href="#close" /></svg></button
+    ></template>
     <script src="desk.js"></script>
   </body>
 </html>

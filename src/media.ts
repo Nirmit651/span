@@ -86,6 +86,8 @@ export function mediaPanel(
   const sender = !!source || synthetic
   const w = panel('media', {
     show: !sender,
+    // Let the activation click reach the picture on macOS. Input still requires a grant.
+    acceptFirstMouse: !sender,
     width: 1024,
     height: 630,
     minWidth: 460,

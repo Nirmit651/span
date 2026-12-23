@@ -77,11 +77,11 @@ async function workspace() {
   if (alignments.includes(saved.alignment)) control.alignment = saved.alignment
   if (saved.display !== undefined) control.display = saved.display
   const desk = panel('desk', {
-    width: 730,
-    height: 820,
+    width: 720,
+    height: 728,
     minWidth: 540,
     minHeight: 440,
-    backgroundColor: '#f5f7f7',
+    backgroundColor: '#ffffff',
   })
   const wc = desk.webContents
   const show = () => {
@@ -97,6 +97,7 @@ async function workspace() {
     return link.online
   })
   let video: ReturnType<typeof mediaPanel> | undefined
+  let shareGeneration = 0
   let token = '',
     status = '',
     warn = '',
@@ -170,6 +171,7 @@ async function workspace() {
       screen: permissions(),
       access: control.available,
       active: !!video,
+      sending: !!video?.sender,
       status,
       warn,
       shortcut,
@@ -226,6 +228,7 @@ async function workspace() {
     state()
   }
   function panic() {
+    shareGeneration++
     control.allow = control.shareDrag = controlWindow = resizeWindow = false
     control.release()
     control.write('reset')
@@ -274,6 +277,7 @@ async function workspace() {
   }
   setInterval(() => void sync(), 650)
   function openVideo(id: string, source?: Electron.DesktopCapturerSource, audio = false) {
+    shareGeneration++
     control.release()
     token = id
     const current = (video = mediaPanel(source, audio))
@@ -325,16 +329,27 @@ async function workspace() {
         w.getTitle() !== 'Span test pattern',
     )
   }
-  async function share(sourceId: string, name: string, audio = false) {
+  async function share(request: {
+    id: string
+    name: string
+    audio?: boolean
+    input?: boolean
+    resize?: boolean
+  }) {
     const peer = link.peer
     if (!link.online || video || !peer) return
+    const generation = ++shareGeneration
     try {
-      const source = (await sources()).find((s) => s.id === sourceId && !excluded(s.id))
+      const source = (await sources()).find((s) => s.id === request.id && !excluded(s.id))
+      if (shareGeneration !== generation || !link.online || link.peer !== peer || video) return
       if (!source || !/^window:[1-9]\d*:\d+$/.test(source.id))
         return warning('Window unavailable. Restore it and check Screen Recording.')
-      if (source.name !== name)
+      if (source.name !== request.name)
         return warning('The window title changed. Choose the window again before sharing.')
-      if (link.online && link.peer === peer && !video) openVideo(randomUUID(), source, audio)
+      openVideo(randomUUID(), source, request.audio === true)
+      controlWindow = request.input === true && control.available && shortcut
+      resizeWindow = request.resize === true && control.available && shortcut
+      state()
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
     }
@@ -343,23 +358,32 @@ async function workspace() {
   control.offer = async (id) => {
     if (prompting) return
     prompting = true
+    const generation = shareGeneration
     try {
       if (video && Number(video.w.getMediaSourceId().split(':')[1]) === id) return finish()
       const source = (await sources()).find(
         (s) => Number(s.id.split(':')[1]) === id && !excluded(s.id),
       )
-      if (!source || video || !link.online) return
+      if (!source || video || !link.online || generation !== shareGeneration) return
       const peer = link.peer
       const result = await dialog.showMessageBox({
         message: 'Share ' + source.name + ' with the paired device?',
         buttons: ['Cancel', 'Share window'],
+        ...(control.available && shortcut
+          ? { checkboxLabel: 'Allow keyboard and mouse control', checkboxChecked: false }
+          : {}),
         cancelId: 0,
         defaultId: 0,
       })
-      if (result.response === 1 && control.shareDrag && link.peer === peer)
-        await share(source.id, source.name)
+      if (
+        result.response === 1 &&
+        control.shareDrag &&
+        link.peer === peer &&
+        generation === shareGeneration
+      )
+        await share({ id: source.id, name: source.name, input: result.checkboxChecked })
     } catch {
-      warning('Unable to identify this window. Try Choose window.')
+      warning('Unable to identify this window. Try Share a window.')
     } finally {
       prompting = false
     }
@@ -483,7 +507,31 @@ async function workspace() {
           return []
         }
       }
-      if (op === 'share') await share(data.id, data.name, data.audio === true)
+      if (op === 'share') await share(data)
+      if (op === 'showViewer' && video && !video.sender) {
+        if (video.w.isMinimized()) video.w.restore()
+        video.w.show()
+        video.w.focus()
+      }
+      if (op === 'browse' && !files.mode) {
+        const peer = link.peer
+        const selection = await dialog
+          .showOpenDialog(desk, {
+            properties: ['openFile', 'multiSelections'],
+          })
+          .catch(() => undefined)
+        if (!selection)
+          return warning('Could not open the file picker. Drop files into Span instead.')
+        if (
+          selection.canceled ||
+          !selection.filePaths.length ||
+          !link.online ||
+          link.peer !== peer ||
+          files.mode
+        )
+          return
+        files.offer(selection.filePaths)
+      }
       if (op === 'stop') finish()
       if (op === 'clip') {
         localClip = !!data
@@ -500,12 +548,13 @@ async function workspace() {
         )
       if (op === 'accept') files.accept()
       if (op === 'cancel') files.cancel()
-      if (op === 'input') {
+      if (op === 'input' && video?.sender) {
         controlWindow = !!data && control.available && shortcut
         if (!controlWindow) control.write('reset')
         announceControl()
       }
-      if (op === 'resize') resizeWindow = data === true && control.available && shortcut
+      if (op === 'resize' && video?.sender)
+        resizeWindow = data === true && control.available && shortcut
       if (op === 'control') {
         control.allow = !!data && control.available && shortcut
         control.release()

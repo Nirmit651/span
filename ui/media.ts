@@ -33,6 +33,9 @@ pc.ontrack = (event) => {
       stop('Audio probe unavailable'),
     )
   video.srcObject = event.streams[0]
+  video.onplaying = () => {
+    stats.textContent = ''
+  }
   video.play().catch(() => {
     stats.textContent = 'Click to play audio'
   })
@@ -181,15 +184,6 @@ setInterval(async () => {
     metric.engine = r.encoderImplementation ?? r.decoderImplementation ?? 'unknown'
     metric.dropped = r.framesDropped ?? 0
   })
-  stats.textContent =
-    metric.size +
-    ' · ' +
-    metric.fps +
-    ' fps · ' +
-    metric.mbps +
-    ' Mbps · ' +
-    (metric.rtt ?? '–') +
-    ' ms RTT'
   send('metrics', metric)
 }, 1000)
 function input(a: Action) {

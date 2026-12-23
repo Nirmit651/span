@@ -50,15 +50,67 @@ function cancelPlacement() {
   drawScreens()
 }
 window.onblur = window.onpointercancel = cancelPlacement
+const modal = (id: string) => $(id) as HTMLDialogElement
+const picker = modal('picker')
+for (const dialog of document.querySelectorAll('dialog')) {
+  const button = ($('dismiss') as HTMLTemplateElement).content.firstElementChild!.cloneNode(
+    true,
+  ) as HTMLButtonElement
+  button.onclick = () => dialog.close()
+  dialog.append(button)
+}
+$('settings').onclick = () => modal('preferences').showModal()
+$('arrange').onclick = () => {
+  modal('layout').showModal()
+  drawScreens()
+}
+$('sendFiles').onclick = () => modal('filePicker').showModal()
+$('fixture').onclick = () => {
+  modal('preferences').close()
+  void call('fixture')
+}
+$('forget').onclick = () => {
+  if (
+    confirm('Forget this computer and its saved pairing and layout? You’ll need to pair again.')
+  ) {
+    modal('preferences').close()
+    void call('forget')
+  }
+}
 let code = '',
   displayKey = '',
-  devicesKey = ''
-const nameOf = (p: any) => (p.mac ? 'Mac' : 'Windows PC') + ' · ' + p.ip
+  devicesKey = '',
+  active = false,
+  sending = false,
+  online = false
+let choices: { name: string; id: string }[] = []
+let generation = 0
+
+function machine(id: string, mac: boolean, name: string) {
+  $(id).className = mac ? 'laptop' : 'desktop'
+  $(id).querySelector('strong')!.textContent = name
+}
 function render(s: any) {
   code = s.code
+  online = s.online
+  const stateChanged = active !== s.active || sending !== s.sending
+  active = s.active
+  sending = s.sending
+  if (stateChanged || !online) {
+    generation++
+    picker.close()
+    field('audio').checked = false
+  }
+  if (!online) {
+    cancelPlacement()
+    modal('layout').close()
+    modal('filePicker').close()
+  }
+  hide('workspace', false)
   hide('temporary', !s.temporary)
-  hide('pair', s.online)
-  hide('linked', !s.online)
+  hide('pair', online)
+  hide('linked', !online)
+  hide('arrange', !online)
   hide('match', !code)
   hide('devices', !!code)
   hide('warning', !s.warn)
@@ -67,61 +119,90 @@ function render(s: any) {
   label('code', code)
   label(
     'status',
-    s.online
-      ? 'Connected  ·  ' + nameOf(s.peer)
-      : code
-        ? 'Pairing'
-        : s.enabled
-          ? 'Searching nearby'
-          : 'Disconnected',
+    online ? 'Connected' : code ? 'Pairing' : s.enabled ? 'Discovery on' : 'Disconnected',
   )
-  $('status').classList.toggle('online', s.online)
-  label('network', s.enabled ? 'Disconnect' : 'Reconnect')
-  label('confirm', s.accepted ? 'Waiting for peer…' : 'Codes match')
+  $('status').classList.toggle('online', online)
+  $('network').querySelector('span')!.textContent = !s.enabled
+    ? 'Reconnect'
+    : online
+      ? 'Disconnect'
+      : 'Pause discovery'
+  $('network').querySelector('svg')!.style.display = online ? '' : 'none'
+  $('devicesView').classList.toggle('idle', !online)
+  $('computers').style.flexDirection = online && s.side === 'left' ? 'row-reverse' : 'row'
+  machine('here', s.mac, s.mac ? 'This Mac' : 'This PC')
+  const otherMac = s.peer?.mac ?? !s.mac
+  const other = otherMac ? 'Mac' : 'Windows PC'
+  machine('there', otherMac, online || code ? other : 'Other computer')
+  label('confirm', s.accepted ? 'Waiting for confirmation…' : 'Codes match')
   field('confirm').disabled = s.accepted
+  if (!online) {
+    label(
+      'pairTitle',
+      code
+        ? 'Do the codes match?'
+        : !s.enabled
+          ? 'Discovery paused'
+          : s.trusted
+            ? 'Waiting for your computer'
+            : 'Connect your computers',
+    )
+    label(
+      'pairHint',
+      code
+        ? 'Check all three groups on both computers before confirming.'
+        : !s.enabled
+          ? 'Reconnect to find nearby computers.'
+          : 'Open Span on both computers on the same private network.',
+    )
+  }
   const list = JSON.stringify([s.peers.map((p: any) => p.id + p.ip), s.trusted, s.enabled])
   if (list !== devicesKey) {
     devicesKey = list
     const box = $('devices')
     box.replaceChildren()
-    if (!s.enabled) box.textContent = 'Discovery paused. Reconnect when you’re ready.'
-    else if (s.trusted) box.textContent = 'Waiting for your trusted computer…'
-    else if (!s.peers.length) box.textContent = 'Looking for Span on your network…'
-    else
+    if (s.enabled && !s.trusted)
       for (const peer of s.peers) {
         const row = document.createElement('div'),
           b = document.createElement('button'),
           t = document.createElement('span')
         row.className = 'row'
-        t.className = 'grow'
-        t.textContent = nameOf(peer)
+        t.textContent = (peer.mac ? 'Mac' : 'Windows PC') + ' · ' + peer.ip
         b.textContent = 'Pair'
+        b.className = 'primary'
         b.onclick = () => call('connect', peer.id)
         row.append(t, b)
         box.append(row)
       }
   }
+  const access = !s.shortcut
+    ? 'Release shortcut unavailable. Control is disabled.'
+    : !s.access
+      ? s.mac
+        ? 'Enable Accessibility for Span in System Settings.'
+        : 'Input helper unavailable. Restart Span.'
+      : ''
   label(
     'permissions',
-    (s.mac
+    s.mac
       ? 'Screen Recording ' +
-        (s.screen ? 'available' : 'needed') +
-        ' · Accessibility ' +
-        (s.access ? 'available' : 'needed')
-      : 'Input helper ' + (s.access ? 'available' : 'unavailable')) +
-      ' · ' +
-      (s.local.join(', ') || 'No private IPv4 network'),
+          (s.screen ? 'available' : 'needed') +
+          ' · Accessibility ' +
+          (s.access ? 'available' : 'needed') +
+          (s.screen && s.access
+            ? ''
+            : ' — Check Privacy & Security in System Settings, then restart Span.')
+      : 'Input helper ' + (s.access ? 'available' : 'unavailable'),
   )
   label(
-    'shortcut',
-    s.shortcut ? 'Ctrl + Shift + F12 to release' : 'Shortcut unavailable • Control disabled',
+    'addresses',
+    'Local · ' +
+      (s.local.join(', ') || 'No private IPv4 network') +
+      (online ? '　Remote · ' + s.peer.ip : ''),
   )
-  if (!s.online) {
-    cancelPlacement()
-    closePicker()
-    field('audio').checked = false
-    return
-  }
+  hide('shortcut', !online || !s.shortcut)
+  hide('noShortcut', !online || s.shortcut)
+  if (!online) return
   const key = JSON.stringify(s.displays)
   if (displayKey !== key) {
     displayKey = key
@@ -165,25 +246,47 @@ function render(s: any) {
   const along = vertical(s.side)
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
-  for (const id of ['input', 'resize', 'control', 'drag', 'clip']) field(id).checked = s[id]
-  field('resize').disabled = !s.access || !s.shortcut
-  field('input').disabled = field('control').disabled = !s.access || !s.shortcut
-  if (field('audio').disabled && !s.active) field('audio').checked = false
-  field('audio').disabled = s.active
-  label('session', s.status || 'Keep the original app open and visible.')
+  for (const id of ['control', 'drag', 'clip']) field(id).checked = s[id]
+  if (sending) {
+    field('input').checked = s.input
+    field('resize').checked = s.resize
+  }
+  field('input').disabled = field('resize').disabled = field('control').disabled = !!access
+  label('accessHint', access)
+  label(
+    'dragHint',
+    sending
+      ? 'Stop sharing before offering another window.'
+      : active
+        ? 'Drag the viewer to the ' + s.side + ' edge to return it.'
+        : 'Drag to the ' + s.side + ' edge to offer a window.',
+  )
   label(
     'edge',
     s.incoming
-      ? 'Peer is controlling this desktop.'
+      ? other + ' is controlling this desktop.'
       : s.outgoing
-        ? 'Controlling peer. Esc returns here.'
-        : s.control && s.edgeReady
-          ? 'Both edges enabled. Esc returns control.'
-          : 'Enable on both computers. Choose opposite edges.',
+        ? 'Controlling ' + other + '. Press Esc to return.'
+        : access ||
+          (s.control && !s.edgeReady
+            ? 'Turn on keyboard and mouse on ' + other + ' too.'
+            : active
+              ? 'Desktop crossing pauses while a window is shared.'
+              : 'Allow full desktop control from the other computer.'),
   )
-  hide('pick', s.active)
-  hide('stop', !s.active)
-  if (s.active) closePicker()
+  label(
+    'clipHint',
+    s.clip && !s.remoteClip
+      ? 'Enable on ' + other + ' too. Copies can include secrets.'
+      : 'Sync text and images. Copied passwords may be shared.',
+  )
+  hide('session', !s.status)
+  label('session', s.status || '')
+  $('pick').querySelector('span')!.textContent = sending
+    ? 'Sharing controls'
+    : active
+      ? 'Show window'
+      : 'Share a window'
 }
 listen((op, s) => {
   if (op === 'state') render(s)
@@ -217,7 +320,13 @@ listen((op, s) => {
     )
   if (op === 'transfer') {
     hide('transfer', !s)
-    field('offerFiles').disabled = !!s
+    hide('sendFiles', !!s)
+    if (s) {
+      modal('filePicker').close()
+      const progress = $('bar') as HTMLProgressElement
+      progress.value = s.mode === 'ready' ? 1 : s.done / (s.total || 1)
+      progress.hidden = s.mode === 'offer'
+    }
     if (!s) return
     hide('copyFiles', s.mode !== 'ready')
     hide('accept', s.mode !== 'offer')
@@ -236,75 +345,98 @@ listen((op, s) => {
         s.name +
         ' · ' +
         s.count +
-        ' entries · ' +
+        (s.count === 1 ? ' item · ' : ' items · ') +
         (s.total / 1048576).toFixed(2) +
-        ' MiB · ' +
-        Math.round((s.done / (s.total || 1)) * 100) +
-        '%',
+        ' MiB',
     )
   }
 })
-for (const id of [
-  'reject',
-  'network',
-  'forget',
-  'stop',
-  'fixture',
-  'accept',
-  'cancel',
-  'offerFiles',
-  'copyFiles',
-])
+for (const id of ['reject', 'network', 'stop', 'accept', 'cancel', 'copyFiles'])
   $(id).onclick = () => call(id)
+for (const id of ['offerFiles', 'browse'])
+  $(id).onclick = () => {
+    modal('filePicker').close()
+    void call(id)
+  }
 $('confirm').onclick = () => call('confirm', code)
-for (const id of ['input', 'resize', 'control', 'drag', 'clip'])
-  $(id).onchange = () => call(id, field(id).checked)
+for (const id of ['control', 'drag', 'clip']) $(id).onchange = () => call(id, field(id).checked)
+for (const id of ['input', 'resize'])
+  $(id).onchange = () => {
+    if (sending) void call(id, field(id).checked)
+  }
 $('side').onchange = () => call('side', field('side').value)
 $('alignment').onchange = () => call('alignment', field('alignment').value)
 $('display').onchange = () => call('display', Number(field('display').value))
-let choices: { name: string; id: string }[] = []
-let generation = 0
-function closePicker() {
+picker.onclose = () => {
   generation++
   choices = []
   field('filter').value = ''
   $('windows').replaceChildren()
-  hide('choices', true)
+  field('audio').checked = false
 }
 function filterChoices() {
   const query = field('filter').value.trim().toLowerCase()
   const matches = choices.filter((s) => s.name.toLowerCase().includes(query))
   const options = matches.map((s) => new Option(s.name || 'Untitled window', s.id))
-  if (!query || matches.length !== 1)
-    options.unshift(new Option(matches.length ? 'Select a window…' : 'No matching windows', ''))
   $('windows').replaceChildren(...options)
-  field('share').disabled = !field('windows').value
+  const selection = $('windows') as HTMLSelectElement
+  selection.selectedIndex = query && matches.length === 1 ? 0 : -1
+  field('share').disabled = !selection.value
+  label(
+    'pickerHint',
+    matches.length
+      ? 'Keep the original visible and in focus for remote input.'
+      : choices.length
+        ? 'No matching windows.'
+        : 'No windows available. Check screen capture permissions.',
+  )
 }
 $('windows').onchange = () => {
   field('share').disabled = !field('windows').value
 }
 $('filter').oninput = filterChoices
-$('cancelPick').onclick = closePicker
 $('pick').onclick = async () => {
-  closePicker()
-  const opened = generation
-  const list = await call('pick')
-  if (generation !== opened) return
-  if (!list?.length)
-    return label('session', 'No windows available. Check Screen Recording access and restart Span.')
-  choices = list
-  filterChoices()
-  hide('choices', false)
+  if (active && !sending) return call('showViewer')
+  const opened = ++generation
+  label('pickerTitle', sending ? 'Sharing controls' : 'Share a window')
+  for (const id of ['choices', 'share', 'audioRow']) hide(id, sending)
+  hide('stop', !sending)
+  if (!sending) {
+    for (const id of ['input', 'resize', 'audio']) field(id).checked = false
+    field('share').disabled = true
+    label('pickerHint', 'Finding windows…')
+  }
+  picker.showModal()
+  if (sending) return
   field('filter').focus()
+  const list = await call('pick')
+  if (generation !== opened || !picker.open || !online || active) return
+  choices = list ?? []
+  filterChoices()
 }
 $('share').onclick = () => {
   const chosen = choices.find((s) => s.id === field('windows').value)
-  if (chosen) void call('share', { ...chosen, audio: field('audio').checked })
+  if (!chosen || active || !online) return
+  void call('share', {
+    ...chosen,
+    audio: field('audio').checked,
+    input: field('input').checked,
+    resize: field('resize').checked,
+  })
+  picker.close()
 }
-window.ondragover = window.ondrop = (e) => e.preventDefault()
-$('drop').ondrop = (e) => {
+window.ondragover = (e) => e.preventDefault()
+window.ondrop = (e) => {
   e.preventDefault()
-  if (e.dataTransfer?.files.length) drop([...e.dataTransfer.files])
+  if (
+    online &&
+    $('transfer').hidden &&
+    !document.querySelector('dialog[open]:not(#filePicker)') &&
+    e.dataTransfer?.files.length
+  ) {
+    modal('filePicker').close()
+    drop([...e.dataTransfer.files])
+  }
 }
 $('out').ondragstart = (e) => {
   e.preventDefault()

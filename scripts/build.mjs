@@ -13,7 +13,15 @@ for (const file of ['main', 'preload', 'desk', 'media', 'portal']) {
     outfile: 'dist/' + file + (browser ? '.js' : '.cjs'),
   })
 }
-for (const file of ['desk.html', 'media.html', 'style.css', 'fixture.html', 'portal.html'])
+for (const file of [
+  'desk.html',
+  'media.html',
+  'style.css',
+  'fixture.html',
+  'portal.html',
+  'ridge.svg',
+  'tide.svg',
+])
   cpSync('ui/' + file, 'dist/' + file)
 if (process.argv.includes('--media-only')) process.exit(0)
 if (process.platform === 'darwin') {

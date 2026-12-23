@@ -20,6 +20,17 @@ For the packaged version run `out/Span.app/Contents/MacOS/Electron --span-test -
 
 ## Physical two-computer matrix
 
+### Independent native window
+
+Run `xcrun swift scripts/counter.swift` on macOS or `pwsh -NoProfile -STA -File scripts/counter.ps1` on Windows. Use the existing execution policy. Both open a standalone native app with disposable state and no network code. The Mac version requires the Swift toolchain. Windows needs PowerShell with Windows Forms. Use `--check` on Mac or `-Check` on Windows for a local button self-test.
+
+1. Locally verify Select All and type a single letter. Pair both copies of Span in temporary mode. Leave audio and clipboard off.
+2. Choose **Span external test counter** by filtering the title. Confirm the exact selection before sharing. Restore focus to the original. Verify **View only** on the other machine and confirm that clicking Count there leaves it at zero.
+3. Grant shared-window control and resizing on the sender. Bring the original back to the front. Verify **Control enabled**. Click Count, select the text with Command-A or Ctrl+A, and type a capital followed by lowercase letters. Verify the exact string and count on both screens.
+4. Resize the viewer and check the source dimensions change. Click Count again. Use **Return window**. Re-share to confirm the unsaved state survived. Re-enable control and use Ctrl + Shift + F12. Confirm both source options turn off and the original stays open. Close the counter after testing. These checks do not need real documents.
+
+### Acceptance matrix
+
 Perform each row twice, reversing sender and receiver. Use the same commit. Record pass, fail or blocked separately for each direction. A failed or skipped item stays open even if CI is green.
 
 | Exercise | Procedure and pass condition |
@@ -27,6 +38,7 @@ Perform each row twice, reversing sender and receiver. Use the same commit. Reco
 | Discovery and pin | Start both. Decline once. Confirm no input or content flows. Reconnect, compare codes and approve on both. Restart both, verify automatic connection and disabled control toggles. Forget on both and verify re-pairing is required. |
 | First live window | Open the pattern. Share only it. Verify the moving stripe, type a disposable phrase, click the button and confirm the original changes. Verify closing the viewer preserves that state and stops transmission. Repeat with TextEdit and Notepad. |
 | Edge window offer | Move a title bar slowly to the selected edge. Decline once and verify no capture. Accept the next offer. Resize and minimize the viewer. Bring it back, then drag to the return edge. Confirm original unsaved text survives. Check source visibility and focus requirements. |
+| Arrangement | Drag the peer tile to each side. Verify the mismatch hint, then set the opposite side and same alignment on the peer. With unequal logical heights, choose centered left and right edges. Confirm the extreme ends of the larger display stay local and the midpoint crosses and returns at the same height. Switch to full edges and repeat at the ends. |
 | Coexistence and pop-ups | Switch to a local app on each machine. Confirm no desktop takeover. Open a menu, dialog and separate window. Record omitted surfaces and blocked input. Check remote keystrokes never reach a different foreground app. |
 | Pointer and keys | With no active stream enable desktop control on both ends. Enter and return through all four edges, left and right click, scroll, drag within a test drawing, hold Shift and test Cmd/Ctrl+A, C, V, Z. Try local input at the same time. Document losses, especially a button already down when crossing. |
 | Scale | Repeat on a secondary monitor with a negative origin, Retina and 100%, 125%, 150% or 200% Windows scale where already configured. Test all four picture corners after resizing to a different aspect ratio. Check letterbox clicks are ignored. |

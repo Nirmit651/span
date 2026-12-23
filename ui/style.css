@@ -162,6 +162,36 @@ select {
   flex: 1;
   min-width: 120px;
 }
+#screens {
+  position: relative;
+  height: 148px;
+  margin: 12px 0 6px;
+  background: #f3f6f6;
+  border-radius: 10px;
+  user-select: none;
+}
+#screens div {
+  position: absolute;
+  display: grid;
+  place-content: center;
+  text-align: center;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 2px solid white;
+  padding: 0;
+  font-weight: 600;
+  font-size: 12px;
+  background: #cde8de;
+}
+#screens #peerScreen {
+  background: #056b5d;
+  color: white;
+  cursor: grab;
+  touch-action: none;
+}
+#screens #peerScreen:active {
+  cursor: grabbing;
+}
 hr {
   margin: 22px 0;
   border: none;

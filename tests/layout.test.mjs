@@ -1,0 +1,37 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { diagram, across, onSeam, validLayout, alignments } from '../src/layout.ts'
+import { sides, opposite } from '../src/input.ts'
+const big = { width: 1600, height: 1200, x: -1600, y: -300 }
+const small = { width: 800, height: 600 }
+
+test('overlap limits apply equally to entry and return in logical pixels', () => {
+  assert.equal(onSeam({ x: -1, y: -200 }, big, small, 'right', 'center'), undefined)
+  assert.equal(onSeam({ x: -1, y: 0 }, big, small, 'right', 'center'), 0)
+  assert.equal(onSeam({ x: -1, y: 300 }, big, small, 'right', 'center'), 0.5)
+  assert.equal(onSeam({ x: -1, y: 0 }, big, small, 'right', 'full'), 0.25)
+  assert.equal(onSeam({ x: -1200, y: -300 }, big, small, 'top', 'end'), undefined)
+  for (const side of sides)
+    for (const alignment of alignments)
+      for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+        const u = across(t, small, big, side, alignment)
+        assert.equal(across(u, big, small, opposite[side], alignment), t)
+      }
+})
+test('diagram reflects placement and rejects malformed peer descriptions', () => {
+  const [a, b] = diagram(big, small, 'left', 'center')
+  assert.equal(a.x, b.width)
+  assert.equal(b.y, 300)
+  assert.equal(diagram(big, small, 'top', 'end')[1].x, 800)
+  const layout = { ...small, scale: 1.5, side: 'right', alignment: 'full' }
+  assert.ok(validLayout(layout))
+  for (const bad of [
+    { scale: 0 },
+    { scale: Infinity },
+    { height: -1 },
+    { width: '1920' },
+    { side: 'rightdown' },
+    { alignment: 'bad' },
+  ])
+    assert.ok(!validLayout({ ...layout, ...bad }))
+})

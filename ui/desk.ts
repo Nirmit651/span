@@ -1,8 +1,52 @@
+import { diagram, vertical, type Layout } from '../src/layout.ts'
+import { opposite, type Side } from '../src/input.ts'
 const $ = (id: string) => document.getElementById(id)!
 const label = (id: string, text: string) => ($(id).textContent = text)
 const hide = (id: string, hidden: boolean) => ($(id).hidden = hidden)
 const field = (id: string) => $(id) as HTMLInputElement
 const { call, send, listen, drop } = window.span
+const screens = $('screens'),
+  peerScreen = $('peerScreen')
+let local: Layout | undefined, remote: Layout | undefined
+function drawScreens(side = local?.side) {
+  if (!local || !remote || !side) return
+  const [a, b] = diagram(local, remote, side, local.alignment)
+  const width = Math.max(a.x + a.width, b.x + b.width),
+    height = Math.max(a.y + a.height, b.y + b.height)
+  const scale = Math.min((screens.clientWidth - 22) / width, (screens.clientHeight - 22) / height)
+  if (scale <= 0) return
+  for (const [i, box] of [a, b].entries()) {
+    Object.assign((i ? peerScreen : $('localScreen')).style, {
+      width: box.width * scale + 'px',
+      height: box.height * scale + 'px',
+      left: (screens.clientWidth - width * scale) / 2 + box.x * scale + 'px',
+      top: (screens.clientHeight - height * scale) / 2 + box.y * scale + 'px',
+    })
+  }
+}
+new ResizeObserver(() => drawScreens()).observe(screens)
+let dragSide: Side | undefined
+peerScreen.onpointerdown = (e) => {
+  if (e.button !== 0) return
+  peerScreen.setPointerCapture(e.pointerId)
+  dragSide = local?.side
+}
+peerScreen.onpointermove = (e) => {
+  if (!peerScreen.hasPointerCapture(e.pointerId)) return
+  const r = screens.getBoundingClientRect()
+  const x = (e.clientX - r.left) / r.width - 0.5,
+    y = (e.clientY - r.top) / r.height - 0.5
+  dragSide = Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : y < 0 ? 'top' : 'bottom'
+  drawScreens(dragSide)
+}
+peerScreen.onpointerup = () => {
+  if (dragSide && dragSide !== local?.side) void call('side', dragSide)
+  dragSide = undefined
+}
+peerScreen.onlostpointercapture = () => {
+  dragSide = undefined
+  drawScreens()
+}
 let code = '',
   displayKey = '',
   devicesKey = ''
@@ -96,6 +140,27 @@ function render(s: any) {
   }
   field('display').value = s.display
   field('side').value = s.side
+  field('alignment').value = s.alignment
+  const monitor = s.displays.find((d: any) => d.id === s.display)
+  remote = s.peerDisplay
+  local = monitor && { ...monitor, side: s.side, alignment: s.alignment }
+  hide('arrangement', !local || !remote)
+  if (local && remote) {
+    const name = s.peer.mac ? 'Mac' : 'Windows'
+    peerScreen.textContent = name
+    const note =
+      remote.side !== opposite[local.side] || remote.alignment !== local.alignment
+        ? 'Set the other computer to ' + opposite[local.side] + ' with matching alignment.'
+        : 'Drag the green display to change sides.'
+    label(
+      'layoutHint',
+      name + ' · ' + remote.width + '×' + remote.height + ' @' + remote.scale + '×. ' + note,
+    )
+    drawScreens(dragSide)
+  }
+  const along = vertical(s.side)
+  label('alignStart', along ? 'Align tops' : 'Align left edges')
+  label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
   for (const id of ['input', 'resize', 'control', 'drag', 'clip']) field(id).checked = s[id]
   field('resize').disabled = !s.access || !s.shortcut
   field('input').disabled = field('control').disabled = !s.access || !s.shortcut
@@ -190,6 +255,7 @@ $('confirm').onclick = () => call('confirm', code)
 for (const id of ['input', 'resize', 'control', 'drag', 'clip'])
   $(id).onchange = () => call(id, field(id).checked)
 $('side').onchange = () => call('side', field('side').value)
+$('alignment').onchange = () => call('alignment', field('alignment').value)
 $('display').onchange = () => call('display', Number(field('display').value))
 let choices: { name: string; id: string }[] = []
 let generation = 0

@@ -13,6 +13,8 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] On physical Mac and Windows computers, compare new pairing codes, reconnect automatically after a socket interruption and verify a 512 KiB random file by digest in each direction.
 - [x] Run the packaged two-host diagnostic with simultaneous streams. Verify a real native click and X on Windows and application events on Mac, including visible confirmation in both decoded pictures.
 - [x] Verify clean Mac startup in normal and temporary modes. See the actual Windows PC disappear and return when disconnecting and reconnecting discovery from the Mac interface.
+- [x] Pair the packaged apps in temporary mode. Control a standalone Windows Forms counter from the Mac viewer. Check unsaved text, pointer mapping after resize, explicit return, repeat sharing and emergency release.
+- [x] Exercise native text and PNG reads and writes, echo suppression, file clipboard formats and Windows native resizing on hosted workers.
 
 ## Physical LAN results
 
@@ -27,13 +29,23 @@ At `0f0f52f` both packaged builds ran `--measure` over the LAN. Each row summari
 
 Windows decoded 3,886 frames and Mac decoded 4,041 by test exit. The pattern has little motion compared with real video. The engine was unknown to the receiver. This check did not measure audio, GPU usage, physical click latency or 1080p capture from Windows. The macOS native capture check exited with code 2 for missing Screen Recording permission.
 
+## Physical application tests
+
+With a standalone Windows Forms counter and the standard window picker, a Mac viewer click changed the original count. A second click after resizing the Mac viewer reached the same button. **Return window** stopped transmission. The Windows instance retained the unsaved text and count through a restart of both Span processes. This test used a separate native application with no integration into Span.
+
+At `46bc8b4`, enabling source resizing changed the received picture from 722 × 392 to 656 × 548 when dragging the Mac viewer corner. A subsequent click incremented the counter to 3. Shift-T followed by S produced an uppercase T and lowercase s. Command-Left moved to the start of the single word. Ctrl + Shift + F12 closed the viewer, cleared source control and resizing, and preserved the counter and edits. The first test field disabled edit shortcuts, so Select All required another test.
+
+At `3271bad`, a Windows field with editing shortcuts enabled retained its single letter and zero count during view-only attempts from the Mac. After shared-window control was granted, Command-A visibly selected the single letter. Typing produced exactly `Span42` and clicking Count once produced 1. Return closed the viewer.
+
+The [hosted clipboard run](https://github.com/Nirmit651/span/actions/runs/51242102749) used disposable OS clipboards. Physical session clipboard and system audio remained off. The [native fixture run](https://github.com/Nirmit651/span/actions/runs/51242867416) checked both standalone counters. The controlled Windows Forms applications above were separate test builds.
+
 ## Earlier single-host checks
 
 [CI evidence for 7740e8f](https://github.com/Nirmit651/span/actions/runs/51231084498) includes 11 passing tests per OS. Windows reported 214 decoded frames at 784 × 500, 55–58 fps and 30–32 ms estimated capture-to-display in the last two samples. Hosted macOS frame capture reached 221 frames at 1600 × 1016, with estimates of 101–118 ms. The physical Mac also ran a short local application-frame trial at 3200 × 2032 with VideoToolbox, 243 decoded frames, 59–60 fps after warm-up and 50–68 ms estimates. These are same-machine samples, not a sustained LAN benchmark. Audio packets alone do not establish audible playback or sync.
 
 ## Next acceptance gates
 
-1. **Interactive Windows and Mac capture.** Verify a native click and typing on a live fixture, then physical cross-OS control of an ordinary editor. Keep another app usable, return the viewer and preserve unsaved text. Check protected content and focus rejection.
+1. **Interactive Windows and Mac capture.** Obtain Mac permissions for external capture and input. Repeat the independent application test from Windows to a Mac source. Exercise ordinary editors on both ends. Check protected content and focus rejection.
 2. **Two-machine networking and safety.** Run the pair diagnostic both ways. Test unequal DPI and real external displays, sleep, lock, lost network, simultaneous input, cancellation, app termination and emergency release. Verify new permissions are never inferred from previous sessions.
 3. **Window behavior.** Test the title-bar heuristic against snapping, custom browser frames and drag-back. Improve automatic restoration, resize propagation and input isolation. Add separate consent for child surfaces and check dialogs and menus.
 4. **Clipboard and drag.** Verify fresh text and image copies across hosts and native drop into Finder, Explorer and a browser field. Implement single-gesture edge transfer using AppKit promises and Windows virtual objects, with staged compatibility for path-only receivers. Test cancellation before first read.

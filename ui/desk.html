@@ -62,6 +62,13 @@
         >
         <hr />
         <h2>Display arrangement</h2>
+        <div id="arrangement" hidden>
+          <div id="screens" aria-hidden="true">
+            <div id="localScreen">This computer</div>
+            <div id="peerScreen">Peer</div>
+          </div>
+          <p id="layoutHint"></p>
+        </div>
         <div class="row">
           <select id="display" aria-label="Local display"></select
           ><span>Peer is on my</span>
@@ -70,6 +77,12 @@
             <option>left</option>
             <option>top</option>
             <option>bottom</option>
+          </select>
+          <select id="alignment" aria-label="Edge alignment">
+            <option value="full">Map full edges</option>
+            <option id="alignStart" value="start">Align tops</option>
+            <option value="center">Align centers</option>
+            <option id="alignEnd" value="end">Align bottoms</option>
           </select>
         </div>
         <label><input type="checkbox" id="drag" />Offer a window when dragged to this edge</label>

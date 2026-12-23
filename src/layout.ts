@@ -1,0 +1,51 @@
+import { sides, type Point, type Rect, type Side } from './input.ts'
+
+export const alignments = ['full', 'start', 'center', 'end'] as const
+export type Alignment = (typeof alignments)[number]
+type Size = Pick<Rect, 'width' | 'height'>
+export type Layout = Size & { scale: number; side: Side; alignment: Alignment }
+
+export function validLayout(value: any): value is Layout {
+  return (
+    !!value &&
+    [value.width, value.height].every((n) => Number.isInteger(n) && n > 0 && n <= 32768) &&
+    Number.isFinite(value.scale) &&
+    value.scale > 0 &&
+    value.scale <= 16 &&
+    sides.includes(value.side) &&
+    alignments.includes(value.alignment)
+  )
+}
+export const vertical = (side: Side) => side === 'left' || side === 'right'
+function offset(from: number, to: number, alignment: Alignment) {
+  return (from - to) * (alignment === 'start' ? 0 : alignment === 'end' ? 1 : 0.5)
+}
+// Swap from and to to map the return trip through the same intersection.
+export function across(t: number, from: Size, to: Size, side: Side, alignment: Alignment) {
+  const axis = vertical(side) ? 'height' : 'width'
+  const dest =
+    alignment === 'full' ? t : (t * from[axis] - offset(from[axis], to[axis], alignment)) / to[axis]
+  return dest >= 0 && dest <= 1 ? dest : undefined
+}
+export function onSeam(point: Point, local: Rect, remote: Size, side: Side, alignment: Alignment) {
+  const t = vertical(side) ? (point.y - local.y) / local.height : (point.x - local.x) / local.width
+  return across(t, local, remote, side, alignment)
+}
+export function diagram(local: Size, remote: Size, side: Side, alignment: Alignment): [Rect, Rect] {
+  const a = { ...local, x: 0, y: 0 }
+  const b = { ...remote, x: 0, y: 0 }
+  if (vertical(side)) {
+    b.x = side === 'right' ? local.width : -remote.width
+    b.y = offset(local.height, remote.height, alignment)
+  } else {
+    b.x = offset(local.width, remote.width, alignment)
+    b.y = side === 'bottom' ? local.height : -remote.height
+  }
+  const x = Math.min(0, b.x),
+    y = Math.min(0, b.y)
+  a.x -= x
+  a.y -= y
+  b.x -= x
+  b.y -= y
+  return [a, b]
+}

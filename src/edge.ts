@@ -3,15 +3,27 @@ import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { mac, panel } from './media.ts'
-import { command, unit, type Point, type Rect, type Action } from './input.ts'
+import {
+  command,
+  unit,
+  entry,
+  opposite,
+  edge,
+  type Side,
+  type Point,
+  type Rect,
+  type Action,
+} from './input.ts'
 import type { Link } from './link.ts'
+import { across, onSeam, validLayout, vertical, type Layout, type Alignment } from './layout.ts'
 
-import { entry, opposite, edge, type Side } from './input.ts'
 export class Control {
   link: Link
   helper = spawn(join(__dirname, mac ? 'input' : 'input.exe'))
   available = false
-  side: Side = 'right'
+  side: Side = mac ? 'right' : 'left'
+  alignment: Alignment = 'full'
+  peerDisplay?: Layout
   display = screen.getPrimaryDisplay().id
   allow = false
   shareDrag = false
@@ -78,15 +90,19 @@ export class Control {
     }, 35)
   }
   fail() {
+    const advertised = this.allow
     this.available = false
     this.allow = this.shareDrag = false
     this.release()
+    if (advertised) this.link.send('display', null)
+    this.changed()
     this.warn('Input helper stopped. Restart Span to restore control.')
   }
   get bounds() {
-    return (
-      screen.getAllDisplays().find((d) => d.id === this.display) ?? screen.getPrimaryDisplay()
-    ).bounds
+    return this.monitor.bounds
+  }
+  get monitor() {
+    return screen.getAllDisplays().find((d) => d.id === this.display) ?? screen.getPrimaryDisplay()
   }
   write(s: string) {
     if (!this.helper.stdin.writable) return
@@ -133,7 +149,13 @@ export class Control {
     }
     if (id === this.drag.id && Math.hypot(wx - this.drag.x, wy - this.drag.y) > 24)
       this.drag.moved = true
-    if (this.drag.moved && this.drag.id === id && edge(p, this.bounds, this.side)) {
+    if (
+      this.drag.moved &&
+      this.drag.id === id &&
+      edge(p, this.bounds, this.side) &&
+      (!this.peerDisplay ||
+        onSeam(p, this.bounds, this.peerDisplay, this.side, this.alignment) !== undefined)
+    ) {
       this.cooldown = Date.now() + 2500
       this.drag = undefined
       this.offer(id)
@@ -145,10 +167,13 @@ export class Control {
       this.crossing = 0
       return
     }
+    const t = onSeam(p, b, this.remote, this.side, this.alignment)
+    if (t === undefined) {
+      this.crossing = 0
+      return
+    }
     if (++this.crossing < 4) return
     this.crossing = 0
-    const t =
-      this.side === 'left' || this.side === 'right' ? (p.y - b.y) / b.height : (p.x - b.x) / b.width
     this.pos = entry(opposite[this.side], t)
     const w = (this.portal = panel('portal', {
       width: 480,
@@ -190,26 +215,37 @@ export class Control {
       this.warp(c)
       const x = this.pos.x + dx / this.remote.width,
         y = this.pos.y + dy / this.remote.height
-      if (
+      const returning =
         (this.side === 'right' && x < 0) ||
         (this.side === 'left' && x > 1) ||
         (this.side === 'top' && y > 1) ||
         (this.side === 'bottom' && y < 0)
-      )
-        return this.release()
       this.pos = { x: unit(x), y: unit(y) }
+      if (returning && this.returnPosition() !== undefined) return this.release()
     }
     this.link.send('desktop', a.type === 'key' ? a : { ...a, ...this.pos })
   }
   advertise() {
     const { width, height } = this.bounds
+    this.link.send('layout', {
+      width,
+      height,
+      scale: this.monitor.scaleFactor,
+      side: this.side,
+      alignment: this.alignment,
+    })
     this.link.send('display', this.allow ? { width, height } : null)
   }
   receive(op: string, data: any) {
+    if (op === 'layout' && validLayout(data)) {
+      const { width, height, scale, side, alignment } = data
+      this.peerDisplay = { width, height, scale, side, alignment }
+      this.changed()
+    }
     if (op === 'display') {
       this.remote =
         data && [data.width, data.height].every((n) => Number.isInteger(n) && n > 0 && n <= 32768)
-          ? { ...data, x: 0, y: 0 }
+          ? { width: data.width, height: data.height, x: 0, y: 0 }
           : undefined
       if (!this.remote) this.release()
       this.changed()
@@ -231,6 +267,10 @@ export class Control {
     }
     if (op === 'desktop' && this.allow && this.receiving) this.input(data)
   }
+  returnPosition() {
+    const t = vertical(this.side) ? this.pos.y : this.pos.x
+    return this.remote ? across(t, this.remote, this.bounds, this.side, this.alignment) : t
+  }
   release(notify = true) {
     const w = this.portal
     this.portal = undefined
@@ -241,7 +281,7 @@ export class Control {
       if (w && !w.isDestroyed()) {
         w.destroy()
         const b = this.bounds
-        const p = entry(this.side, ['left', 'right'].includes(this.side) ? this.pos.y : this.pos.x)
+        const p = entry(this.side, this.returnPosition() ?? 0.5)
         this.warp({ x: b.x + 8 + p.x * (b.width - 16), y: b.y + 8 + p.y * (b.height - 16) })
       }
       this.changed()

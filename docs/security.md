@@ -2,6 +2,8 @@
 
 ## Trust boundary
 
+Connected peers exchange the selected display's logical dimensions, scale, edge and alignment for the arrangement diagram even while control is disabled. Display labels and the list of other monitors stay local.
+
 Only use Span on a private network between computers you control. Pairing grants a persistent identity relationship. It does not enable clipboard or authorize remote input by itself. Compare the complete code on both machines in person. Do not rely on an address or a discovery announcement as evidence of identity.
 
 - Discovery broadcasts a stable public certificate fingerprint and platform. Nearby devices can correlate these beacons. IPv4 listeners bind wildcard addresses to handle multiple interfaces. Peers are restricted in application code to the private or link-local subnets reported by the OS. VPN interfaces can qualify. Disconnect stops announcements and rejects new sessions. Quit to close listeners.

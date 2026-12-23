@@ -1,4 +1,5 @@
 import { lanTest } from './lan-test.ts'
+import { alignments } from './layout.ts'
 import { canForwardInput, directSDP, sides, resizeCommand } from './input.ts'
 import {
   app,
@@ -47,7 +48,7 @@ async function workspace() {
   const saved = (await device?.load()) ?? {
     credentials: await identity(),
     trusted: '',
-    side: 'right',
+    side: mac ? 'right' : 'left',
   }
   let pending: Promise<void> | undefined
   function save() {
@@ -73,6 +74,7 @@ async function workspace() {
   }
   const control = new Control(link)
   control.side = saved.side
+  if (alignments.includes(saved.alignment)) control.alignment = saved.alignment
   if (saved.display !== undefined) control.display = saved.display
   const desk = panel('desk', {
     width: 730,
@@ -156,7 +158,9 @@ async function workspace() {
         height: d.bounds.height,
         scale: d.scaleFactor,
       })),
-      display: control.display,
+      display: control.monitor.id,
+      peerDisplay: control.peerDisplay,
+      alignment: control.alignment,
       side: control.side,
       control: control.allow,
       drag: control.shareDrag,
@@ -230,6 +234,7 @@ async function workspace() {
     state()
   }
   function reset() {
+    control.peerDisplay = undefined
     control.remote = undefined
     localClip = remoteClip = false
     if (clips) clips.active = false
@@ -368,7 +373,8 @@ async function workspace() {
       return
     }
     if (op === 'clip') return void sync(data)
-    if (['display', 'desktop', 'leave', 'enter'].includes(op)) return control.receive(op, data)
+    if (['layout', 'display', 'desktop', 'leave', 'enter'].includes(op))
+      return control.receive(op, data)
     if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
     const d = data.value
     if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
@@ -510,6 +516,13 @@ async function workspace() {
         control.release()
         saved.side = control.side = data
         save()
+        control.advertise()
+      }
+      if (op === 'alignment' && alignments.includes(data)) {
+        control.release()
+        saved.alignment = control.alignment = data
+        save()
+        control.advertise()
       }
       if (op === 'display' && screen.getAllDisplays().some((d) => d.id === data)) {
         control.release()
@@ -542,7 +555,6 @@ async function workspace() {
       event.preventDefault()
       if (!quitting) void pending.then(() => app.quit())
     }
-    if (quitting) return
     if (quitting) return
     quitting = true
     link.close()

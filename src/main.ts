@@ -392,7 +392,7 @@ async function workspace() {
     warn = ''
     if (op === 'connect') {
       const peer = link.peers.get(data)
-      if (peer) link.connect(peer)
+      if (peer) link.pair(peer)
     }
     if (op === 'confirm') link.confirm(data)
     if (op === 'reject') link.disconnect()

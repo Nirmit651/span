@@ -51,6 +51,18 @@ export function parseBeacon(bytes: Buffer, ip: string): Peer | undefined {
   const m = /^SPAN1 (mac|win) ((?:[A-F0-9]{2}:){31}[A-F0-9]{2})$/.exec(bytes.toString())
   if (m) return { ip, id: m[2], mac: m[1] === 'mac' }
 }
+export function shouldDial(local: Pick<Peer, 'mac' | 'id'>, peer: Peer) {
+  // Some Windows networks replace outbound TLS certificates. Keep both pins intact.
+  return local.mac !== peer.mac ? local.mac : local.id < peer.id
+}
+export function invite(sender: string, target: string) {
+  return 'SPAN1-ASK ' + sender + ' ' + target
+}
+export function invitedPeer(bytes: Buffer, ip: string, target: string, peers: Map<string, Peer>) {
+  if (bytes.length !== invite(target, target).length) return
+  const peer = peers.get(bytes.toString().split(' ')[1])
+  if (peer?.ip === ip && bytes.toString() === invite(peer.id, target)) return peer
+}
 export class Frames {
   pending = ''
   receive(chunk: Buffer, limit: number, deliver: (p: Packet) => void) {
@@ -85,6 +97,9 @@ export class Link {
   private udp?: dgram.Socket
   private timer?: NodeJS.Timeout
   private dialing?: tls.TLSSocket
+  private requested?: Peer
+  private fallback?: NodeJS.Timeout
+  private nextInvite = 0
   private receivedAt = 0
   private pairingUntil = 0
   private localOnly: boolean
@@ -135,10 +150,18 @@ export class Link {
       udp.on('error', () => this.onError('LAN discovery failed. Check Local Network access.'))
       udp.on('message', (bytes, r) => {
         if (!this.enabled || !this.local(r.address)) return
+        if (bytes.length > 150 && r.port === PORT) {
+          const p = invitedPeer(bytes, r.address, this.id, this.peers)
+          if (p && shouldDial(this, p) && Date.now() >= this.nextInvite) {
+            this.nextInvite = Date.now() + 3000
+            this.connect(p)
+          }
+          return
+        }
         const p = parseBeacon(bytes, r.address)
         if (!p || p.id === this.id || (!this.peers.has(p.id) && this.peers.size >= 24)) return
         this.peers.set(p.id, { ...p, seen: Date.now() })
-        if (p.id === this.trusted && this.id < p.id) this.connect(p)
+        if (p.id === this.trusted && shouldDial(this, p)) this.connect(p)
         this.onState()
       })
       udp.bind(PORT, () => udp.setBroadcast(true))
@@ -154,6 +177,7 @@ export class Link {
       if (this.sock && now - this.receivedAt > 5000) this.disconnect()
       if (this.sock) this.write({ op: 'ping' })
       if (this.code && now > this.pairingUntil) this.disconnect()
+      if (this.requested) this.sendInvite(this.requested)
       if (this.udp)
         for (const n of interfaces())
           this.udp.send(
@@ -164,6 +188,28 @@ export class Link {
           )
     }, 1500)
     return this.port
+  }
+  private sendInvite(p: Peer) {
+    this.udp?.send(invite(this.id, p.id), PORT, p.ip, () => {})
+  }
+  pair(p: Peer) {
+    if (
+      !this.enabled ||
+      this.sock ||
+      this.dialing ||
+      this.requested ||
+      (this.trusted && this.trusted !== p.id) ||
+      !this.local(p.ip)
+    )
+      return
+    if (!this.udp || shouldDial(this, p)) return this.connect(p)
+    // A unicast invitation only selects who opens TLS. Both users still confirm.
+    this.requested = p
+    this.sendInvite(p)
+    this.fallback = setTimeout(() => {
+      this.requested = undefined
+      this.connect(p)
+    }, 4500)
   }
   connect(p: Peer, port = PORT) {
     if (
@@ -204,7 +250,12 @@ export class Link {
     // Self-signed peers prove possession during TLS. Verify their pin before accepting data.
     const id = s.getPeerCertificate()?.fingerprint256
     if (!this.enabled || this.sock || id === this.id) return s.destroy()
-    if (!id || (expected && id !== expected) || (this.trusted && id !== this.trusted)) {
+    if (
+      !id ||
+      (expected && id !== expected) ||
+      (this.requested && id !== this.requested.id) ||
+      (this.trusted && id !== this.trusted)
+    ) {
       this.onError(
         !id
           ? 'TLS peer did not present a certificate.'
@@ -212,6 +263,8 @@ export class Link {
       )
       return s.destroy()
     }
+    clearTimeout(this.fallback)
+    this.requested = undefined
     this.receivedAt = Date.now()
     this.sock = s
     this.peer = { id, ip: s.remoteAddress!, mac: false }
@@ -302,6 +355,8 @@ export class Link {
     return this.online && this.write({ op, data })
   }
   disconnect() {
+    clearTimeout(this.fallback)
+    this.requested = undefined
     this.sock?.destroy()
     this.dialing?.destroy()
     this.dialing = this.sock = undefined

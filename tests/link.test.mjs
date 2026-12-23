@@ -1,7 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { Frames, identity, Link, parseBeacon } from '../src/link.ts'
+import {
+  Frames,
+  identity,
+  Link,
+  parseBeacon,
+  shouldDial,
+  invite,
+  invitedPeer,
+} from '../src/link.ts'
 import { command, keyNumber, locate } from '../src/input.ts'
 
 test('framing handles unicode split over TCP, multiple packets, bad and oversized input', () => {
@@ -13,6 +21,20 @@ test('framing handles unicode split over TCP, multiple packets, bad and oversize
   assert.throws(() => f.receive(Buffer.from('{}\n'), 50, () => {}))
   assert.throws(() => f.receive(Buffer.alloc(51), 50, () => {}))
   assert.equal(parseBeacon(Buffer.from('SPAN1 win abc'), '10.0.0.1'), undefined)
+})
+test('Windows can request a Mac connection only for a matching beacon and target', () => {
+  const win = { mac: false, id: Array(32).fill('11').join(':'), ip: '10.0.0.1' }
+  const mac = { mac: true, id: Array(32).fill('FF').join(':'), ip: '10.0.0.2' }
+  assert.equal(shouldDial(win, mac), false)
+  assert.equal(shouldDial(mac, win), true)
+  assert.equal(shouldDial(win, { ...mac, mac: false }), true)
+  const peers = new Map([[win.id, win]])
+  const msg = Buffer.from(invite(win.id, mac.id))
+  assert.equal(invitedPeer(msg, win.ip, mac.id, peers), win)
+  assert.equal(invitedPeer(msg, win.ip, win.id, peers), undefined)
+  assert.equal(invitedPeer(msg, mac.ip, mac.id, peers), undefined)
+  assert.equal(invitedPeer(msg, win.ip, mac.id, new Map()), undefined)
+  assert.equal(invitedPeer(msg.subarray(1), win.ip, mac.id, peers), undefined)
 })
 test('physical shortcut translation, bounds and untrusted input', () => {
   assert.equal(keyNumber('MetaRight', true, false), 17)

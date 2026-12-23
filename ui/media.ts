@@ -11,7 +11,10 @@ let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
 function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
-  if (m.captureTime !== undefined) latency = Math.round(m.expectedDisplayTime - m.captureTime)
+  latency =
+    m.captureTime !== undefined && m.expectedDisplayTime >= m.captureTime
+      ? Math.round(m.expectedDisplayTime - m.captureTime)
+      : undefined
   video.requestVideoFrameCallback(measureFrame)
 }
 video.requestVideoFrameCallback(measureFrame)

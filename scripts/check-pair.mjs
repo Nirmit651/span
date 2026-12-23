@@ -1,5 +1,5 @@
 // Run on two hosts with Span closed. Only test messages are accepted.
-import { Link, identity } from '../src/link.ts'
+import { Link, identity, shouldDial } from '../src/link.ts'
 import { createInterface } from 'node:readline'
 import { performance } from 'node:perf_hooks'
 import { randomBytes, createHash } from 'node:crypto'
@@ -32,6 +32,7 @@ const finish = () => {
 process.once('SIGINT', finish)
 let offered = false,
   asked = '',
+  reconnecting = false,
   connected = false,
   round = 0,
   stamp = 0,
@@ -47,8 +48,17 @@ link.onState = () => {
   if (link.online && !connected) {
     connected = true
     receiver = link.id > link.peer.id
+    if (process.argv.includes('--reconnect') && !reconnecting) {
+      reconnecting = true
+      console.log('Connected. Waiting for a deliberate test disconnect and trusted reconnect.')
+      if (!receiver) setTimeout(() => link.disconnect(), 500)
+      return
+    }
+    if (reconnecting) console.log('Automatically reconnected with the same pin')
     console.log('Connected. Measuring round trips and both file directions.')
     if (!receiver) ping()
+  } else if (!link.online && connected && reconnecting) {
+    connected = false
   } else if (link.code && !link.accepted && asked !== link.code) {
     asked = link.code
     const code = asked
@@ -58,9 +68,9 @@ link.onState = () => {
     })
   } else if (!link.peer && !offered && link.peers.size === 1) {
     const [peer] = link.peers.values()
-    if (link.id < peer.id) {
+    if (!shouldDial(link, peer)) {
       offered = true
-      link.connect(peer)
+      link.pair(peer)
     }
   }
 }

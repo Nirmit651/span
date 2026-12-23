@@ -191,7 +191,7 @@ export async function lanTest() {
   console.log('Public test fingerprint', link.id)
   if (address && pin) {
     const dial = () => {
-      if (!paired && !link.peer) link.connect({ ip: address, id: pin, mac: !mac })
+      if (!paired && !link.peer) link.pair({ ip: address, id: pin, mac: !mac })
     }
     dial()
     setInterval(dial, 4500)

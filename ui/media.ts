@@ -94,6 +94,10 @@ async function start(data: any) {
 listen(async (op, data) => {
   try {
     if (op === 'verifyPattern') verifyPattern = true
+    if (op === 'measureVideo' && !sender)
+      requestAnimationFrame(() => {
+        send('resize', [video.clientWidth, video.clientHeight])
+      })
     if (op === 'start') await start(data)
     if (op === 'signal') {
       await pc.setRemoteDescription(data)

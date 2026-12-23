@@ -53,6 +53,10 @@ export class Control {
         this.available = false
         this.changed()
       }
+      if (line === 'resizefailed')
+        this.warn(
+          'Resize unavailable. Focus the original and check that it is resizable and not maximized.',
+        )
       if (line === 'blocked') {
         if (this.receiving) this.release()
         this.warn('Input blocked. Bring the original window forward and check Accessibility.')

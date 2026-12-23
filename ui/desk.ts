@@ -96,7 +96,8 @@ function render(s: any) {
   }
   field('display').value = s.display
   field('side').value = s.side
-  for (const id of ['input', 'control', 'drag', 'clip']) field(id).checked = s[id]
+  for (const id of ['input', 'resize', 'control', 'drag', 'clip']) field(id).checked = s[id]
+  field('resize').disabled = !s.access || !s.shortcut
   field('input').disabled = field('control').disabled = !s.access || !s.shortcut
   field('audio').disabled = s.active
   label('session', s.status || 'Keep the original app open and visible.')
@@ -186,7 +187,7 @@ for (const id of [
 ])
   $(id).onclick = () => call(id)
 $('confirm').onclick = () => call('confirm', code)
-for (const id of ['input', 'control', 'drag', 'clip'])
+for (const id of ['input', 'resize', 'control', 'drag', 'clip'])
   $(id).onchange = () => call(id, field(id).checked)
 $('side').onchange = () => call('side', field('side').value)
 $('display').onchange = () => call('display', Number(field('display').value))

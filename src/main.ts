@@ -1,5 +1,5 @@
 import { lanTest } from './lan-test.ts'
-import { directSDP, sides } from './input.ts'
+import { directSDP, sides, resizeCommand } from './input.ts'
 import {
   app,
   BrowserWindow,
@@ -102,7 +102,9 @@ async function workspace() {
     metrics = {},
     wasOnline = false,
     quitting = false,
-    controlWindow = false
+    controlWindow = false,
+    resizeWindow = false,
+    nextResize = 0
   let clips: ClipboardSync | undefined,
     localClip = false,
     remoteClip = false
@@ -160,6 +162,7 @@ async function workspace() {
       drag: control.shareDrag,
       clip: localClip,
       input: controlWindow,
+      resize: resizeWindow,
       screen: permissions(),
       access: control.available,
       active: !!video,
@@ -206,11 +209,11 @@ async function workspace() {
     metrics = {}
     control.write('reset')
     if (!old.w.isDestroyed()) old.w.destroy()
-    controlWindow = false
+    controlWindow = resizeWindow = false
     state()
   }
   function panic() {
-    control.allow = control.shareDrag = controlWindow = false
+    control.allow = control.shareDrag = controlWindow = resizeWindow = false
     control.release()
     control.write('reset')
     control.advertise()
@@ -310,6 +313,14 @@ async function workspace() {
     current.wc.on('render-process-gone', end)
     current.w.on('minimize', () => link.send('pause', { token, value: true }))
     current.w.on('restore', () => link.send('pause', { token, value: false }))
+    if (!source) {
+      const requestSize = () => {
+        if (current === video && !current.w.isMinimized()) current.wc.send('update', 'measureVideo')
+      }
+      current.w.on('resized', requestSize)
+      current.w.on('maximize', requestSize)
+      current.w.on('unmaximize', requestSize)
+    }
     deadline = setTimeout(() => {
       end()
       warning('Stream timed out. Check LAN access and window visibility.')
@@ -384,6 +395,19 @@ async function workspace() {
     if (!video || data.token !== token) return
     if (op === 'stop') finish(false)
     if (op === 'input' && video?.sender && controlWindow && control.available) control.input(d)
+    if (
+      op === 'resize' &&
+      video?.sender &&
+      resizeWindow &&
+      control.available &&
+      Date.now() >= nextResize
+    ) {
+      const cmd = resizeCommand(d)
+      if (cmd) {
+        nextResize = Date.now() + 200
+        control.write(cmd)
+      }
+    }
     if (op === 'pause' && video?.sender && typeof d === 'boolean')
       video.wc.send('update', 'pause', d)
   }
@@ -402,7 +426,8 @@ async function workspace() {
       if (data) warning(data)
       return
     }
-    if (op === 'signal' || (op === 'input' && !video.sender)) link.send(op, { token, value: data })
+    if (op === 'signal' || ((op === 'input' || op === 'resize') && !video.sender))
+      link.send(op, { token, value: data })
     if (op === 'warning') warning(data)
     if (op === 'metrics') {
       if (data.frames > 0) clearTimeout(deadline)
@@ -474,6 +499,7 @@ async function workspace() {
         controlWindow = !!data && control.available && shortcut
         if (!controlWindow) control.write('reset')
       }
+      if (op === 'resize') resizeWindow = data === true && control.available && shortcut
       if (op === 'control') {
         control.allow = !!data && control.available && shortcut
         control.release()

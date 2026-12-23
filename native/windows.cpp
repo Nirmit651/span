@@ -16,6 +16,22 @@ bool allowed(Pixel p,bool key){
     if(!target)return true;
     return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
 }
+bool resizeWindow(Box box,int width,int height){
+    HWND w=handle();
+    if(IsZoomed(w)||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME))return false;
+    MONITORINFO monitor={sizeof(MONITORINFO)};
+    RECT outer;
+    UINT dpi=GetDpiForWindow(w);
+    if(!dpi||!GetWindowRect(w,&outer)||
+       !GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&monitor))return false;
+    // Captured DWM bounds omit the invisible frame included in SetWindowPos.
+    int roomX=monitor.rcWork.right-int(box.x),roomY=monitor.rcWork.bottom-int(box.y);
+    if(roomX<320||roomY<180)return false;
+    int cx=std::min(roomX,MulDiv(width,dpi,96))+outer.right-outer.left-int(box.w);
+    int cy=std::min(roomY,MulDiv(height,dpi,96))+outer.bottom-outer.top-int(box.h);
+    return GetForegroundWindow()==w&&SetWindowPos(w,nullptr,0,0,cx,cy,
+        SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOMOVE|SWP_NOZORDER|SWP_NOOWNERZORDER);
+}
 bool press(int k,bool down){
     INPUT i={};i.type=INPUT_KEYBOARD;i.ki.wVk=WORD(k);
     i.ki.dwFlags=down?0:KEYEVENTF_KEYUP;

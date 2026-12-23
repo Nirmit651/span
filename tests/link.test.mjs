@@ -10,7 +10,25 @@ import {
   invite,
   invitedPeer,
 } from '../src/link.ts'
-import { command, keyNumber, locate } from '../src/input.ts'
+import { command, keyNumber, locate, resizeCommand } from '../src/input.ts'
+
+test('source resize accepts bounded logical dimensions only', () => {
+  assert.equal(resizeCommand([960, 540]), 'resize 960 540')
+  for (const v of [
+    null,
+    [],
+    [640, 10],
+    [640, 2161],
+    [5120, 900],
+    ['900', 800],
+    [641.5, 730],
+    [900, 500, 12],
+    [Infinity, 900],
+    [900, '720\nprobe'],
+  ]) {
+    assert.equal(resizeCommand(v), undefined)
+  }
+})
 
 test('framing handles unicode split over TCP, multiple packets, bad and oversized input', () => {
   const f = new Frames(),

@@ -16,6 +16,13 @@ export function locate(p: Point, box: Rect, w: number, h: number, clamp = false)
 }
 export const unit = (x: number) => Math.min(1, Math.max(0, x))
 
+// Sizes are in the viewer's logical pixels. Only the source knows its native scale.
+export function resizeCommand(size: unknown) {
+  if (!Array.isArray(size) || size.length !== 2 || !size.every(Number.isSafeInteger)) return
+  const [w, h] = size
+  if (w >= 320 && w <= 4096 && h >= 180 && h <= 2160) return 'resize ' + w + ' ' + h
+}
+
 // DOM physical codes in US keyboard order. Translate the primary shortcut modifier.
 const codes = [
   ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c) => 'Key' + c),

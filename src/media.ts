@@ -1,6 +1,6 @@
 import { Link, identity } from './link.ts'
 import { spawn } from 'node:child_process'
-import { command, directSDP } from './input.ts'
+import { command, directSDP, resizeCommand } from './input.ts'
 import { networkInterfaces } from 'node:os'
 import {
   app,
@@ -150,11 +150,17 @@ export async function smoke(native: boolean) {
   helper?.on('error', () => finish(1, 'Could not start input helper'))
   helper?.stdout.on('data', (chunk) => {
     if (chunk.toString().includes('blocked')) finish(1, 'Input rejected on test window')
+    if (chunk.toString().includes('resizefailed')) finish(1, 'Resize rejected on test window')
   })
   a.onData = (p) => {
     if (p.op === 'signal') return host.signal(p.data)
-    if (!helper || p.op !== 'input' || !fixture.isFocused()) return finish(1, 'Fixture lost focus')
-    const cmd = command(p.data, false, false)
+    if (!helper || !fixture.isFocused()) return finish(1, 'Fixture lost focus')
+    const cmd =
+      p.op === 'resize'
+        ? resizeCommand(p.data)
+        : p.op === 'input'
+          ? command(p.data, false, false)
+          : undefined
     if (!cmd) return finish(1, 'Bad test input')
     helper.stdin.write(cmd + '\n')
   }
@@ -202,7 +208,13 @@ export async function smoke(native: boolean) {
           testingInput = true
           helper.stdin.write('target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\n')
           fixture.focus()
-          fixture.webContents.send('update', 'test-input')
+          const width = fixture.getBounds().width
+          fixture.once('resize', () => {
+            if (fixture.getBounds().width >= width) return finish(1, 'Fixture did not shrink')
+            console.log('Verified native fixture resize over TLS')
+            fixture.webContents.send('update', 'test-input')
+          })
+          b.send('resize', [width - 70, 530])
         }
       }
     }

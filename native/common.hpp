@@ -15,6 +15,7 @@ std::set<int> keys,buttons;
 Pixel last;
 bool bounds(Box&);
 bool allowed(Pixel,bool);
+bool resizeWindow(Box,int,int);
 bool press(int,bool);
 bool mouse(Pixel,std::string,int,int);
 void probe();
@@ -33,6 +34,15 @@ bool run(std::istringstream& line){
     if(op=="copyfiles"){std::cout<<(copyFiles(line)?"copied":"copyfailed")<<std::endl;return true;}
     if(op=="reset"){releaseAll();return true;}
     if(op=="probe"){probe();return true;}
+    if(op=="resize"){
+        int w,h;
+        Box current;
+        if(!(line>>w>>h)||w<320||w>4096||h<180||h>2160||!target||
+           !keys.empty()||!buttons.empty()||!bounds(current)||!allowed(last,true)||
+           !resizeWindow(current,w,h))
+            std::cout<<"resizefailed"<<std::endl;
+        return true;
+    }
     if(op=="warp"){
         Pixel p;
         if(!(line>>p.x>>p.y))return false;

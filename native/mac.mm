@@ -37,6 +37,40 @@ bool allowed(Pixel p,bool key){
     }
     return windowAt(p,b)==target;
 }
+static id attribute(AXUIElementRef item,CFStringRef name){
+    CFTypeRef result=nullptr;
+    if(AXUIElementCopyAttributeValue(item,name,&result)!=kAXErrorSuccess)return nil;
+    return CFBridgingRelease(result);
+}
+bool resizeWindow(Box box,int width,int height){
+    // Match the focused AX window against the selected Quartz window, including its origin.
+    __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    AXUIElementRef app=(__bridge AXUIElementRef)application;
+    AXUIElementSetMessagingTimeout(app,0.3f);
+    __attribute__((objc_precise_lifetime)) id focused=attribute(app,kAXFocusedWindowAttribute);
+    if(!focused||CFGetTypeID((__bridge CFTypeRef)focused)!=AXUIElementGetTypeID())return false;
+    AXUIElementRef w=(__bridge AXUIElementRef)focused;
+    AXUIElementSetMessagingTimeout(w,0.3f);
+    id pos=attribute(w,kAXPositionAttribute),size=attribute(w,kAXSizeAttribute);
+    CGPoint p;
+    CGSize s;
+    if(!pos||!size||CFGetTypeID((__bridge CFTypeRef)pos)!=AXValueGetTypeID()||
+       CFGetTypeID((__bridge CFTypeRef)size)!=AXValueGetTypeID()||
+       !AXValueGetValue((__bridge AXValueRef)pos,kAXValueTypeCGPoint,&p)||
+       !AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&s)||
+       fabs(p.x-box.x)>1||fabs(p.y-box.y)>1||fabs(s.width-box.w)>1||fabs(s.height-box.h)>1)return false;
+    CGFloat top=NSMaxY(NSScreen.screens.firstObject.frame);
+    for(NSScreen* screen in NSScreen.screens){
+        NSRect area=screen.visibleFrame;
+        if(!NSPointInRect(NSMakePoint(p.x+1,top-p.y-1),screen.frame))continue;
+        CGSize requested=CGSizeMake(std::min<double>(width,NSMaxX(area)-p.x),
+                                    std::min<double>(height,top-NSMinY(area)-p.y));
+        if(requested.width<320||requested.height<180||!allowed(last,true))return false;
+        id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize,&requested));
+        return value&&AXUIElementSetAttributeValue(w,kAXSizeAttribute,(__bridge CFTypeRef)value)==kAXErrorSuccess;
+    }
+    return false;
+}
 static CGEventFlags flags;
 bool post(CGEventRef e){
     if(!e)return false;

@@ -132,7 +132,7 @@ export async function smoke(native: boolean) {
     ipcMain.removeAllListeners('send')
     app.exit(status)
   }
-  setTimeout(() => finish(1, 'Timed out before decoding'), 20000)
+  setTimeout(() => finish(1, 'Timed out waiting for the media test to complete'), 20000)
   let source
   if (native) {
     if (!permissions()) return finish(2, 'Screen Recording permission unavailable')
@@ -184,6 +184,22 @@ export async function smoke(native: boolean) {
     pulses = 0,
     min = Infinity,
     max = -Infinity
+  // The last marker can arrive after the final one-second stats sample.
+  function checkPlayback() {
+    if (samples < 4 || max - min <= 3 || testingInput || (avTest && pulses < 5)) return
+    if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
+    console.log('Verified movement of the decoded test pattern')
+    testingInput = true
+    helper.stdin.write('target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\n')
+    fixture.focus()
+    const width = fixture.getBounds().width
+    fixture.once('resize', () => {
+      if (fixture.getBounds().width >= width) return finish(1, 'Fixture did not shrink')
+      console.log('Verified native fixture resize over TLS')
+      fixture.webContents.send('update', 'test-input')
+    })
+    b.send('resize', [width - 70, 530])
+  }
   ipcMain.on('send', ({ sender }, op, data) => {
     if (finished) return
     if (sender === fixtureContents) {
@@ -203,6 +219,7 @@ export async function smoke(native: boolean) {
     const local = sender === host.wc ? host : client
     if (avTest && sender === client.wc && op === 'offset') {
       console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
+      return checkPlayback()
     }
     if (op === 'ready') {
       local.start()
@@ -221,20 +238,8 @@ export async function smoke(native: boolean) {
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)
-        if (++samples >= 4 && max - min > 3 && !testingInput && (!avTest || pulses >= 5)) {
-          if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
-          console.log('Verified movement of the decoded test pattern')
-          testingInput = true
-          helper.stdin.write('target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\n')
-          fixture.focus()
-          const width = fixture.getBounds().width
-          fixture.once('resize', () => {
-            if (fixture.getBounds().width >= width) return finish(1, 'Fixture did not shrink')
-            console.log('Verified native fixture resize over TLS')
-            fixture.webContents.send('update', 'test-input')
-          })
-          b.send('resize', [width - 70, 530])
-        }
+        samples++
+        checkPlayback()
       }
     }
   })

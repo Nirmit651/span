@@ -52,3 +52,15 @@ export function command(a:Action,fromMac:boolean,toMac:boolean):string|undefined
     if([a.dx,a.dy].every(n=>Number.isFinite(n)&&Math.abs(n)<=4096))return 'wheel'+point+' '+Math.round(a.dx)+' '+Math.round(a.dy)
   }else if(['move','up','down'].includes(a.type)&&[0,1,2].includes(a.button))return a.type+point+' '+a.button
 }
+
+// ICE's mDNS names often fail on LANs with multicast isolation. We already
+// know the authenticated IPv4 endpoint. Keep only direct UDP candidates.
+export function directSDP(sdp:string,ip:string){
+  return sdp.split('\r\n').map(line=>{
+    if(!line.startsWith('a=candidate:'))return line
+    const fields=line.split(' ')
+    if(fields[2]?.toLowerCase()!=='udp'||fields[7]!=='host'||fields[4].includes(':'))return null
+    fields[4]=ip
+    return fields.join(' ')
+  }).filter(line=>line!==null).join('\r\n')
+}

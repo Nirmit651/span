@@ -10,7 +10,9 @@
     "start": "npm run build && electron .",
     "test": "node --test tests/*.test.mjs",
     "smoke": "electron . --span-test",
-    "package": "npm run build && node scripts/package.mjs"
+    "package": "npm run build && node scripts/package.mjs",
+    "frame": "electron . --span-test --frame-test",
+    "native": "electron . --span-test --native-test"
   },
   "dependencies": {
     "selfsigned": "5.5.0"

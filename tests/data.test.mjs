@@ -1,0 +1,61 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Transfer,validate} from '../src/files.ts'
+import {ClipboardSync,sensitive,validContent} from '../src/clipboard.ts'
+import {directSDP} from '../src/input.ts'
+import {mkdtempSync,writeFileSync,rmSync,readFileSync,existsSync} from 'node:fs'
+import {tmpdir} from 'node:os'
+import {join} from 'node:path'
+test('candidate routing only keeps direct IPv4 UDP hosts',()=>{
+  const s='a=candidate:1 1 udp 55 abc.local 111 typ host\r\na=candidate:2 1 tcp 55 abc.local 123 typ host\r\n'
+  assert.equal(directSDP(s,'10.0.0.3'),'a=candidate:1 1 udp 55 10.0.0.3 111 typ host\r\n')
+})
+test('clipboard suppresses initial sync, echo, duplicates and concurrent overwrite',async()=>{
+  let current={kind:'text',value:'private'},writes=0
+  const sent=[]
+  const c=new ClipboardSync(async()=>current,async x=>{writes++;current=x},x=>sent.push(x))
+  await c.run()
+  assert.equal(sent.length,0)
+  current={kind:'text',value:'hello'}
+  await c.run()
+  assert.equal(sent[0].seq,1)
+  const msg={seq:1,seen:1,content:{kind:'text',value:'hello from PC'}}
+  await c.run(msg);await c.run(msg);await c.run()
+  assert.equal(writes,1);assert.equal(sent.length,1)
+  current={kind:'text',value:'newer local'}
+  await c.run({...msg,seq:2,content:{kind:'text',value:'stale'}})
+  assert.equal(writes,1)
+  assert.ok(sensitive(['org.nspasteboard.ConcealedType']))
+  assert.ok(sensitive(['ExcludeClipboardContentFromMonitorProcessing']))
+  assert.ok(!validContent({kind:'png',value:'abcdef'}))
+  assert.ok(validContent({kind:'png',value:'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='}))
+})
+test('cross-platform paths, totals, aliases and tree shape are validated',()=>{
+  const file=name=>({name,dir:false,size:1})
+  for(const n of ['../x','c:/hello','file:secret','LPT1.txt','CON','ok\\file','/tmp/test','foo.','x/y','..','lnk\u202Etxt'])
+    assert.throws(()=>validate([file(n)]),n)
+  assert.throws(()=>validate([file('a'),file('A')]))
+  assert.throws(()=>validate([{...file('large'),size:2**30}]))
+})
+test('no content before acceptance, multi-chunk folder copy, cancel and cleanup',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'sample-')),path=join(dir,'sample.bin')
+  const queue=[]
+  const a=new Transfer((_,p)=>{queue.push(()=>b.receive(p));return true})
+  const b=new Transfer((_,p)=>{queue.push(()=>a.receive(p));return true})
+  t.after(()=>{a.cancel(false);b.cancel(false);rmSync(dir,{recursive:true,force:true})})
+  const flush=()=>{while(queue.length)queue.shift()()}
+  writeFileSync(path,Buffer.alloc(400000,22));writeFileSync(join(dir,'empty'),'')
+  a.offer([dir]);flush()
+  assert.equal(b.mode,'offer');assert.equal(b.root,'');assert.equal(a.done,0)
+  b.accept();flush()
+  assert.equal(b.mode,'ready')
+  assert.deepEqual(readFileSync(join(b.paths[0],'sample.bin')),readFileSync(path))
+  const root=b.root
+  b.cancel();flush()
+  assert.ok(!existsSync(root)&&existsSync(path))
+  a.offer([path]);flush();b.accept();queue.shift()();queue.shift()()
+  const partial=b.root
+  b.cancel();flush()
+  assert.ok(!existsSync(partial)&&existsSync(path))
+  assert.equal(a.mode,undefined)
+})

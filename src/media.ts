@@ -1,3 +1,6 @@
+import {Link,identity} from './link.ts'
+import {directSDP} from './input.ts'
+import {networkInterfaces} from 'node:os'
 import {app,BrowserWindow,desktopCapturer,ipcMain,session,systemPreferences,type WebContents} from 'electron'
 import {join} from 'node:path'
 export const mac=process.platform==='darwin'
@@ -21,11 +24,11 @@ export function capturePolicy(){
     const entry=[...captures.entries()].find(([wc])=>!wc.isDestroyed()&&wc.mainFrame===req.frame)
     if(!entry||!req.videoRequested)return cb(null)
     const {source,audio}=entry[1]
-    cb({video:source,...(audio&&req.audioRequested?{audio:'loopback' as const}:{})})
+    cb({video:source,...(audio&&req.audioRequested?{audio:'id' in source?'loopback' as const:source}:{})})
   })
 }
-const captures=new Map<WebContents,{source:Electron.DesktopCapturerSource,audio:boolean}>()
-export function mediaPanel(source?:Electron.DesktopCapturerSource,audio=false,synthetic=false){
+const captures=new Map<WebContents,{source:Electron.DesktopCapturerSource|Electron.WebFrameMain,audio:boolean}>()
+export function mediaPanel(source?:Electron.DesktopCapturerSource|Electron.WebFrameMain,audio=false,synthetic=false){
   const sender=!!source||synthetic
   const w=panel('media',{show:!sender,width:1024,height:630,minWidth:460,minHeight:260,backgroundColor:'#101519'})
   const wc=w.webContents
@@ -57,12 +60,29 @@ export async function smoke(native:boolean){
     source=(await sources()).find(s=>s.id.split(':')[1]===id)
     if(!source)return finish(2,'Fixture unavailable for capture')
   }
-  const host=mediaPanel(source,false,!native),client=mediaPanel()
+  const frame=process.argv.includes('--frame-test')
+  const a=new Link(await identity(),true),b=new Link(await identity(),true)
+  const port=await b.start()
+  await a.start()
+  a.onState=()=>{if(a.code&&!a.accepted&&a.code===b.code)a.confirm(a.code)}
+  b.onState=()=>{if(b.code&&!b.accepted&&b.code===a.code)b.confirm(b.code)}
+  a.connect({ip:'127.0.0.1',id:b.id,mac},port)
+  while(!a.online||!b.online){
+    if(a.code&&a.code===b.code){a.confirm(a.code);b.confirm(b.code)}
+    await new Promise(r=>setTimeout(r,10))
+  }
+  const host=mediaPanel(frame?fixture.webContents.mainFrame:source,frame,!native&&!frame),client=mediaPanel()
+  a.onData=p=>host.signal(p.data)
+  b.onData=p=>client.signal(p.data)
   let samples=0
   ipcMain.on('send',({sender},op,data)=>{
     const local=sender===host.wc?host:client
     if(op==='ready')local.start()
-    if(op==='signal')(local===host?client:host).signal(data)
+    if(op==='signal'){
+      const ip=Object.values(networkInterfaces()).flat().find(n=>n&&!n.internal&&n.family==='IPv4')?.address
+      if(ip)data.sdp=directSDP(data.sdp,ip)
+      ;(local===host?a:b).send('signal',data)
+    }
     if(op==='stop')finish(1,data||'Stopped')
     if(op==='metrics'){
       console.log(JSON.stringify({sender:local.sender,...data}))

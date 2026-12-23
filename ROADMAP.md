@@ -15,6 +15,9 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] Verify clean Mac startup in normal and temporary modes. See the actual Windows PC disappear and return when disconnecting and reconnecting discovery from the Mac interface.
 - [x] Pair the packaged apps in temporary mode. Control a standalone Windows Forms counter from the Mac viewer. Check unsaved text, pointer mapping after resize, explicit return, repeat sharing and emergency release.
 - [x] Exercise native text and PNG reads and writes, echo suppression, file clipboard formats and Windows native resizing on hosted workers.
+- [x] Interact with one playing, muted Windows Chrome window from macOS and confirm continued playback on Windows after return.
+- [x] Observe simultaneous 1080p synthetic streams with audio markers on the physical pair and report timing separately from real application playback.
+- [x] In a Mac settings preview with simulated displays, drag the peer tile to each side, switch to portrait and center the edges. A missed release was fixed by tracking the drag across the window.
 
 ## Physical LAN results
 
@@ -48,6 +51,15 @@ At `7439118`, [both CI jobs](https://github.com/Nirmit651/span/actions/runs/5124
 On the LAN, both receivers detected markers at 1920 × 1080 H.264. The Windows receiver had a 60 fps median over its final 55 samples and a +4.5 ms median offset across 82 markers. The Mac receiver started at 60 fps, then fell to a 1 fps median, with only 246 frames decoded in about 100 seconds. Its 50 matches ranged from −867 to +141 ms. **This was a failed performance trial** despite successful marker detection. The generator used animation callbacks in a hidden window. The revised test requests each synthetic frame explicitly, records generated and encoded frame counts and rejects sustained stalls.
 
 The [hosted clipboard run](https://github.com/Nirmit651/span/actions/runs/51242102749) used disposable OS clipboards. Physical session clipboard and system audio remained off. The [native fixture run](https://github.com/Nirmit651/span/actions/runs/51242867416) checked both standalone counters. The controlled Windows Forms applications above were separate test builds.
+
+At [`fbdb748`](https://github.com/Nirmit651/span/actions/runs/51246383106) the rerun with explicit frame requests completed in both directions. All 68 intervals on the Windows sender added exactly 60 generated and encoded frames each. Both receivers used H.264 at 1920 × 1080. Video statistics cover the last 60 valid one-second samples. Frame and drop counts include startup. Audio offsets use all matched markers.
+
+| Receiver | Decoded frames / drops | Median fps | Capture-to-display estimate p50 / p95 | Median Mbps | Median CPU / working set | Audio minus video p50 / p95 | Pairs |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Mac | 4,036 / 14 | 60 | 161 / 201 ms | 0.23 | 3.9% / 689 MiB | +33 / +97 ms | 56 |
+| Windows | 3,827 / 0 | 60 | 181 / 208 ms | 0.33 | 2.6% / 770 MiB | +4.5 / +103 ms | 54 |
+
+All 14 reported drops on Mac were present by the first sample. Windows observed signed offsets from −21 to +106 ms, Mac from +13 to +106 ms. A positive offset means software observed the tone later than the corresponding flash. Physical speakers, microphones and external application audio were outside the test. The synthetic stripe compresses easily. Audio sync and sustained 1080p60 application playback remain open.
 
 ## Earlier single-host checks
 

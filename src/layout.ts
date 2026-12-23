@@ -17,6 +17,12 @@ export function validLayout(value: any): value is Layout {
   )
 }
 export const vertical = (side: Side) => side === 'left' || side === 'right'
+export function placement(start: Point, end: Point, area: Rect): Side | undefined {
+  if (Math.hypot(end.x - start.x, end.y - start.y) < 5 || !area.width || !area.height) return
+  const x = (end.x - area.x) / area.width - 0.5
+  const y = (end.y - area.y) / area.height - 0.5
+  return Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : y < 0 ? 'top' : 'bottom'
+}
 function offset(from: number, to: number, alignment: Alignment) {
   return (from - to) * (alignment === 'start' ? 0 : alignment === 'end' ? 1 : 0.5)
 }

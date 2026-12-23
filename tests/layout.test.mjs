@@ -1,9 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { diagram, across, onSeam, validLayout, alignments } from '../src/layout.ts'
+import { diagram, across, onSeam, validLayout, alignments, placement } from '../src/layout.ts'
 import { sides, opposite } from '../src/input.ts'
 const big = { width: 1600, height: 1200, x: -1600, y: -300 }
 const small = { width: 800, height: 600 }
+
+test('display placement uses the release point and ignores click jitter', () => {
+  const area = { x: 55, y: 360, width: 620, height: 148 }
+  const start = { x: 470, y: 435 }
+  assert.equal(placement(start, { x: 473, y: 433 }, area), undefined)
+  assert.equal(placement(start, { x: 160, y: 435 }, area), 'left')
+  assert.equal(placement(start, { x: 370, y: 380 }, area), 'top')
+  assert.equal(placement(start, { x: 370, y: 510 }, area), 'bottom')
+  assert.equal(placement(start, { x: 630, y: 435 }, area), 'right')
+})
 
 test('overlap limits apply equally to entry and return in logical pixels', () => {
   assert.equal(onSeam({ x: -1, y: -200 }, big, small, 'right', 'center'), undefined)

@@ -223,9 +223,14 @@ video.onwheel = (e) => {
 }
 video.oncontextmenu = (e) => e.preventDefault()
 const keyboard = new KeyState()
-window.onblur = video.onpointercancel = () => {
+function resetInput() {
   keyboard.held.clear()
   input({ type: 'reset' })
+}
+window.onblur = video.onpointercancel = resetInput
+video.onlostpointercapture = (event) => {
+  // When capture is interrupted before pointerup, the source still holds a button.
+  if (event.buttons) resetInput()
 }
 window.onkeydown = window.onkeyup = (e) => {
   if (e.code === 'F12' && e.shiftKey && e.ctrlKey) {

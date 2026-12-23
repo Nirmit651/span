@@ -1,4 +1,4 @@
-import { diagram, vertical, type Layout } from '../src/layout.ts'
+import { diagram, vertical, placement, type Layout } from '../src/layout.ts'
 import { opposite, type Side } from '../src/input.ts'
 const $ = (id: string) => document.getElementById(id)!
 const label = (id: string, text: string) => ($(id).textContent = text)
@@ -26,27 +26,30 @@ function drawScreens(side = local?.side) {
 }
 new ResizeObserver(() => drawScreens()).observe(screens)
 let dragSide: Side | undefined
+let press: PointerEvent | undefined
 peerScreen.onpointerdown = (e) => {
-  if (e.button !== 0) return
-  peerScreen.setPointerCapture(e.pointerId)
-  dragSide = local?.side
+  if (!e.isPrimary || e.button !== 0) return
+  press = e
 }
-peerScreen.onpointermove = (e) => {
-  if (!peerScreen.hasPointerCapture(e.pointerId)) return
-  const r = screens.getBoundingClientRect()
-  const x = (e.clientX - r.left) / r.width - 0.5,
-    y = (e.clientY - r.top) / r.height - 0.5
-  dragSide = Math.abs(x) > Math.abs(y) ? (x < 0 ? 'left' : 'right') : y < 0 ? 'top' : 'bottom'
+// The preview moves the tile away from the pointer. Follow the release across the whole window.
+window.onpointermove = (e) => {
+  if (!press || e.pointerId !== press.pointerId) return
+  dragSide = placement(press, e, screens.getBoundingClientRect())
   drawScreens(dragSide)
 }
-peerScreen.onpointerup = () => {
-  if (dragSide && dragSide !== local?.side) void call('side', dragSide)
-  dragSide = undefined
+window.onpointerup = (e) => {
+  if (!press || e.pointerId !== press.pointerId) return
+  const side = placement(press, e, screens.getBoundingClientRect())
+  cancelPlacement()
+  if (side && side !== local?.side) void call('side', side)
 }
-peerScreen.onlostpointercapture = () => {
+function cancelPlacement() {
+  if (!press) return
+  press = undefined
   dragSide = undefined
   drawScreens()
 }
+window.onblur = window.onpointercancel = cancelPlacement
 let code = '',
   displayKey = '',
   devicesKey = ''
@@ -114,6 +117,7 @@ function render(s: any) {
     s.shortcut ? 'Ctrl + Shift + F12 to release' : 'Shortcut unavailable • Control disabled',
   )
   if (!s.online) {
+    cancelPlacement()
     closePicker()
     field('audio').checked = false
     return

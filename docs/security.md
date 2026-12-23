@@ -15,6 +15,8 @@ Only use Span on a private network between computers you control. Pairing grants
 - Transfers are copies only. The receiver validates names, sizes, parents, counts, aliases and reserved characters and creates new files exclusively in a per-transfer temporary folder. TLS protects bytes in flight. No promise of file immutability during transfer or resumption after interruption. Inspect incoming files before use. Metadata, resource forks, alternate streams and quarantine attributes are not preserved. Staging cleanup after a crash is not guaranteed. Treat received files as untrusted. No automatic execution.
 - Heartbeats expire after five seconds of inbound silence plus up to one timer interval. OS stalls can delay cleanup. Reconnection does not restart an old share or re-enable controls. Locked machines require an explicit reconnect.
 
+When the clipboard adapter identifies sensitive, unsupported or oversized content it skips outgoing synchronization and protects that copy against incoming updates. This depends on format information exposed by the OS and runtime. The adapter cannot make a read and a later write atomic. Copying during that interval can race with a write.
+
 ## Before distribution
 
 1. Review all lockfile changes. Run `npm ci`, `npm audit --audit-level=high`, `npm run build`, `npm test`, `npm run smoke` and `npm run package` on each supported architecture. Review Electron security updates, runtime licenses and the generated Third-party notices.txt. The packager copies the pinned Electron distribution and bundles compiled project files. Review ASAR integrity and Electron fuses before public distribution.

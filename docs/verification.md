@@ -17,6 +17,8 @@ From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 
 
 For a deliberate disconnect, run `npm run pair -- --reconnect` on both computers. Expect automatic reconnection with the same fingerprint before the round trips and file checks. This closes a test socket without changing the network adapter. It does not test suspend or loss of Wi-Fi.
 
+If both local TLS tests fail on Windows, rerun `node --test tests/link.test.mjs` and inspect the first connection error. A certificate mismatch means the peer identity did not match the disposable server. Keep pin checks and OS protections enabled. Report the failure separately from the two-computer test. The physical Windows PC built successfully but both localhost TLS checks timed out at `12e8b6c`. The outbound connection from the Mac to that PC succeeded during the LAN trial.
+
 For the packaged version run `out/Span.app/Contents/MacOS/Electron --span-test --native-test` in macOS Terminal or `.\out\Span\Span.exe --span-test --native-test` on Windows. Tests inspect pixels only on the generated pattern. The normal application does not sample or log image data for metrics.
 
 ## Physical two-computer matrix

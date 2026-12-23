@@ -126,12 +126,22 @@ test('physical shortcut translation, bounds and untrusted input', () => {
   assert.equal(locate({ x: -150, y: 41 }, box, 400, 200), undefined)
   assert.deepEqual(locate({ x: 3, y: 41 }, box, 400, 200, true), { x: 1, y: 0 })
 })
-async function until(fn) {
-  for (let i = 0; i < 150; i++) {
-    if (fn()) return
-    await sleep(20)
+async function until(fn, peers = []) {
+  let error
+  for (const peer of peers)
+    peer.onError = (message) => {
+      error ??= message
+    }
+  try {
+    for (let i = 0; i < 150; i++) {
+      if (error) assert.fail(error)
+      if (fn()) return
+      await sleep(20)
+    }
+    assert.fail('Timed out waiting for TLS state')
+  } finally {
+    for (const peer of peers) peer.onError = () => {}
   }
-  assert.fail('Timed out waiting for TLS state')
 }
 test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonation', async (t) => {
   const [a, b, c] = await Promise.all([1, 2, 3].map(async () => new Link(await identity(), true)))
@@ -141,7 +151,7 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   const [, port, wrong] = await Promise.all([a.start(), b.start(), c.start()])
   const beacon = parseBeacon(Buffer.from('SPAN1 mac ' + b.id), '127.0.0.1')
   a.connect(beacon, port)
-  await until(() => a.code && b.code)
+  await until(() => a.code && b.code, [a, b])
   assert.equal(a.code, b.code)
   a.confirm(a.code)
   b.confirm('incorrect')
@@ -164,7 +174,7 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   assert.match(rejection, /Certificate mismatch/)
   assert.ok(!a.online && !a.code)
   a.connect(beacon, port)
-  await until(() => a.online && b.online)
+  await until(() => a.online && b.online, [a, b])
 })
 
 test('a silent peer times out even when this side is sending heartbeats', async (t) => {
@@ -175,7 +185,7 @@ test('a silent peer times out even when this side is sending heartbeats', async 
   })
   const [port] = await Promise.all([a.start(), b.start()])
   b.connect({ ip: '127.0.0.1', mac: true, id: a.id }, port)
-  await until(() => a.code && b.code)
+  await until(() => a.code && b.code, [a, b])
   a.confirm(a.code)
   b.confirm(b.code)
   await until(() => a.online && b.online)

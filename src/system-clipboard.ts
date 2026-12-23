@@ -5,16 +5,20 @@ export function systemClipboard(send: ClipboardSync['send']) {
   return new ClipboardSync(
     async () => {
       const items = await clipboard.read()
-      if (sensitive(items.flatMap((i) => i.types))) return
+      if (sensitive(items.flatMap((i) => i.types))) return null
       for (const item of items) {
         if (item.types.includes('image/png')) {
           const blob = await item.getType('image/png')
-          if (blob.size > 3900000) return
+          if (blob.size > 3900000) return null
           return { kind: 'png', value: Buffer.from(await blob.arrayBuffer()).toString('base64') }
         }
-        if (item.types.includes('text/plain'))
-          return { kind: 'text', value: await (await item.getType('text/plain')).text() }
+        if (item.types.includes('text/plain')) {
+          const blob = await item.getType('text/plain')
+          if (blob.size > 512 * 1024) return null
+          return { kind: 'text', value: await blob.text() }
+        }
       }
+      if (items.length) return null
     },
     async (c) => {
       if (c.kind === 'text') await clipboard.writeText(c.value)

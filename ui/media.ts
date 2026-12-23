@@ -9,6 +9,7 @@ let stream: MediaStream | undefined,
   started = false
 let verifyPattern = false
 let avTest = false
+let generated = 0
 let controlEnabled = false
 let prevBytes = 0,
   prevTime = 0
@@ -62,15 +63,21 @@ async function start(data: any) {
       canvas.width = 1920
       canvas.height = 1080
       const ctx = canvas.getContext('2d')!
-      stream = canvas.captureStream(60)
+      // A hidden Windows sender can throttle animation callbacks to one per second.
+      stream = canvas.captureStream(0)
+      const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
       const pulse = avTest ? await pulseSource(stream, data.delayMs) : undefined
+      let next = performance.now()
       const draw = () => {
         ctx.fillStyle = '#17372e'
         ctx.fillRect(0, 0, 1920, 1080)
         ctx.fillStyle = '#8eff81'
         ctx.fillRect((performance.now() / 3) % 1800, 100, 100, 880)
         pulse?.(ctx)
-        requestAnimationFrame(draw)
+        track.requestFrame()
+        generated++
+        next = Math.max(next + 1000 / 60, performance.now())
+        setTimeout(draw, next - performance.now())
       }
       draw()
     } else {
@@ -136,6 +143,7 @@ setInterval(async () => {
   if (pc.connectionState !== 'connected') return
   const report = await pc.getStats()
   const metric: Record<string, number | string> = {}
+  if (generated) metric.generated = generated
   // In the disposable test only, locate the moving green stripe in decoded pixels.
   if (verifyPattern && video.videoWidth) {
     const canvas = document.createElement('canvas')

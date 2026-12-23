@@ -41,6 +41,12 @@ On the same build, an isolated Windows Chrome window playing [Big Buck Bunny](ht
 
 The Mac received 1026 × 752 H.264 at roughly 30 fps while playing. A final sample reported 32 fps, 2.82 Mbps, 9 ms RTT, 148 ms estimated capture to display and zero reported drops. Paused samples fell to 1 fps and 0.01 Mbps. These are spot checks, below the 1080p60 goal.
 
+## Synthetic audio and video
+
+At `7439118`, [both CI jobs](https://github.com/Nirmit651/span/actions/runs/51245122975) detected generated tones and flashes. On Mac loopback the median audio-minus-video offset was +37 ms over five markers. A 200 ms injected delay moved the median to +232 ms. The first baseline marker was +592 ms. This tests software timing only.
+
+On the LAN, both receivers detected markers at 1920 × 1080 H.264. The Windows receiver had a 60 fps median over its final 55 samples and a +4.5 ms median offset across 82 markers. The Mac receiver started at 60 fps, then fell to a 1 fps median, with only 246 frames decoded in about 100 seconds. Its 50 matches ranged from −867 to +141 ms. **This was a failed performance trial** despite successful marker detection. The generator used animation callbacks in a hidden window. The revised test requests each synthetic frame explicitly, records generated and encoded frame counts and rejects sustained stalls.
+
 The [hosted clipboard run](https://github.com/Nirmit651/span/actions/runs/51242102749) used disposable OS clipboards. Physical session clipboard and system audio remained off. The [native fixture run](https://github.com/Nirmit651/span/actions/runs/51242867416) checked both standalone counters. The controlled Windows Forms applications above were separate test builds.
 
 ## Earlier single-host checks

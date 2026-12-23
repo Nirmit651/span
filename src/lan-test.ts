@@ -75,10 +75,12 @@ export async function lanTest() {
     peerFinished = false
   let discovery = false,
     ack = false
+  let previousFrames = 0,
+    slowSeconds = 0
   function complete() {
     if (passed) return
     if (avTest) {
-      if (pulses < (measure ? 50 : 8) || max - min <= 3) return
+      if (pulses < (measure ? 50 : 8) || (measure && samples < 65) || max - min <= 3) return
     } else if (!verified || !remoteVerified || !observed) return
     if (!ack) {
       ack = true
@@ -244,12 +246,23 @@ export async function lanTest() {
     }
     if (op === 'signal') link.send('signal', data)
     if (op === 'stop') finish(1, data || 'Test cancelled')
+    if (op === 'metrics' && avTest && sender === tx.wc)
+      console.log('Synthetic sender generated / encoded', data.generated, data.frames)
     if (op === 'offset' && sender === rx.wc && avTest) {
       console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
       complete()
     }
     if (op === 'metrics' && sender === rx.wc) {
       console.log(JSON.stringify({ ...data, ...resources() }))
+      if (avTest && measure) {
+        slowSeconds = samples >= 5 && data.frames - previousFrames < 24 ? slowSeconds + 1 : 0
+        previousFrames = data.frames
+        if (slowSeconds >= 5)
+          return finish(
+            1,
+            'Synthetic receiver stalled below 24 frames for five consecutive samples',
+          )
+      }
       if (requested && data.response && !observed) {
         observed = true
         console.log('Decoded the remote fixture response')
@@ -258,8 +271,9 @@ export async function lanTest() {
       if (data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)
+        samples++
         if (avTest) return complete()
-        if (++samples >= (measure ? 65 : 6) && max - min > 3 && !requested) {
+        if (samples >= (measure ? 65 : 6) && max - min > 3 && !requested) {
           requested = true
           console.log('Verified movement in peer video')
           link.send('exercise')

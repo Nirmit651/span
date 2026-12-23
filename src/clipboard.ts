@@ -1,5 +1,7 @@
 import { createHash } from 'node:crypto'
 type Content = { kind: 'text' | 'png'; value: string }
+// null marks a local clipboard that must neither be sent nor replaced.
+type Snapshot = Content | undefined | null
 export function sensitive(formats: string[]) {
   return formats.some((f) =>
     /concealed|transient|password|sensitive|excludeclipboard|canincludeinclipboardhistory|canuploadtocloud|1password|keepass|file-url|filedrop|hdrop/i.test(
@@ -13,17 +15,22 @@ export function validContent(c: Content) {
   if (c.kind !== 'png' || c.value.length > 5 * 1024 * 1024) return false
   const b = Buffer.from(c.value, 'base64')
   return (
-    b.length > 24 &&
+    b.length >= 33 &&
+    b.toString('base64') === c.value &&
     b.subarray(0, 8).toString('hex') === '89504e470d0a1a0a' &&
+    b.readUInt32BE(8) === 13 &&
+    b.toString('latin1', 12, 16) === 'IHDR' &&
+    b.readUInt32BE(16) > 0 &&
+    b.readUInt32BE(20) > 0 &&
     b.readUInt32BE(16) * b.readUInt32BE(20) <= 12000000 &&
     b.readUInt32BE(16) <= 8192 &&
     b.readUInt32BE(20) <= 8192
   )
 }
-const digest = (c?: Content) =>
+const digest = (c: Snapshot) =>
   c ? createHash('sha256').update(c.kind).update(c.value).digest('hex') : ''
 export class ClipboardSync {
-  read: () => Promise<Content | undefined>
+  read: () => Promise<Snapshot>
   write: (c: Content) => Promise<void>
   send: (data: unknown) => void
   last = ''
@@ -81,12 +88,9 @@ export class ClipboardSync {
       return
     this.seen = data.seq
     // Prefer a concurrent local copy over an in-flight update, including between polls.
-    if (
-      data.seen !== this.counter ||
-      digest(await this.read()) !== this.last ||
-      digest(data.content) === this.last
-    )
-      return
+    if (data.seen !== this.counter || digest(data.content) === this.last) return
+    const current = await this.read()
+    if (current === null || digest(current) !== this.last) return
     if (!this.active) return
     await this.write(data.content)
     this.last = digest(await this.read())

@@ -48,6 +48,52 @@ test('clipboard suppresses initial sync, echo, duplicates and concurrent overwri
     }),
   )
 })
+test('sensitive and unsupported local copies survive incoming updates until replaced locally', async () => {
+  let local = null
+  const sent = []
+  const sync = new ClipboardSync(
+    async () => local,
+    async (c) => {
+      local = c
+    },
+    (c) => sent.push(c),
+  )
+  const content = { kind: 'text', value: 'incoming' }
+  await sync.run()
+  await sync.run({ seq: 1, seen: 0, content })
+  assert.equal(local, null)
+  local = { kind: 'text', value: 'public' }
+  await sync.run()
+  assert.equal(sent.length, 1)
+  local = null
+  await sync.run()
+  await sync.run({ seq: 2, seen: 1, content })
+  assert.equal(local, null)
+  assert.equal(sent.length, 1)
+  local = undefined
+  await sync.run()
+  await sync.run({ seq: 3, seen: 1, content })
+  assert.deepEqual(local, content)
+})
+test('malformed image headers and ambiguous base64 are refused before native decoding', () => {
+  const raw = Buffer.from(
+    '89504e470d0a1a0a0000000d494844520000000100000001080600000000000000',
+    'hex',
+  )
+  const valid = (value) => validContent({ kind: 'png', value })
+  assert.ok(!valid(raw.toString('base64') + '!'))
+  for (const [at, n] of [
+    [8, 11],
+    [12, 0],
+    [16, 0],
+    [20, 0],
+    [20, 8193],
+  ]) {
+    const copy = Buffer.from(raw)
+    copy.writeUInt32BE(n, at)
+    assert.ok(!valid(copy.toString('base64')))
+  }
+})
 test('cross-platform paths, totals, aliases and tree shape are validated', () => {
   const file = (name) => ({ name, dir: false, size: 1 })
   for (const n of [

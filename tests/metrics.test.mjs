@@ -1,0 +1,40 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+
+test('benchmark retains signed startup offsets while excluding video warm-up and sensitive setup', () => {
+  const rows = Array.from({ length: 65 }, (_, i) =>
+    JSON.stringify({
+      frames: 100 + i,
+      pattern: i,
+      response: 0,
+      fps: i < 5 ? 1 : 60,
+      size: '1920×1080',
+      codec: 'video/H264',
+      dropped: 2,
+    }),
+  )
+  const input = [
+    'Public test fingerprint sample',
+    ...rows,
+    ...[-470, -10, 20, 30, 55].map(
+      (n, i) => 'Decoded marker ' + (i + 1) + ' audio minus video (ms) ' + n,
+    ),
+  ].join('\r\n')
+  const result = spawnSync(process.execPath, ['scripts/metrics.mjs'], { input, encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stderr)
+  assert.ok(!result.stdout.includes('fingerprint'))
+  const { summary, cumulativeDrops } = JSON.parse(result.stdout)
+  assert.equal(cumulativeDrops, 2)
+  assert.deepEqual(summary.fps, { n: 60, median: 60, p95: 60 })
+  assert.deepEqual(summary.audioMinusVideoMs, {
+    n: 5,
+    median: 20,
+    p95: 55,
+    first: -470,
+    last: 55,
+    min: -470,
+    max: 55,
+    absoluteP95: 470,
+  })
+})

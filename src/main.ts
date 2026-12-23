@@ -24,6 +24,13 @@ import { Transfer } from './files.ts'
 import { ClipboardSync, sensitive } from './clipboard.ts'
 
 const testing = process.argv.includes('--span-test')
+if (testing) {
+  // A native error dialog on a headless runner would leave CI waiting for a click.
+  process.on('uncaughtException', (error) => {
+    console.error('Smoke test failed', error.name, error.message)
+    app.exit(1)
+  })
+}
 const path = join(app.getPath('userData'), 'device.dat')
 async function workspace() {
   const saved = existsSync(path)

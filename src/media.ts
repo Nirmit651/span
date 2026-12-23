@@ -96,11 +96,13 @@ export function mediaPanel(
 
 export async function smoke(native: boolean) {
   const fixture = panel('fixture', { width: 800, height: 540, show: true })
+  const fixtureContents = fixture.webContents
   let finished = false
   const finish = (status: number, reason: string) => {
     if (finished) return
     finished = true
     console.log(reason)
+    ipcMain.removeAllListeners('send')
     app.exit(status)
   }
   setTimeout(() => finish(1, 'Timed out before decoding'), 20000)
@@ -149,7 +151,8 @@ export async function smoke(native: boolean) {
     min = Infinity,
     max = -Infinity
   ipcMain.on('send', ({ sender }, op, data) => {
-    if (sender === fixture.webContents) {
+    if (finished) return
+    if (sender === fixtureContents) {
       if (!testingInput || !helper) return
       if (op === 'field') {
         for (const type of ['move', 'down', 'up']) b.send('input', { ...data, type, button: 0 })

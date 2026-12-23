@@ -1,0 +1,25 @@
+{
+  "name": "span",
+  "productName": "Span",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pair two nearby desktops and share an individual live window",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "tsc --noEmit && node scripts/build.mjs",
+    "start": "npm run build && electron .",
+    "test": "node --test tests/*.test.mjs",
+    "smoke": "electron . --span-test",
+    "package": "npm run build && node scripts/package.mjs"
+  },
+  "dependencies": {
+    "selfsigned": "5.5.0"
+  },
+  "devDependencies": {
+    "@types/node": "24",
+    "electron": "45.8.2",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2"
+  },
+  "type": "module"
+}

@@ -1,0 +1,69 @@
+#pragma once
+#include <iostream>
+#include <sstream>
+#include <set>
+#include <cmath>
+#include <algorithm>
+#include <string>
+
+struct Box { double x,y,w,h; };
+struct Pixel { int x,y; };
+using Id = unsigned long long;
+Id target;
+Box desktop;
+std::set<int> keys,buttons;
+Pixel last;
+bool bounds(Box&);
+bool allowed(Pixel,bool);
+bool press(int,bool);
+bool mouse(Pixel,std::string,int,int);
+void probe();
+void warp(Pixel);
+void releaseAll(){
+    for(int k : keys) press(k,false);
+    for(int b : buttons) mouse(last,"up",b,0);
+    keys.clear(); buttons.clear();
+}
+bool run(std::istringstream& line){
+    std::string op;
+    line>>op;
+    if(op=="reset"){releaseAll();return true;}
+    if(op=="probe"){probe();return true;}
+    if(op=="warp"){
+        Pixel p;
+        if(!(line>>p.x>>p.y))return false;
+        warp(p);return true;
+    }
+    if(op=="target"){
+        releaseAll();
+        return bool(line>>target>>desktop.x>>desktop.y>>desktop.w>>desktop.h);
+    }
+    Box box;
+    if(!target) box=desktop;
+    else if(!bounds(box)) return false;
+    if(box.w<1||box.h<1)return false;
+    if(op=="key"){
+        int k,down;
+        if(!(line>>k>>down)||k<0||k>255||!allowed(last,true))return false;
+        if(!down&&!keys.count(k))return true;
+        if(!press(k,down))return false;
+        if(down)keys.insert(k);else keys.erase(k);
+        return true;
+    }
+    double x,y; int a=0,b=0;
+    if(!(line>>x>>y>>a)||!(x>=0&&x<=1&&y>=0&&y<=1))return false;
+    if(op=="wheel"){if(!(line>>b))return false;}
+    else if((op!="down"&&op!="move"&&op!="up")||a<0||a>2)return false;
+    Pixel p={int(std::round(box.x+x*(box.w-1))),int(std::round(box.y+y*(box.h-1)))};
+    if(!allowed(p,false))return false;
+    if(op=="up"&&!buttons.count(a))return true;
+    if(!mouse(p,op,a,b))return false;
+    last=p;
+    if(op=="down")buttons.insert(a);
+    if(op=="up")buttons.erase(a);
+    return true;
+}
+void process(const std::string& command){
+    std::istringstream line(command);
+    if(!run(line)){releaseAll();std::cout<<"blocked"<<std::endl;}
+}

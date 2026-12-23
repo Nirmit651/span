@@ -1,0 +1,56 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {setTimeout as sleep} from 'node:timers/promises'
+import {Frames,identity,Link,parseBeacon} from '../src/link.ts'
+import {command,keyNumber,locate} from '../src/input.ts'
+
+test('framing handles unicode split over TCP, multiple packets, bad and oversized input',()=>{
+  const f=new Frames(),out=[]
+  const data=Buffer.from('{"op":"☃"}\n{"op":"2"}\n')
+  for(const b of data)f.receive(Buffer.of(b),50,p=>out.push(p.op))
+  assert.deepEqual(out,['☃','2'])
+  assert.throws(()=>f.receive(Buffer.from('{}\n'),50,()=>{}))
+  assert.throws(()=>f.receive(Buffer.alloc(51),50,()=>{}))
+  assert.equal(parseBeacon(Buffer.from('SPAN1 win abc'),'10.0.0.1'),undefined)
+})
+test('physical shortcut translation, bounds and untrusted input',()=>{
+  assert.equal(keyNumber('MetaRight',true,false),17)
+  assert.equal(keyNumber('ControlLeft',false,true),55)
+  assert.equal(command({type:'key',code:'KeyA',down:true},false,true),'key 0 1')
+  assert.equal(command({type:'down',x:2,y:0,button:0}),undefined)
+  assert.equal(command({type:'move\nkey',x:0,y:0,button:0}),undefined)
+  assert.equal(command({type:'wheel',x:1,y:0,dx:Infinity,dy:0}),undefined)
+  const box={x:-300,y:40,width:300,height:200}
+  assert.deepEqual(locate({x:-150,y:140},box,400,200),{x:.5,y:.5})
+  assert.equal(locate({x:-150,y:41},box,400,200),undefined)
+  assert.deepEqual(locate({x:3,y:41},box,400,200,true),{x:1,y:0})
+})
+async function until(fn){
+  for(let i=0;i<150;i++){if(fn())return;await sleep(20)}
+  assert.fail('Timed out waiting for TLS state')
+}
+test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonation',async t=>{
+  const [a,b,c]=await Promise.all([1,2,3].map(async()=>new Link(await identity(),true)))
+  t.after(()=>{for(const x of [a,b,c])x.close()})
+  const [,port,wrong]=await Promise.all([a.start(),b.start(),c.start()])
+  const beacon=parseBeacon(Buffer.from('SPAN1 mac '+b.id),'127.0.0.1')
+  a.connect(beacon,port)
+  await until(()=>a.code&&b.code)
+  assert.equal(a.code,b.code)
+  a.confirm(a.code);b.confirm('incorrect')
+  assert.equal(a.send('clipboard','blocked'),false)
+  b.confirm(b.code)
+  await until(()=>a.online&&b.online)
+  let got
+  b.onData=p=>got=p
+  a.send('unicode','💻')
+  await until(()=>got)
+  assert.equal(got.data,'💻')
+  b.disconnect()
+  await until(()=>!a.online)
+  a.connect(beacon,wrong)
+  await sleep(200)
+  assert.ok(!a.online&&!a.code)
+  a.connect(beacon,port)
+  await until(()=>a.online&&b.online)
+})

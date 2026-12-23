@@ -1,0 +1,16 @@
+import {build} from 'esbuild'
+import {execFileSync} from 'node:child_process'
+import {cpSync, mkdirSync} from 'node:fs'
+mkdirSync('dist',{recursive:true})
+for (const file of ['main','preload','desk','media']) {
+  const browser = file === 'desk' || file === 'media'
+  await build({entryPoints:[(browser?'ui/':'src/')+file+'.ts'],bundle:true,
+    platform:browser?'browser':'node',external:['electron'],target:'es2023',
+    outfile:'dist/'+file+(browser?'.js':'.cjs')})
+}
+for (const file of ['desk.html','media.html','style.css','fixture.html']) cpSync('ui/'+file,'dist/'+file)
+if(process.platform==='darwin'){
+  execFileSync('clang++',['-std=c++20','-fobjc-arc','-O2','-framework','AppKit','-framework','ApplicationServices','native/mac.mm','-o','dist/input'],{stdio:'inherit'})
+} else if(process.platform==='win32'){
+  execFileSync('cmd.exe',['/d','/c','scripts\\windows.cmd'],{stdio:'inherit'})
+} else throw Error('Span supports macOS and Windows')

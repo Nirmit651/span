@@ -1,0 +1,6 @@
+*{box-sizing:border-box}
+body{margin:0;font:14px system-ui}
+.media{display:flex;flex-direction:column;height:100vh;background:#101519;color:white;overflow:hidden}
+.media header{display:flex;align-items:center;gap:18px;padding:8px 14px;background:#162127}
+.media header span{flex:1;color:#c5d4d8;font-size:12px}
+.media video{width:100%;min-height:0;flex:1;object-fit:contain}

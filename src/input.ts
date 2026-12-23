@@ -1,0 +1,54 @@
+export type Rect = {x:number,y:number,width:number,height:number}
+export type Point = {x:number,y:number}
+export type Action =
+  | {type:'move'|'down'|'up',x:number,y:number,button:number}
+  | {type:'wheel',x:number,y:number,dx:number,dy:number}
+  | {type:'key',code:string,down:boolean}
+  | {type:'reset'}
+
+export function locate(p:Point, box:Rect, w:number,h:number, clamp=false) {
+  if (!w || !h || !box.width || !box.height) return
+  const scale=Math.min(box.width/w,box.height/h)
+  const x=(p.x-box.x-box.width/2)/(w*scale)+0.5
+  const y=(p.y-box.y-box.height/2)/(h*scale)+0.5
+  if (!clamp && (x<0 || y<0 || x>1 || y>1)) return
+  return {x:unit(x),y:unit(y)}
+}
+export const unit=(x:number)=>Math.min(1,Math.max(0,x))
+
+// DOM physical codes in US keyboard order. Translate the primary shortcut modifier.
+const codes = [
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map(c=>'Key'+c),
+  ...'0123456789'.split('').map(c=>'Digit'+c),
+  'Enter','Escape','Backspace','Tab','Space','Minus','Equal','BracketLeft','BracketRight',
+  'Backslash','Semicolon','Quote','Backquote','Comma','Period','Slash','ArrowLeft','ArrowRight',
+  'ArrowUp','ArrowDown','Delete','Home','End','PageUp','PageDown','ShiftLeft','AltLeft','ControlLeft','MetaLeft'
+]
+const macKeys=[0,11,8,2,14,3,5,4,34,38,40,37,46,45,31,35,12,15,1,17,32,9,13,7,16,6,
+  29,18,19,20,21,23,22,26,28,25,36,53,51,48,49,27,24,33,30,42,41,39,50,43,47,44,
+  123,124,126,125,117,115,119,116,121,56,58,59,55]
+const winKeys=[...'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'.split('').map(c=>c.charCodeAt(0)),
+  13,27,8,9,32,189,187,219,221,220,186,222,192,188,190,191,37,39,38,40,46,36,35,33,34,16,18,17,91]
+export function keyNumber(code:string,fromMac:boolean,toMac:boolean){
+  code=code.replace(/^(Control|Meta|Alt|Shift)Right$/, '$1Left')
+  if(fromMac!==toMac){
+    if (code==='ControlLeft') code='MetaLeft'
+    else if(code==='MetaLeft') code='ControlLeft'
+  }
+  return (toMac?macKeys:winKeys)[codes.indexOf(code)]
+}
+export function command(a:Action,fromMac:boolean,toMac:boolean):string|undefined {
+  if(!a || typeof a!=='object') return
+  if(a.type==='reset') return 'reset'
+  if(a.type==='key'){
+    if(typeof a.code!=='string'||typeof a.down!=='boolean')return
+    const k=keyNumber(a.code,fromMac,toMac)
+    if(k!==undefined)return 'key '+k+' '+Number(a.down)
+    return
+  }
+  if(![a.x,a.y].every(n=>Number.isFinite(n)&&n>=0&&n<=1))return
+  const point=' '+a.x+' '+a.y
+  if(a.type==='wheel'){
+    if([a.dx,a.dy].every(n=>Number.isFinite(n)&&Math.abs(n)<=4096))return 'wheel'+point+' '+Math.round(a.dx)+' '+Math.round(a.dy)
+  }else if(['move','up','down'].includes(a.type)&&[0,1,2].includes(a.button))return a.type+point+' '+a.button
+}

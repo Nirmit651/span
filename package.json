@@ -12,7 +12,9 @@
     "smoke": "electron . --span-test",
     "package": "npm run build && node scripts/package.mjs",
     "frame": "electron . --span-test --frame-test",
-    "native": "electron . --span-test --native-test"
+    "native": "electron . --span-test --native-test",
+    "format": "prettier --write src ui scripts/*.mjs tests",
+    "pair": "node scripts/check-pair.mjs"
   },
   "dependencies": {
     "selfsigned": "5.5.0"
@@ -21,6 +23,7 @@
     "@types/node": "24",
     "electron": "45.8.2",
     "esbuild": "0.28.2",
+    "prettier": "3.10.1",
     "typescript": "7.1.2"
   },
   "type": "module"

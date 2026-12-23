@@ -1,0 +1,76 @@
+// Run on two hosts with Span closed. Only test messages are accepted.
+import {Link,identity} from '../src/link.ts'
+import {createInterface} from 'node:readline'
+import {performance} from 'node:perf_hooks'
+import {randomBytes,createHash} from 'node:crypto'
+import {Transfer} from '../src/files.ts'
+import {tmpdir} from 'node:os'
+import {mkdtempSync,writeFileSync,readFileSync,rmSync} from 'node:fs'
+import {join} from 'node:path'
+const rl=createInterface({input:process.stdin,output:process.stdout})
+const link=new Link(await identity())
+const root=mkdtempSync(join(tmpdir(),'span-check-'))
+const path=join(root,'pattern.bin')
+writeFileSync(path,randomBytes(512*1024))
+const digest=p=>createHash('sha256').update(readFileSync(p)).digest('hex')
+const files=new Transfer((op,data)=>link.send(op,data))
+const cleanup=()=>{
+  files.cancel(false);link.close();rl.close()
+  rmSync(root,{recursive:true,force:true})
+}
+const alarm=setTimeout(()=>{console.error('Timed out');process.exitCode=1;cleanup()},120000)
+const finish=()=>{clearTimeout(alarm);cleanup()}
+process.once('SIGINT',finish)
+let offered=false,asked='',connected=false,round=0,stamp=0,expected='',receiver=false
+const rtts=[]
+function ping(){stamp=performance.now();link.send('check',round)}
+link.onState=()=>{
+  if(!link.enabled)return
+  if(link.online&&!connected){
+    connected=true
+    receiver=link.id>link.peer.id
+    console.log('Connected. Measuring round trips and both file directions.')
+    if(!receiver)ping()
+  }else if(link.code&&!link.accepted&&asked!==link.code){
+    asked=link.code
+    const code=asked
+    rl.question('Compare '+code+' on both computers. Type yes only if identical. ',s=>{
+      if(s==='yes')link.confirm(code)
+      else finish()
+    })
+  }else if(!link.peer&&!offered&&link.peers.size===1){
+    const [peer]=link.peers.values()
+    if(link.id<peer.id){offered=true;link.connect(peer)}
+  }
+}
+function offer(){link.send('digest',digest(path));files.offer([path])}
+files.update=()=>{
+  if(files.mode==='offer'&&files.list.length===1&&files.list[0].name==='pattern.bin'&&files.total===524288)files.accept()
+  if(files.mode==='ready'){
+    if(digest(files.paths[0])!==expected)throw Error('File mismatch')
+    console.log('Received 512 KiB with matching digest')
+    files.cancel(false)
+    if(receiver)offer()
+    else link.send('done')
+  }
+}
+files.error=()=>{process.exitCode=1;finish()}
+link.onData=({op,data})=>{
+  if(op==='check'&&receiver)link.send('echo',data)
+  if(op==='echo'&&!receiver&&data===round){
+    rtts.push(performance.now()-stamp)
+    if(++round<50)ping()
+    else{
+      rtts.sort((a,b)=>a-b)
+      console.log('RTT ms p50',rtts[24].toFixed(1),'p95',rtts[47].toFixed(1))
+      offer()
+    }
+  }
+  if(op==='digest')expected=data
+  if(op==='file')files.receive(data)
+  if(op==='done'&&receiver){link.send('ack');setTimeout(finish,500)}
+  if(op==='ack'&&!receiver)finish()
+}
+link.onError=console.error
+await link.start()
+console.log('Waiting for the second tester. Close all other Span instances.')

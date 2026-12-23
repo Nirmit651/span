@@ -27,3 +27,13 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npm run smoke
+      - run: node scripts/package.mjs
+      - name: Capture the disposable window using the Windows window picker API
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $job = Start-Process -FilePath .\out\Span\Span.exe -ArgumentList '--span-test','--native-test' -Wait -PassThru -NoNewWindow
+          exit $job.ExitCode
+      - name: Stream the packaged app's own test frame
+        if: runner.os == 'macOS'
+        run: out/Span.app/Contents/MacOS/Electron --span-test --frame-test

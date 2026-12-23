@@ -135,15 +135,27 @@ const modifiers = {
   shiftKey: 'ShiftLeft',
   altKey: 'AltLeft',
 } as const
+// Some virtual keyboards supply a logical key without a hardware scan code.
+export function keyboardCode(e: Pick<KeyboardEvent, 'code' | 'key'>) {
+  if (e.code && e.code !== 'Unidentified') return e.code
+  const key = e.key
+  if (!key) return ''
+  if (/^[a-z]$/i.test(key)) return 'Key' + key.toUpperCase()
+  if (/^[0-9]$/.test(key)) return 'Digit' + key
+  if (key === ' ') return 'Space'
+  if (/^(Control|Shift|Alt|Meta)$/.test(key)) return key + 'Left'
+  return codes.includes(key) ? key : ''
+}
 // A viewer can gain focus mid-shortcut. The first event then has flags but no modifier keydown.
 export class KeyState {
   held = new Set<string>()
   handle(
-    e: Pick<KeyboardEvent, 'type' | 'code' | keyof typeof modifiers>,
+    e: Pick<KeyboardEvent, 'type' | 'code' | 'key' | keyof typeof modifiers>,
     emit: (a: Action) => void,
   ) {
     const down = e.type === 'keydown'
-    const code = e.code.replace(/^(Control|Meta|Alt|Shift)Right$/, '$1Left')
+    const code = keyboardCode(e).replace(/^(Control|Meta|Alt|Shift)Right$/, '$1Left')
+    if (!code) return
     const key = (code: string, down: boolean) => emit({ type: 'key', code, down })
     const temporary: string[] = []
     for (const prop of Object.keys(modifiers) as (keyof typeof modifiers)[]) {

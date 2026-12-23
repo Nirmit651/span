@@ -13,6 +13,7 @@ import {
 import {
   command,
   KeyState,
+  keyboardCode,
   keyNumber,
   locate,
   viewerPointer,
@@ -70,6 +71,43 @@ test('modifier flags survive focus mid-chord and recover after missing releases'
   assert.deepEqual(events('KeyT', { shiftKey: true }, 'keyup'), ['key 84 0'])
   assert.deepEqual(events('KeyX'), ['key 16 0', 'key 88 1'])
   assert.equal(k.held.size, 0)
+})
+
+test('logical Windows keys without scan codes reach the Mac as bounded key events', () => {
+  const k = new KeyState()
+  const commands = []
+  for (const [key, ctrlKey] of [
+    ['a', true],
+    ['X', false],
+    ['4', false],
+    ['ArrowLeft', false],
+    ['Dead', false],
+  ]) {
+    for (const type of ['keydown', 'keyup'])
+      k.handle({ code: '', type, key, ctrlKey, shiftKey: key === 'X' }, (a) =>
+        commands.push(command(a, false, true)),
+      )
+  }
+  assert.deepEqual(commands.filter(Boolean), [
+    'key 55 1',
+    'key 0 1',
+    'key 0 0',
+    'key 55 0',
+    'key 0 0',
+    'key 56 1',
+    'key 7 1',
+    'key 7 0',
+    'key 56 0',
+    'key 7 0',
+    'key 21 1',
+    'key 21 0',
+    'key 123 1',
+    'key 123 0',
+  ])
+  assert.equal(keyboardCode({ code: 'KeyQ', key: 'a' }), 'KeyQ')
+  assert.equal(keyboardCode({ code: 'Unidentified', key: 'Escape' }), 'Escape')
+  assert.equal(keyboardCode({ code: '', key: 'Unidentified' }), '')
+  assert.equal(keyboardCode({ code: '', key: 'text\\nkey' }), '')
 })
 
 test('source resize accepts bounded logical dimensions only', () => {

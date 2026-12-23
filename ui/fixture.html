@@ -25,11 +25,20 @@
   }
 </style>
 <h1>Span test pattern</h1>
+<div id="keyStatus" style="font-size: 16px; min-height: 20px"></div>
 <i></i><input placeholder="Try typing" /><button onclick="this.textContent = 'Clicked'">
   Click me
 </button>
 <script>
   const field = document.querySelector('input')
+  field.addEventListener('keydown', (event) => {
+    document.getElementById('keyStatus').textContent =
+      event.code && event.code !== 'Unidentified'
+        ? 'Physical key code available'
+        : event.key && event.key !== 'Unidentified'
+          ? 'Key value only'
+          : 'No key mapping'
+  })
   window.span.listen((op) => {
     if (op !== 'test-input') return
     const r = field.getBoundingClientRect()

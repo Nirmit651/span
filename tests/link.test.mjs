@@ -61,3 +61,20 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   a.connect(beacon, port)
   await until(() => a.online && b.online)
 })
+
+test('a silent peer times out even when this side is sending heartbeats', async (t) => {
+  const [a, b] = await Promise.all([1, 2].map(async () => new Link(await identity(), true)))
+  t.after(() => {
+    a.close()
+    b.close()
+  })
+  const [port] = await Promise.all([a.start(), b.start()])
+  b.connect({ ip: '127.0.0.1', mac: true, id: a.id }, port)
+  await until(() => a.code && b.code)
+  a.confirm(a.code)
+  b.confirm(b.code)
+  await until(() => a.online && b.online)
+  b.enabled = false
+  await sleep(8000)
+  assert.equal(a.online, false)
+})

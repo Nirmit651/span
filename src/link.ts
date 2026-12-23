@@ -85,6 +85,7 @@ export class Link {
   private udp?: dgram.Socket
   private timer?: NodeJS.Timeout
   private dialing?: tls.TLSSocket
+  private receivedAt = 0
   private pairingUntil = 0
   private localOnly: boolean
   private port = PORT
@@ -146,6 +147,7 @@ export class Link {
           this.peers.delete(id)
           this.onState()
         }
+      if (this.sock && now - this.receivedAt > 5000) this.disconnect()
       if (this.sock) this.write({ op: 'ping' })
       if (this.code && now > this.pairingUntil) this.disconnect()
       if (this.udp)
@@ -199,6 +201,7 @@ export class Link {
       (this.trusted && id !== this.trusted)
     )
       return s.destroy()
+    this.receivedAt = Date.now()
     this.sock = s
     this.peer = { id, ip: s.remoteAddress!, mac: false }
     s.setTimeout(6000)
@@ -226,9 +229,10 @@ export class Link {
           stamp = Date.now()
           rate = volume = 0
         }
-        if ((volume += bytes.length) > 32 * 1024 * 1024) throw Error()
+        if ((volume += bytes.length) > 64 * 1024 * 1024) throw Error()
         frames.receive(bytes, this.online ? MAX : 512, (p) => {
           if (this.sock !== s || ++rate > 3000) throw Error()
+          this.receivedAt = Date.now()
           if (p.op === 'ping') return
           if (!hello) {
             if (p.op !== 'hello' || typeof p.data !== 'boolean') throw Error()

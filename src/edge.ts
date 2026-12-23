@@ -69,7 +69,7 @@ export class Control {
         (!this.allow && !this.shareDrag)
       )
         return
-      if (this.shareDrag || this.viewing()) this.write('probe')
+      if (this.shareDrag) this.write('probe')
       else this.cross(screen.getCursorScreenPoint())
     }, 35)
   }

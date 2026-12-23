@@ -55,7 +55,14 @@ async function workspace() {
     desk.show()
     desk.focus()
   }
-  const files = new Transfer((op, data) => link.send(op, data))
+  // Pace file requests so a fast sender cannot crowd out input or hit the receive budget.
+  const files: Transfer = new Transfer((op, data) => {
+    if (data.action !== 'next') return link.send(op, data)
+    setTimeout(() => {
+      if (files.id === data.id && files.mode === 'receive') link.send(op, data)
+    }, 5)
+    return link.online
+  })
   let video: ReturnType<typeof mediaPanel> | undefined
   let token = '',
     status = '',
@@ -107,15 +114,13 @@ async function workspace() {
       trusted: !!link.trusted,
       local: interfaces().map((i) => i.ip),
       mac,
-      displays: screen
-        .getAllDisplays()
-        .map((d) => ({
-          id: d.id,
-          label: d.label,
-          width: d.bounds.width,
-          height: d.bounds.height,
-          scale: d.scaleFactor,
-        })),
+      displays: screen.getAllDisplays().map((d) => ({
+        id: d.id,
+        label: d.label,
+        width: d.bounds.width,
+        height: d.bounds.height,
+        scale: d.scaleFactor,
+      })),
       display: control.display,
       side: control.side,
       control: control.allow,

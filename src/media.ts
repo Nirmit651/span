@@ -1,5 +1,6 @@
 import { Link, identity } from './link.ts'
-import { directSDP } from './input.ts'
+import { spawn } from 'node:child_process'
+import { command, directSDP } from './input.ts'
 import { networkInterfaces } from 'node:os'
 import {
   app,
@@ -125,12 +126,43 @@ export async function smoke(native: boolean) {
   }
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
     client = mediaPanel()
-  a.onData = (p) => host.signal(p.data)
+  const verifyInput =
+    native &&
+    !mac &&
+    process.env.GITHUB_ACTIONS === 'true' &&
+    process.argv.includes('--check-input')
+  let testingInput = false
+  const helper = verifyInput ? spawn(join(__dirname, 'input.exe')) : undefined
+  helper?.on('error', () => finish(1, 'Could not start input helper'))
+  helper?.stdout.on('data', (chunk) => {
+    if (chunk.toString().includes('blocked')) finish(1, 'Input rejected on test window')
+  })
+  a.onData = (p) => {
+    if (p.op === 'signal') return host.signal(p.data)
+    if (!helper || p.op !== 'input' || !fixture.isFocused()) return finish(1, 'Fixture lost focus')
+    const cmd = command(p.data, false, false)
+    if (!cmd) return finish(1, 'Bad test input')
+    helper.stdin.write(cmd + '\n')
+  }
   b.onData = (p) => client.signal(p.data)
   let samples = 0,
     min = Infinity,
     max = -Infinity
   ipcMain.on('send', ({ sender }, op, data) => {
+    if (sender === fixture.webContents) {
+      if (!testingInput || !helper) return
+      if (op === 'field') {
+        for (const type of ['move', 'down', 'up']) b.send('input', { ...data, type, button: 0 })
+      }
+      if (op === 'clicked') {
+        for (const down of [true, false]) b.send('input', { type: 'key', code: 'KeyX', down })
+      }
+      if (op === 'typed') {
+        helper.stdin.end('reset\n')
+        finish(0, 'Fixture confirmed a native click and keystroke received over TLS')
+      }
+      return
+    }
     const local = sender === host.wc ? host : client
     if (op === 'ready') {
       local.start()
@@ -149,8 +181,14 @@ export async function smoke(native: boolean) {
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)
-        if (++samples >= 4 && max - min > 3)
-          finish(0, 'Verified movement of the decoded test pattern')
+        if (++samples >= 4 && max - min > 3 && !testingInput) {
+          if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
+          console.log('Verified movement of the decoded test pattern')
+          testingInput = true
+          helper.stdin.write('target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\n')
+          fixture.focus()
+          fixture.webContents.send('update', 'test-input')
+        }
       }
     }
   })

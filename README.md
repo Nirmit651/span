@@ -1,0 +1,49 @@
+# Span
+
+Development prototype for two computers on one private IPv4 LAN. Either end can send one window. The application remains running at its source. The receiver uses a regular resizable window alongside local apps. There is no account, relay, driver, virtual monitor or URL handoff.
+
+**Use disposable content and a trusted peer.** The first release gate is a physical Mac ↔ Windows test. Current evidence and open issues are in [the roadmap](ROADMAP.md). See [architecture and source review](docs/design.md), [two-machine procedure](docs/verification.md) and [security and distribution](docs/security.md).
+
+## Build
+
+Use Git with SHA-256 repository support, Node.js 24 LTS with npm, and the native toolchain. Run commands from a normal user terminal.
+
+- macOS 14 or later on Apple silicon is the main development target. Install Xcode Command Line Tools if needed. Check with `xcrun --find clang++`.
+- Windows 11 x64 needs Visual Studio 2022 or newer Build Tools with Desktop development with C++, MSVC and the Windows SDK. Use the x64 Native Tools Command Prompt if automatic discovery through vswhere fails.
+
+For a new checkout on either computer run these commands.
+
+```sh
+git clone https://github.com/Nirmit651/span.git
+cd span
+npm ci
+npm run build
+npm test
+npm run smoke
+npm run package
+```
+
+For an existing checkout use `git pull --ff-only origin main` in the span folder instead of cloning. Rebuild both from the same commit. Compare `git rev-parse HEAD` on the machines. A recent Git is important here because this repository uses 64-character object IDs.
+
+Open `out/Span.app` on macOS or run `.\out\Span\Span.exe` on Windows. Keep the complete directory together. These are development builds. Use `npm start` for a rebuild and launch under Electron during development. Development and packaged apps can have different OS permission and keychain identities. Quit one before starting another. Builds do not install system services.
+
+## Connect and share
+
+1. Put both computers on the same trusted private network. Use the OS prompts for local network access. Allow only the intended development app on a private network. Never disable the firewall or security scanner.
+2. Launch Span on both computers. Select **Pair** on one side only. Compare all three groups of characters on both screens. Click **Codes match** on each only when identical. Decline unexpected prompts. No keyboard, clipboard or window is shared by pairing alone.
+3. On the source, open **Open test pattern**. Use **Choose window**, select **Span test pattern**, then **Share**. Only a selected window is captured. For an external app use a non-sensitive editor with disposable text first. Keep it restored, unobstructed and focused on the sender for input. On macOS, Screen & System Audio Recording permission is necessary for external windows. If denied, use System Settings → Privacy & Security and restart the app. Rebuilding an ad hoc bundle can change its permission identity.
+4. To interact, enable shared-window control on the sender. This is powerful OS-level input. Use it only with someone you would permit to use the entire computer. Mac input requires Accessibility permission for the responsible app or helper. Do not run as administrator. Click inside the received picture before typing. **Return window** or closing the viewer ends capture and leaves the original open. Viewer resize scales the image. It does not resize the source.
+5. For a drag trial select a display and the edge facing the other computer on each side. Enable the window-drag option. Move a normal title bar at least 24 units to the selected edge and confirm the offer. This is a heuristic. Use the chooser if the OS snaps the window or the drag is missed. A receiver with drag detection enabled can drag the viewer to its configured return edge.
+6. For desktop control without streaming, explicitly enable desktop control on both computers. Set opposite edges. Rest the pointer against the edge briefly. A small focused panel receives input. Move back over the joining edge or press Escape. **Ctrl + Shift + F12** releases control and ends sharing on either machine. Use Fn on keyboards where F12 is a media key. The tray also has **Release control**. A failed shortcut registration disables input controls.
+7. Enable clipboard on both ends only for non-sensitive data. Copy new text or a PNG-compatible image after enabling. File clipboard is explicit. Copy in Finder or Explorer, select **Offer copied files**, then **Receive** and **Copy files** on the destination. Paste before clearing or disconnecting.
+8. Alternatively drop files or folders into Span, accept on the other computer, then **Drag out** into Finder, Explorer or a compatible application. This requires a second drag. Originals remain untouched. Staging is temporary and cleared after 30 minutes, cancellation, disconnect or normal exit. Do not treat this as persistent storage. A crash can leave staging data behind.
+9. Closing settings leaves the app running in the menu bar or notification area. **Disconnect** pauses discovery and terminates active sessions. **Forget device** removes local trust. Forget on both sides before re-pairing. Locking the screen pauses networking until you reconnect.
+
+## Limits and troubleshooting
+
+- Discovery uses UDP broadcast on 47621. Signaling and data use TCP 47621. Media uses direct WebRTC UDP candidates. Use the same local subnet without guest isolation. A VPN or a managed network can interfere. If discovery fails, check Local Network permission and private network rules, confirm both apps are open and run the paired diagnostic. Do not forward these ports to the Internet.
+- If a window is blank, missing or freezes, check permissions and restore the original. DRM video, protected desktops, UAC and elevated windows are unsupported. Menus, dialogs, overlays and additional windows may be separate OS surfaces. Handle them locally. The app cannot reliably detect protected black frames.
+- Audio is off by default. Opting in requests all system audio, including unrelated applications. Platform support varies. Audio can be absent, duplicated or silent. Do not enable it with private audio playing. No application-specific isolation or measured lip-sync guarantee.
+- One trusted peer, one selected display edge per machine and one stream at a time. Span suspends desktop crossing during streaming. Local and remote input can compete for the same system pointer and focus. No seamless cross-edge transfer of an existing mouse-down, IME composition or secure attention keys. US physical key mappings cover common shortcuts. Scaling, focus and app-specific shortcuts require hardware checks.
+- File limits are 256 entries, 512 MiB total and 200 characters per relative path. Avoid symlinks, device names, invalid Windows characters and case collisions. A failed transfer must be offered again. Clipboard limits are 512 KiB for text and about 3.7 MiB for PNG. Sensitivity markers are best effort.
+- Inspect **Diagnostics** for permission status, local addresses, CPU and memory. During a stream it shows video bitrate, codec, available engine, fps, drops, ICE RTT and capture-to-display estimates when exposed by Chromium. A low static fps can be normal.

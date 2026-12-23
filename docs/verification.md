@@ -1,0 +1,40 @@
+# Verification protocol
+
+Record commit, OS builds, CPU and GPU models, network medium, refresh rates, logical and physical display sizes and scale factors. Use disposable profiles, non-sensitive applications and test files. Keep the source keyboard accessible. Stop immediately if input goes to an unintended target. No public artifact or screen recording is needed.
+
+## Repeatable checks
+
+From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 runs TypeScript test imports through type stripping. A built helper is necessary for native checks.
+
+| Command | Observable result |
+|---|---|
+| `npm test` | TLS peers refuse data before confirmation, reject a wrong identity, reconnect and expire a silent connection. Other tests cover framing, coordinate mapping, invalid input, clipboard conflicts, file cancellation, path safety and helper EOF. Hosted runners alone exercise the actual file clipboard to avoid replacing local contents. |
+| `npm run smoke` | Two isolated local peers pair over TLS and negotiate WebRTC. Receiver samples show 1920×1080 synthetic video with changing stripe positions. |
+| `npm run frame` | Captures the moving test application's WebFrame and a frame audio track through the display media handler. Verify the receiver sees motion. Audio packet counts can represent silence. |
+| `npm run native` | Captures only the visible test window by OS window ID. macOS exits with code 2 if permission is missing. Tested separately from frame capture. |
+| `npm run pair` on both machines | Quit all Span instances first. Both disposable peers discover one another. Verify identical codes and type yes at each terminal. One side reports p50 and p95 for 50 TLS round trips. Each side must report a verified 512 KiB random file. The utility uses temporary identities, does not inspect real clipboards and times out after two minutes. |
+
+For the packaged version run `out/Span.app/Contents/MacOS/Electron --span-test --native-test` in macOS Terminal or `.\out\Span\Span.exe --span-test --native-test` on Windows. Tests inspect pixels only on the generated pattern. The normal application does not sample or log image data for metrics.
+
+## Physical two-computer matrix
+
+Perform each row twice, reversing sender and receiver. Use the same commit. Record pass, fail or blocked separately for each direction. A failed or skipped item stays open even if CI is green.
+
+| Exercise | Procedure and pass condition |
+|---|---|
+| Discovery and pin | Start both. Decline once. Confirm no input or content flows. Reconnect, compare codes and approve on both. Restart both, verify automatic connection and disabled control toggles. Forget on both and verify re-pairing is required. |
+| First live window | Open the pattern. Share only it. Verify the moving stripe, type a disposable phrase, click the button and confirm the original changes. Verify closing the viewer preserves that state and stops transmission. Repeat with TextEdit and Notepad. |
+| Edge window offer | Move a title bar slowly to the selected edge. Decline once and verify no capture. Accept the next offer. Resize and minimize the viewer. Bring it back, then drag to the return edge. Confirm original unsaved text survives. Check source visibility and focus requirements. |
+| Coexistence and pop-ups | Switch to a local app on each machine. Confirm no desktop takeover. Open a menu, dialog and separate window. Record omitted surfaces and blocked input. Check remote keystrokes never reach a different foreground app. |
+| Pointer and keys | With no active stream enable desktop control on both ends. Enter and return through all four edges, left and right click, scroll, drag within a test drawing, hold Shift and test Cmd/Ctrl+A, C, V, Z. Try local input at the same time. Document losses, especially a button already down when crossing. |
+| Scale | Repeat on a secondary monitor with a negative origin, Retina and 100%, 125%, 150% or 200% Windows scale where already configured. Test all four picture corners after resizing to a different aspect ratio. Check letterbox clicks are ignored. |
+| Clipboard | Enable on both. Copy fresh Unicode text and a small test PNG. Confirm paste each way without repeated changes. Copy different text nearly simultaneously. Confirm a newer local copy survives. Disable, then verify subsequent copies remain local. |
+| Files and folders | Offer a nested folder with a zero-byte file and a small PNG. Decline, cancel midway and retry. Verify source bytes remain intact. Compare `shasum -a 256` with `Get-FileHash -Algorithm SHA256`. Drop a staged copy in Finder, Explorer and a local HTML file input without submitting it. Test explicit file copy and paste too. A two-stage interaction does not pass continuous native drag acceptance. |
+| Public video | Use a public unprotected YouTube video with an on-screen timer or clap marker in a disposable browser profile. Record the timestamp and playback settings. Transfer while playing, seek, switch to another local app and return. Check no tab reload or restart and no unrelated window is visible. Test optional audio with other apps silent, assess duplicate sound and verify the connection does not expose unrelated content. |
+| Recovery | Release with Ctrl + Shift + F12 during a drag and while a modifier is down. With disposable apps only, quit one peer, interrupt the test connection, sleep and wake, then terminate just the test instance. Check local typing and pointer recovery, blocked stale inputs, cleanup and re-pair behavior. Do not alter system security settings. |
+
+## Measurements
+
+Collect at least 60 one-second samples after warm-up for static text, scrolling and 1080p60 motion, in both directions. Use the viewer and diagnostics plus Activity Monitor or Task Manager. Record frame size, codec, implementation when reported, decoded fps, drops, bitrate, RTT, CPU and memory. Compute median and p95 from sorted samples. Compare idle, shared, minimized and returned states. Packaged development tests print JSON statistics to stdout. Short fixture runs are functional checks only.
+
+WebRTC's estimated capture-to-display duration uses expectedDisplayTime minus captureTime, where available. RTT is a network measurement. Neither measures click-to-photon latency. For a true latency trial film a disposable input marker and both screens in the same high-speed shot, count frames and divide by camera frame rate. Measure audio offset from a known synchronized flash and clap with the sender acoustically isolated, at the start and end of a long clip. Record offset and drift, without assuming that transport synchronization proves playback quality.

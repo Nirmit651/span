@@ -28,3 +28,22 @@
 <i></i><input placeholder="Try typing" /><button onclick="this.textContent = 'Clicked'">
   Click me
 </button>
+<script>
+  const field = document.querySelector('input')
+  window.span.listen((op) => {
+    if (op !== 'test-input') return
+    const r = field.getBoundingClientRect()
+    window.span.send('field', {
+      x: (r.left + r.width / 2) / innerWidth,
+      y: (r.top + r.height / 2) / innerHeight,
+    })
+    field.addEventListener('click', () => window.span.send('clicked'), { once: true })
+    field.addEventListener(
+      'input',
+      () => {
+        if (field.value.toLowerCase() === 'x') window.span.send('typed')
+      },
+      { once: true },
+    )
+  })
+</script>

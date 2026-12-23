@@ -32,7 +32,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $job = Start-Process -FilePath .\out\Span\Span.exe -ArgumentList '--span-test','--native-test' -Wait -PassThru -NoNewWindow
+          $job = Start-Process -FilePath .\out\Span\Span.exe -ArgumentList '--span-test','--native-test','--check-input' -Wait -PassThru -NoNewWindow
           exit $job.ExitCode
       - name: Stream the packaged app's own test frame
         if: runner.os == 'macOS'

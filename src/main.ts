@@ -3,8 +3,6 @@ import { directSDP, sides, resizeCommand } from './input.ts'
 import {
   app,
   BrowserWindow,
-  clipboard,
-  ClipboardItem,
   dialog,
   globalShortcut,
   ipcMain,
@@ -31,7 +29,8 @@ import {
 import { Link, identity, interfaces } from './link.ts'
 import { Control } from './edge.ts'
 import { Transfer } from './files.ts'
-import { ClipboardSync, sensitive } from './clipboard.ts'
+import { ClipboardSync } from './clipboard.ts'
+import { systemClipboard, checkClipboard } from './system-clipboard.ts'
 
 const testing = process.argv.includes('--span-test')
 if (testing) {
@@ -243,31 +242,7 @@ async function workspace() {
     if (clips) clips.active = false
     clips = undefined
     if (!localClip || !remoteClip) return
-    clips = new ClipboardSync(
-      async () => {
-        const items = await clipboard.read()
-        if (sensitive(items.flatMap((i) => i.types))) return
-        for (const item of items) {
-          if (item.types.includes('image/png')) {
-            const blob = await item.getType('image/png')
-            if (blob.size > 3900000) return
-            return { kind: 'png', value: Buffer.from(await blob.arrayBuffer()).toString('base64') }
-          }
-          if (item.types.includes('text/plain'))
-            return { kind: 'text', value: await (await item.getType('text/plain')).text() }
-        }
-      },
-      async (c) => {
-        if (c.kind === 'text') await clipboard.writeText(c.value)
-        else {
-          const blob = new Blob([Uint8Array.from(Buffer.from(c.value, 'base64'))], {
-            type: 'image/png',
-          })
-          await clipboard.write([new ClipboardItem({ 'image/png': blob })])
-        }
-      },
-      (data) => link.send('clip', data),
-    )
+    clips = systemClipboard((data) => link.send('clip', data))
     void sync()
   }
   async function sync(data?: unknown) {
@@ -565,6 +540,15 @@ else
     .then(async () => {
       capturePolicy()
       if (testing && process.argv.includes('--lan-test')) return lanTest()
+      if (
+        testing &&
+        process.env.GITHUB_ACTIONS === 'true' &&
+        process.argv.includes('--clipboard-test')
+      ) {
+        await checkClipboard()
+        app.exit(0)
+        return
+      }
       if (testing) return smoke(process.argv.includes('--native-test'))
       await workspace()
     })

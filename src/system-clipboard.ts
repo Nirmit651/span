@@ -1,0 +1,61 @@
+import { clipboard, ClipboardItem, nativeImage } from 'electron'
+import { ClipboardSync, sensitive } from './clipboard.ts'
+
+export function systemClipboard(send: ClipboardSync['send']) {
+  return new ClipboardSync(
+    async () => {
+      const items = await clipboard.read()
+      if (sensitive(items.flatMap((i) => i.types))) return
+      for (const item of items) {
+        if (item.types.includes('image/png')) {
+          const blob = await item.getType('image/png')
+          if (blob.size > 3900000) return
+          return { kind: 'png', value: Buffer.from(await blob.arrayBuffer()).toString('base64') }
+        }
+        if (item.types.includes('text/plain'))
+          return { kind: 'text', value: await (await item.getType('text/plain')).text() }
+      }
+    },
+    async (c) => {
+      if (c.kind === 'text') await clipboard.writeText(c.value)
+      else {
+        const blob = new Blob([Uint8Array.from(Buffer.from(c.value, 'base64'))], {
+          type: 'image/png',
+        })
+        await clipboard.write([new ClipboardItem({ 'image/png': blob })])
+      }
+    },
+    send,
+  )
+}
+
+// Hosted runners have disposable clipboards. Never run this on a development machine.
+export async function checkClipboard() {
+  const text = 'Span • 東京 ☃'
+  const png = nativeImage
+    .createFromBitmap(Buffer.alloc(8 * 8 * 4, 255), { width: 8, height: 8 })
+    .toPNG()
+  let sent: any
+  const sync = systemClipboard((packet) => {
+    sent = packet
+  })
+  await clipboard.writeText('initial')
+  await sync.run()
+  if (sent) throw Error('Sent initial clipboard')
+  await clipboard.writeText(text)
+  await sync.run()
+  if (sent?.content?.value !== text) throw Error('Native text read failed')
+  await sync.run({ content: { kind: 'png', value: png.toString('base64') }, seq: 1, seen: 1 })
+  const image = await sync.read()
+  if (
+    image?.kind !== 'png' ||
+    nativeImage.createFromBuffer(Buffer.from(image.value, 'base64')).getSize().width !== 8
+  )
+    throw Error('Native PNG round trip failed')
+  sent = undefined
+  await sync.run()
+  if (sent) throw Error('Echoed incoming image')
+  await sync.run({ content: { kind: 'text', value: text }, seq: 2, seen: 1 })
+  if ((await clipboard.readText()) !== text) throw Error('Native text write failed')
+  console.log('Verified OS Unicode text and PNG writes, reads and echo suppression')
+}

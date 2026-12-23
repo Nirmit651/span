@@ -30,6 +30,9 @@ jobs:
         timeout-minutes: 4
       - run: npm run smoke
         timeout-minutes: 2
+      - name: Round-trip text and image data on the disposable system clipboard
+        run: npm run smoke -- --clipboard-test
+        timeout-minutes: 2
       - run: node scripts/package.mjs
       - name: Capture the disposable window using the Windows window picker API
         if: runner.os == 'Windows'

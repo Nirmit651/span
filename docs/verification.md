@@ -38,3 +38,14 @@ Perform each row twice, reversing sender and receiver. Use the same commit. Reco
 Collect at least 60 one-second samples after warm-up for static text, scrolling and 1080p60 motion, in both directions. Use the viewer and diagnostics plus Activity Monitor or Task Manager. Record frame size, codec, implementation when reported, decoded fps, drops, bitrate, RTT, CPU and memory. Compute median and p95 from sorted samples. Compare idle, shared, minimized and returned states. Packaged development tests print JSON statistics to stdout. Short fixture runs are functional checks only.
 
 WebRTC's estimated capture-to-display duration uses expectedDisplayTime minus captureTime, where available. RTT is a network measurement. Neither measures click-to-photon latency. For a true latency trial film a disposable input marker and both screens in the same high-speed shot, count frames and divide by camera frame rate. Measure audio offset from a known synchronized flash and clap with the sender acoustically isolated, at the start and end of a long clip. Record offset and drift, without assuming that transport synchronization proves playback quality.
+
+### Isolated two-computer streaming check
+
+Quit Span on both hosts. For this check only, Node and Electron suffice without the native build tools. Run `npm ci` and `npm run build:media` from the same commit on each computer. Use a trusted private subnet and a separate trusted channel for comparing public certificate fingerprints.
+
+1. On the listener run `npm run lan`. Keep the terminal open. Copy its full public test fingerprint.
+2. On the other computer run `npm run lan -- --connect=LISTENER_IPV4 --pin=LISTENER_FINGERPRINT`. Replace the placeholders with the listener's private LAN address and full fingerprint including colons.
+3. Type the connecting computer's public test fingerprint into the listener terminal. Confirm the fingerprints directly from the two terminals. Close the test if uncertain. The test uses fresh identities each run and saves no trust.
+4. Expect motion measurements in both terminals, a test field response, and a PASS on each side. The Windows source is the test window. On a Mac without Screen Recording permission, only the built-in fixture's own application frame is used. Add `--frame-test` to force this narrower check. The receiver requests a fixed click and character on the source fixture via TLS. The application sends them only to its own test field. This does not exercise OS-wide input injection. Neither real clipboard nor system audio is used.
+
+This check dials directly even on networks without broadcast discovery. A separate beacon observation is logged when available. Failure to exchange video after successful TLS can indicate blocked WebRTC UDP. Keep OS protections enabled.

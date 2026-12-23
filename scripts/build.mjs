@@ -15,6 +15,7 @@ for (const file of ['main', 'preload', 'desk', 'media', 'portal']) {
 }
 for (const file of ['desk.html', 'media.html', 'style.css', 'fixture.html', 'portal.html'])
   cpSync('ui/' + file, 'dist/' + file)
+if (process.argv.includes('--media-only')) process.exit(0)
 if (process.platform === 'darwin') {
   execFileSync(
     'clang++',

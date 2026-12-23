@@ -14,7 +14,9 @@
     "frame": "electron . --span-test --frame-test",
     "native": "electron . --span-test --native-test",
     "format": "prettier --write src ui scripts/*.mjs tests",
-    "pair": "node scripts/check-pair.mjs"
+    "pair": "node scripts/check-pair.mjs",
+    "lan": "node scripts/build.mjs --media-only && electron . --span-test --lan-test",
+    "build:media": "tsc --noEmit && node scripts/build.mjs --media-only"
   },
   "dependencies": {
     "selfsigned": "5.5.0"

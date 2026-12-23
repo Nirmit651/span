@@ -1,3 +1,4 @@
+import { lanTest } from './lan-test.ts'
 import { directSDP, sides } from './input.ts'
 import {
   app,
@@ -499,6 +500,7 @@ else
     .whenReady()
     .then(async () => {
       capturePolicy()
+      if (testing && process.argv.includes('--lan-test')) return lanTest()
       if (testing) return smoke(process.argv.includes('--native-test'))
       await workspace()
     })

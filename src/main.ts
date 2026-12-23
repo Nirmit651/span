@@ -18,7 +18,16 @@ import {
 import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { smoke, capturePolicy, permissions, panel, mediaPanel, sources, mac } from './media.ts'
+import {
+  smoke,
+  capturePolicy,
+  permissions,
+  panel,
+  mediaPanel,
+  sources,
+  mac,
+  resources,
+} from './media.ts'
 import { Link, identity, interfaces } from './link.ts'
 import { Control } from './edge.ts'
 import { Transfer } from './files.ts'
@@ -461,12 +470,7 @@ async function workspace() {
   })
   setInterval(() => {
     if (wc.isDestroyed()) return
-    const rows = app.getAppMetrics()
-    wc.send('update', 'metrics', {
-      ...metrics,
-      cpu: Math.round(rows.reduce((v, r) => v + r.cpu.percentCPUUsage, 0) * 10) / 10,
-      mb: Math.round(rows.reduce((v, r) => v + r.memory.workingSetSize, 0) / 1024),
-    })
+    wc.send('update', 'metrics', { ...metrics, ...resources() })
   }, 1500)
   const changed = () => {
     control.release()

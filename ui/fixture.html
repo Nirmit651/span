@@ -41,7 +41,10 @@
     field.addEventListener(
       'input',
       () => {
-        if (field.value.toLowerCase() === 'x') window.span.send('typed')
+        if (field.value.toLowerCase() === 'x') {
+          document.body.style.background = '#c725aa'
+          window.span.send('typed')
+        }
       },
       { once: true },
     )

@@ -1,14 +1,19 @@
-// A disposable, pinned connection. No desktop input helper, clipboard or saved pairing.
+// A disposable, pinned connection. No clipboard or saved pairing.
 import { app, ipcMain } from 'electron'
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Link, identity, interfaces } from './link.ts'
-import { directSDP } from './input.ts'
-import { mac, mediaPanel, panel, permissions, sources } from './media.ts'
+import { command, directSDP } from './input.ts'
+import { mac, mediaPanel, panel, permissions, resources, sources } from './media.ts'
 
 export async function lanTest() {
   const option = (name: string) =>
     process.argv.find((x) => x.startsWith('--' + name + '='))?.slice(name.length + 3)
   const address = option('connect')
+  const measure = process.argv.includes('--measure')
+  const nativeInput = process.argv.includes('--check-input')
+  let helper: ReturnType<typeof spawn> | undefined
   const pin = option('pin')?.toUpperCase()
   const validPin = (s: string) => /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(s)
   if (address ? !pin || !validPin(pin) || !interfaces().some((n) => n.has(address)) : pin)
@@ -19,6 +24,7 @@ export async function lanTest() {
   const finish = (status: number, message: string) => {
     if (ended) return
     ended = true
+    helper?.stdin?.end('reset\n')
     console.log(message)
     ipcMain.removeAllListeners('send')
     link.close()
@@ -60,13 +66,26 @@ export async function lanTest() {
     requested = false,
     verified = false,
     remoteVerified = false
-  let passed = false
+  let passed = false,
+    observed = false,
+    exercised = false,
+    peerFinished = false
   let discovery = false,
     ack = false
   function complete() {
-    if (!verified || !remoteVerified || ack) return
-    ack = true
-    link.send('finished')
+    if (!verified || !remoteVerified || !observed || passed) return
+    if (!ack) {
+      ack = true
+      link.send('finished')
+    }
+    if (peerFinished) {
+      passed = true
+      setTimeout(
+        () =>
+          finish(0, 'PASS: both directions decoded motion and the visible result of fixture input'),
+        500,
+      )
+    }
   }
   const start = () => {
     if (started || !ownReady || !otherReady || !fixture) return
@@ -76,11 +95,27 @@ export async function lanTest() {
     tx!.start()
   }
   async function prepare() {
-    fixture = panel('fixture', { width: 800, height: 540, show: true })
+    fixture = panel('fixture', {
+      width: measure ? 960 : 800,
+      height: 540,
+      frame: !measure,
+      show: true,
+    })
     await new Promise<void>((resolve) =>
       fixture!.webContents.once('did-finish-load', () => resolve()),
     )
     const id = fixture.getMediaSourceId().split(':')[1]
+    if (nativeInput) {
+      if (!/^[1-9]\d*$/.test(id)) return finish(1, 'Invalid test window ID')
+      helper = spawn(join(__dirname, mac ? 'input' : 'input.exe'))
+      helper.on('error', () => finish(1, 'Input helper unavailable'))
+      helper.on('exit', () => finish(1, 'Input helper exited'))
+      helper.stdin!.on('error', () => finish(1, 'Input pipe failed'))
+      helper.stdout!.on('data', (chunk) => {
+        if (/blocked|permission/.test(chunk.toString())) finish(1, 'Native fixture input denied')
+      })
+      helper.stdin!.write('target ' + id + ' 0 0 0 0\n')
+    }
     const useFrame = (mac && !permissions()) || process.argv.includes('--frame-test')
     const source = useFrame
       ? fixture.webContents.mainFrame
@@ -112,7 +147,10 @@ export async function lanTest() {
     paired = true
     clearTimeout(deadline)
     console.log('TLS connected and fingerprint verified')
-    setTimeout(() => finish(1, 'Test timed out waiting for media or fixture response'), 60000)
+    setTimeout(
+      () => finish(1, 'Test timed out waiting for media or fixture response'),
+      measure ? 120000 : 60000,
+    )
     prepare().catch((e) => finish(1, 'Fixture setup failed: ' + e.name))
   }
   link.onData = ({ op, data }) => {
@@ -125,7 +163,8 @@ export async function lanTest() {
       if (desc.type === 'offer') rx?.signal(desc)
       if (desc.type === 'answer') tx?.signal(desc)
     }
-    if (op === 'exercise' && fixture && !remoteVerified) {
+    if (op === 'exercise' && fixture && !exercised) {
+      exercised = true
       // The remote peer can only ask for a fixed self-test on our own disposable page.
       fixture.focus()
       fixture.webContents.send('update', 'test-input')
@@ -135,30 +174,43 @@ export async function lanTest() {
       console.log('Remote test field confirmed click and X')
       complete()
     }
-    if (op === 'finished' && verified && remoteVerified) {
-      passed = true
-      setTimeout(
-        () => finish(0, 'PASS: both directions decoded movement and verified fixture interaction'),
-        400,
-      )
+    if (op === 'finished') {
+      peerFinished = true
+      complete()
     }
   }
   ipcMain.on('send', ({ sender }, op, data) => {
     if (ended || passed) return
     if (sender === fixture?.webContents) {
-      if (op === 'field') {
+      if (!exercised || remoteVerified) return
+      if (op === 'typed') {
+        remoteVerified = true
+        console.log(
+          'Fixture confirmed click and X via',
+          helper ? 'native helper' : 'application events',
+        )
+        link.send('verified')
+        complete()
+      } else if (helper) {
+        if (!fixture.isFocused()) return finish(1, 'Fixture lost focus before native input')
+        if (op === 'field') {
+          for (const type of ['move', 'down', 'up'] as const) {
+            const cmd = command({ type, x: data.x, y: data.y, button: 0 }, !mac, mac)
+            if (!cmd) return finish(1, 'Invalid test point')
+            helper.stdin!.write(cmd + '\n')
+          }
+        }
+        if (op === 'clicked') {
+          for (const down of [true, false])
+            helper.stdin!.write(command({ type: 'key', code: 'KeyX', down }, !mac, mac) + '\n')
+        }
+      } else if (op === 'field') {
         const { width, height } = fixture.getContentBounds()
         const x = Math.round(width * data.x),
           y = Math.round(height * data.y)
         for (const type of ['mouseDown', 'mouseUp'] as const)
           sender.sendInputEvent({ type, x, y, button: 'left', clickCount: 1 })
-      }
-      if (op === 'clicked') sender.sendInputEvent({ type: 'char', keyCode: 'x' })
-      if (op === 'typed') {
-        remoteVerified = true
-        link.send('verified')
-        complete()
-      }
+      } else if (op === 'clicked') sender.sendInputEvent({ type: 'char', keyCode: 'x' })
       return
     }
     if (!tx || !rx || (sender !== tx.wc && sender !== rx.wc)) return
@@ -175,11 +227,16 @@ export async function lanTest() {
     if (op === 'signal') link.send('signal', data)
     if (op === 'stop') finish(1, data || 'Test cancelled')
     if (op === 'metrics' && sender === rx.wc) {
-      console.log(JSON.stringify(data))
+      console.log(JSON.stringify({ ...data, ...resources() }))
+      if (requested && data.response && !observed) {
+        observed = true
+        console.log('Decoded the remote fixture response')
+        complete()
+      }
       if (data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)
-        if (++samples >= 6 && max - min > 3 && !requested) {
+        if (++samples >= (measure ? 65 : 6) && max - min > 3 && !requested) {
           requested = true
           console.log('Verified movement in peer video')
           link.send('exercise')

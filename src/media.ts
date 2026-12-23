@@ -13,6 +13,13 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 export const mac = process.platform === 'darwin'
+export function resources() {
+  const rows = app.getAppMetrics()
+  return {
+    cpu: Math.round(rows.reduce((v, r) => v + r.cpu.percentCPUUsage, 0) * 10) / 10,
+    mb: Math.round(rows.reduce((v, r) => v + r.memory.workingSetSize, 0) / 1024),
+  }
+}
 export const permissions = () =>
   !mac || systemPreferences.getMediaAccessStatus('screen') === 'granted'
 export function panel(file: string, options: Electron.BrowserWindowConstructorOptions) {
@@ -87,7 +94,12 @@ export function mediaPanel(
   const start = () => {
     if (ready) return
     ready = true
-    wc.send('update', 'start', { sender, audio, synthetic })
+    wc.send('update', 'start', {
+      sender,
+      audio,
+      synthetic,
+      measure: process.argv.includes('--lan-test') && process.argv.includes('--measure'),
+    })
     if (queued) signal(queued)
   }
   w.on('closed', () => captures.delete(wc))

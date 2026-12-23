@@ -64,7 +64,11 @@ async function start(data: any) {
       stream = canvas.captureStream(60)
     } else {
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: { width: { max: 4096 }, height: { max: 2160 }, frameRate: { ideal: 60, max: 60 } },
+        video: {
+          width: { max: data.measure ? 1920 : 4096 },
+          height: { max: data.measure ? 1080 : 2160 },
+          frameRate: { ideal: 60, max: 60 },
+        },
         audio: data.audio,
       })
     }
@@ -118,6 +122,7 @@ setInterval(async () => {
     const ctx = canvas.getContext('2d')!
     ctx.drawImage(video, 0, video.videoHeight / 2, video.videoWidth, 1, 0, 0, 100, 1)
     const pixels = ctx.getImageData(0, 0, 100, 1).data
+    metric.response = Number(pixels[16] > 145 && pixels[18] > 125 && pixels[17] < 120)
     metric.pattern = -1
     for (let i = 0; i < pixels.length; i += 4) {
       if (pixels[i + 1] > 180 && pixels[i + 1] - pixels[i + 2] > 50) {

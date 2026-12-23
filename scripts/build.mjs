@@ -34,5 +34,23 @@ if (process.platform === 'darwin') {
     { stdio: 'inherit' },
   )
 } else if (process.platform === 'win32') {
-  execFileSync('cmd.exe', ['/d', '/c', 'scripts\\windows.cmd'], { stdio: 'inherit' })
+  if (process.env.SPAN_ZIG) {
+    execFileSync(
+      process.env.SPAN_ZIG,
+      [
+        'c++',
+        '-target',
+        'x86_64-windows-gnu',
+        '-std=c++20',
+        '-O2',
+        'native/windows.cpp',
+        '-o',
+        'dist/input.exe',
+        '-luser32',
+        '-ldwmapi',
+        '-lshell32',
+      ],
+      { stdio: 'inherit' },
+    )
+  } else execFileSync('cmd.exe', ['/d', '/c', 'scripts\\windows.cmd'], { stdio: 'inherit' })
 } else throw Error('Span supports macOS and Windows')

@@ -113,6 +113,10 @@ export class Link {
       (s) => this.attach(s),
     ))
     server.maxConnections = 8
+    server.on('tlsClientError', (e: NodeJS.ErrnoException) => {
+      if (this.enabled && !this.sock)
+        this.onError('Incoming TLS handshake failed (' + (e.code ?? 'unknown') + ').')
+    })
     server.on('connection', (s) => {
       if (!this.enabled || !this.local(s.remoteAddress ?? '')) s.destroy()
     })
@@ -179,12 +183,19 @@ export class Link {
         this.attach(s, p.id)
       },
     ))
+    let cause = 'timeout'
     s.setTimeout(4000, () => s.destroy())
-    s.on('error', () => {})
+    s.on('error', (e: NodeJS.ErrnoException) => {
+      cause = e.code ?? 'TLS error'
+    })
     s.on('close', () => {
       if (this.dialing === s) {
         this.dialing = undefined
-        this.onError('Could not reach device. Check the firewall and retry.')
+        this.onError(
+          'Could not reach device (' +
+            cause +
+            '). Check network access or try pairing from the other computer.',
+        )
       }
     })
   }
@@ -192,15 +203,15 @@ export class Link {
     s.on('error', () => {})
     // Self-signed peers prove possession during TLS. Verify their pin before accepting data.
     const id = s.getPeerCertificate()?.fingerprint256
-    if (
-      !id ||
-      id === this.id ||
-      !this.enabled ||
-      this.sock ||
-      (expected && id !== expected) ||
-      (this.trusted && id !== this.trusted)
-    )
+    if (!this.enabled || this.sock || id === this.id) return s.destroy()
+    if (!id || (expected && id !== expected) || (this.trusted && id !== this.trusted)) {
+      this.onError(
+        !id
+          ? 'TLS peer did not present a certificate.'
+          : 'Certificate mismatch. Connection refused. Verify the peer identity on both computers.',
+      )
       return s.destroy()
+    }
     this.receivedAt = Date.now()
     this.sock = s
     this.peer = { id, ip: s.remoteAddress!, mac: false }

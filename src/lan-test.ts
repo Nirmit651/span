@@ -35,6 +35,16 @@ export async function lanTest() {
       if (!validPin(id) || id === link.id)
         return console.error('Enter the entire public fingerprint of your test peer.')
       authorized = id
+      console.log('Public fingerprint accepted for this test only')
+      const tryReverse = () => {
+        const peer = link.peers.get(id)
+        if (!paired && !link.peer && peer) {
+          console.log('Trying a connection to the verified peer beacon')
+          link.connect(peer)
+        }
+      }
+      tryReverse()
+      setInterval(tryReverse, 5500)
       rl.close()
       link.onState()
     })

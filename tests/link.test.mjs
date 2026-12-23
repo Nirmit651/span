@@ -55,8 +55,13 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   assert.equal(got.data, '💻')
   b.disconnect()
   await until(() => !a.online)
+  let rejection = ''
+  a.onError = (message) => {
+    rejection = message
+  }
   a.connect(beacon, wrong)
-  await sleep(200)
+  await until(() => rejection)
+  assert.match(rejection, /Certificate mismatch/)
   assert.ok(!a.online && !a.code)
   a.connect(beacon, port)
   await until(() => a.online && b.online)

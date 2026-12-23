@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Link, identity, interfaces } from './link.ts'
 import { command, directSDP } from './input.ts'
-import { mac, mediaPanel, panel, permissions, resources, sources } from './media.ts'
+import { avTest, mac, mediaPanel, panel, permissions, resources, sources } from './media.ts'
 
 export async function lanTest() {
   const option = (name: string) =>
@@ -13,6 +13,8 @@ export async function lanTest() {
   const address = option('connect')
   const measure = process.argv.includes('--measure')
   const nativeInput = process.argv.includes('--check-input')
+  if (avTest && (nativeInput || process.argv.includes('--frame-test')))
+    throw Error('Synthetic timing test does not use capture or input')
   let helper: ReturnType<typeof spawn> | undefined
   const pin = option('pin')?.toUpperCase()
   const validPin = (s: string) => /^(?:[A-F0-9]{2}:){31}[A-F0-9]{2}$/.test(s)
@@ -63,6 +65,7 @@ export async function lanTest() {
   let min = 100,
     max = -1,
     samples = 0,
+    pulses = 0,
     requested = false,
     verified = false,
     remoteVerified = false
@@ -73,7 +76,10 @@ export async function lanTest() {
   let discovery = false,
     ack = false
   function complete() {
-    if (!verified || !remoteVerified || !observed || passed) return
+    if (passed) return
+    if (avTest) {
+      if (pulses < (measure ? 50 : 8) || max - min <= 3) return
+    } else if (!verified || !remoteVerified || !observed) return
     if (!ack) {
       ack = true
       link.send('finished')
@@ -82,19 +88,30 @@ export async function lanTest() {
       passed = true
       setTimeout(
         () =>
-          finish(0, 'PASS: both directions decoded motion and the visible result of fixture input'),
+          finish(
+            0,
+            avTest
+              ? 'PASS: both receivers detected moving video and corresponding audio markers'
+              : 'PASS: both directions decoded motion and the visible result of fixture input',
+          ),
         500,
       )
     }
   }
   const start = () => {
-    if (started || !ownReady || !otherReady || !fixture) return
+    if (started || !ownReady || !otherReady) return
     started = true
-    fixture.focus()
+    fixture?.focus()
     console.log('Both fixtures ready')
     tx!.start()
   }
   async function prepare() {
+    if (avTest) {
+      tx = mediaPanel(undefined, false, true)
+      rx = mediaPanel()
+      for (const w of [tx.w, rx.w]) w.on('closed', () => finish(1, 'Test window closed'))
+      return
+    }
     fixture = panel('fixture', {
       width: measure ? 960 : 800,
       height: 540,
@@ -155,6 +172,7 @@ export async function lanTest() {
   }
   link.onData = ({ op, data }) => {
     if (op === 'ready') {
+      if ((data === 'av') !== avTest) return finish(1, 'Both machines must select the same test')
       otherReady = true
       start()
     }
@@ -220,12 +238,16 @@ export async function lanTest() {
         rx.wc.send('update', 'verifyPattern')
       } else {
         ownReady = true
-        link.send('ready')
+        link.send('ready', avTest ? 'av' : 'input')
         start()
       }
     }
     if (op === 'signal') link.send('signal', data)
     if (op === 'stop') finish(1, data || 'Test cancelled')
+    if (op === 'offset' && sender === rx.wc && avTest) {
+      console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
+      complete()
+    }
     if (op === 'metrics' && sender === rx.wc) {
       console.log(JSON.stringify({ ...data, ...resources() }))
       if (requested && data.response && !observed) {
@@ -236,6 +258,7 @@ export async function lanTest() {
       if (data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)
+        if (avTest) return complete()
         if (++samples >= (measure ? 65 : 6) && max - min > 3 && !requested) {
           requested = true
           console.log('Verified movement in peer video')

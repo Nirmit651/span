@@ -35,7 +35,11 @@ With a standalone Windows Forms counter and the standard window picker, a Mac vi
 
 At `46bc8b4`, enabling source resizing changed the received picture from 722 × 392 to 656 × 548 when dragging the Mac viewer corner. A subsequent click incremented the counter to 3. Shift-T followed by S produced an uppercase T and lowercase s. Command-Left moved to the start of the single word. Ctrl + Shift + F12 closed the viewer, cleared source control and resizing, and preserved the counter and edits. The first test field disabled edit shortcuts, so Select All required another test.
 
-At `3271bad`, a Windows field with editing shortcuts enabled retained its single letter and zero count during view-only attempts from the Mac. After shared-window control was granted, Command-A visibly selected the single letter. Typing produced exactly `Span42` and clicking Count once produced 1. Return closed the viewer.
+At `3271bad`, a Windows field with editing shortcuts enabled retained its single letter and zero count during view-only attempts from the Mac. After shared-window control was granted, Command-A visibly selected the single letter. Typing produced exactly `Span42` and clicking Count once produced 1. Return closed the viewer. Windows independently confirmed both values and the reset controls.
+
+On the same build, an isolated Windows Chrome window playing [Big Buck Bunny](https://www.youtube.com/watch?v=aqz-KE-bpKQ) appeared in the Mac viewer via Choose window. A click paused playback at 0:50, L sought to 1:00, K resumed and the page scrolled in both directions. Playback resumed at 1:19 after a second pause. Windows observed the same process and window advance to 1:54 after return. No visible reload occurred. The test used a signed-out browser with audio muted. It did not establish perfect continuity, login preservation, lip sync or title-bar dragging.
+
+The Mac received 1026 × 752 H.264 at roughly 30 fps while playing. A final sample reported 32 fps, 2.82 Mbps, 9 ms RTT, 148 ms estimated capture to display and zero reported drops. Paused samples fell to 1 fps and 0.01 Mbps. These are spot checks, below the 1080p60 goal.
 
 The [hosted clipboard run](https://github.com/Nirmit651/span/actions/runs/51242102749) used disposable OS clipboards. Physical session clipboard and system audio remained off. The [native fixture run](https://github.com/Nirmit651/span/actions/runs/51242867416) checked both standalone counters. The controlled Windows Forms applications above were separate test builds.
 

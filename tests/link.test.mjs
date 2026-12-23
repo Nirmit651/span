@@ -15,10 +15,24 @@ import {
   KeyState,
   keyNumber,
   locate,
+  viewerPointer,
   resizeCommand,
   canForwardInput,
   isEditShortcut,
 } from '../src/input.ts'
+
+test('viewer rejects letterbox presses and external drags but releases its own drag', () => {
+  const box = { x: 0, y: 40, width: 800, height: 600 }
+  const point = (type, y, captured = false, buttons = 1) =>
+    viewerPointer(type, { clientX: 400, clientY: y, buttons }, captured, box, 1600, 800)
+  assert.equal(point('down', 80), undefined)
+  assert.equal(point('down', 600, true), undefined)
+  assert.equal(point('move', 340), undefined)
+  assert.equal(point('up', 340, false, 0), undefined)
+  assert.deepEqual(point('down', 340), { x: 0.5, y: 0.5 })
+  assert.deepEqual(point('move', 80, true), { x: 0.5, y: 0 })
+  assert.deepEqual(point('up', 600, true, 0), { x: 0.5, y: 1 })
+})
 
 test('input stays local while viewing, on blur, and on the source', () => {
   const input = { type: 'key', code: 'KeyA', down: true }

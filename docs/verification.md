@@ -10,6 +10,7 @@ From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 
 |---|---|
 | `npm test` | TLS peers refuse data before confirmation, reject a wrong identity, reconnect and expire a silent connection. Other tests cover framing, coordinate mapping, invalid input, clipboard conflicts, file cancellation, path safety and helper EOF. Hosted runners alone exercise the actual file clipboard to avoid replacing local contents. |
 | `npm run smoke` | Two isolated local peers pair over TLS and negotiate WebRTC. Receiver samples show 1920×1080 synthetic video with changing stripe positions. |
+| `npm run av` | Local WebRTC test with synthetic motion, flashes and tones. Requires at least five matching audio and video markers. Repeat with `npm run av -- --delay-audio` for a 200 ms sender audio delay. Compare medians and retain startup outliers. |
 | `npm run frame` | Captures the moving test application's WebFrame and a frame audio track through the display media handler. Verify the receiver sees motion. Audio packet counts can represent silence. |
 | `npm run native` | Captures only the visible test window by OS window ID. macOS exits with code 2 if permission is missing. Tested separately from frame capture. |
 | `npm run pair` on both machines | Quit all Span instances first. Both disposable peers discover one another. Verify identical codes and type yes at each terminal. One side reports p50 and p95 for 50 TLS round trips. Each side must report a verified 512 KiB random file. The utility uses temporary identities, does not inspect real clipboards and times out after two minutes. |
@@ -48,6 +49,10 @@ Perform each row twice, reversing sender and receiver. Use the same commit. Reco
 | Recovery | Release with Ctrl + Shift + F12 during a drag and while a modifier is down. With disposable apps only, quit one peer, interrupt the test connection, sleep and wake, then terminate just the test instance. Check local typing and pointer recovery, blocked stale inputs, cleanup and re-pair behavior. Do not alter system security settings. |
 
 ## Measurements
+
+For a bidirectional audio transport trial add `--av-test` to both LAN test commands below, optionally with `--measure`. This replaces capture and input with a moving generated 1920 × 1080 pattern. Use the same options on both sides. Expect eight matched markers per receiver or at least fifty in measurement mode. No microphone, system loopback or audible output is required. With `--delay-audio`, each sender schedules each tone 200 ms late.
+
+The receiver pairs four flash colors with distinct frequencies. It subtracts the [expected video display time](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) from the observed onset through a [silent Web Audio output](https://developer.chrome.com/blog/audiocontext-setsinkid/). Positive values mean audio was observed later. The analyser polls every 5 ms with a 512-sample window. Browser scheduling, startup and separate processing paths affect results. Missing markers and pairs a second or more apart do not yield offsets. Passing confirms detection only. Test real speakers and source sound separately.
 
 Collect at least 60 one-second samples after warm-up for static text, scrolling and 1080p60 motion, in both directions. Use the viewer and diagnostics plus Activity Monitor or Task Manager. Record frame size, codec, implementation when reported, decoded fps, drops, bitrate, RTT, CPU and memory. Compute median and p95 from sorted samples. Compare idle, shared, minimized and returned states. Packaged development tests print JSON statistics to stdout. Short fixture runs are functional checks only.
 

@@ -164,6 +164,7 @@ function render(s: any) {
   for (const id of ['input', 'resize', 'control', 'drag', 'clip']) field(id).checked = s[id]
   field('resize').disabled = !s.access || !s.shortcut
   field('input').disabled = field('control').disabled = !s.access || !s.shortcut
+  if (field('audio').disabled && !s.active) field('audio').checked = false
   field('audio').disabled = s.active
   label('session', s.status || 'Keep the original app open and visible.')
   label(

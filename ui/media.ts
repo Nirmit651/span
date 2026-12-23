@@ -1,4 +1,5 @@
-import { KeyState, locate, type Action } from '../src/input.ts'
+import { KeyState, locate, viewerPointer, type Action } from '../src/input.ts'
+import { observePulses, pulseSource } from './av.ts'
 const { send, listen } = window.span
 const video = document.querySelector('video')!
 const stats = document.getElementById('stats')!
@@ -7,6 +8,7 @@ let stream: MediaStream | undefined,
   sender = false,
   started = false
 let verifyPattern = false
+let avTest = false
 let controlEnabled = false
 let prevBytes = 0,
   prevTime = 0
@@ -25,6 +27,10 @@ pc.onconnectionstatechange = () => {
   if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) stop('Stream disconnected')
 }
 pc.ontrack = (event) => {
+  if (avTest && event.track.kind === 'audio')
+    void observePulses(video, event.track, (ms) => send('offset', ms)).catch(() =>
+      stop('Audio probe unavailable'),
+    )
   video.srcObject = event.streams[0]
   video.play().catch(() => {
     stats.textContent = 'Click to play audio'
@@ -48,21 +54,25 @@ async function start(data: any) {
   if (started) return
   started = true
   sender = data.sender
+  avTest = data.avTest === true
+  if (avTest) video.muted = true
   if (sender) {
     if (data.synthetic) {
       const canvas = document.createElement('canvas')
       canvas.width = 1920
       canvas.height = 1080
       const ctx = canvas.getContext('2d')!
+      stream = canvas.captureStream(60)
+      const pulse = avTest ? await pulseSource(stream, data.delayMs) : undefined
       const draw = () => {
         ctx.fillStyle = '#17372e'
         ctx.fillRect(0, 0, 1920, 1080)
         ctx.fillStyle = '#8eff81'
         ctx.fillRect((performance.now() / 3) % 1800, 100, 100, 880)
+        pulse?.(ctx)
         requestAnimationFrame(draw)
       }
       draw()
-      stream = canvas.captureStream(60)
     } else {
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: {
@@ -180,12 +190,14 @@ function input(a: Action) {
 for (const type of ['down', 'move', 'up'] as const)
   video.addEventListener('pointer' + type, (e) => {
     const event = e as PointerEvent
-    const p = locate(
-      { x: event.clientX, y: event.clientY },
+    if (!controlEnabled || !event.isPrimary) return
+    const p = viewerPointer(
+      type,
+      event,
+      video.hasPointerCapture(event.pointerId),
       video.getBoundingClientRect(),
       video.videoWidth,
       video.videoHeight,
-      !!event.buttons || type === 'up',
     )
     if (!p) return
     if (type === 'down') video.setPointerCapture(event.pointerId)

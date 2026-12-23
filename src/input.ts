@@ -16,6 +16,20 @@ export function locate(p: Point, box: Rect, w: number, h: number, clamp = false)
 }
 export const unit = (x: number) => Math.min(1, Math.max(0, x))
 
+export function viewerPointer(
+  type: 'down' | 'move' | 'up',
+  event: Pick<PointerEvent, 'clientX' | 'clientY' | 'buttons'>,
+  captured: boolean,
+  box: Rect,
+  width: number,
+  height: number,
+) {
+  // Only a drag that began inside the picture may continue into its margins.
+  const dragging = captured && type !== 'down'
+  if (!dragging && (type === 'up' || (type === 'move' && event.buttons))) return
+  return locate({ x: event.clientX, y: event.clientY }, box, width, height, dragging)
+}
+
 export function isEditShortcut(code: string, primary: boolean) {
   return primary && /^Key[ACVXYZ]$/.test(code)
 }

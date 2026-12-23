@@ -13,6 +13,7 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 export const mac = process.platform === 'darwin'
+export const avTest = process.argv.includes('--span-test') && process.argv.includes('--av-test')
 export function resources() {
   const rows = app.getAppMetrics()
   return {
@@ -106,6 +107,8 @@ export function mediaPanel(
       sender,
       audio,
       synthetic,
+      avTest,
+      delayMs: process.argv.includes('--delay-audio') ? 200 : 0,
       measure: process.argv.includes('--lan-test') && process.argv.includes('--measure'),
     })
     if (queued) signal(queued)
@@ -115,6 +118,8 @@ export function mediaPanel(
 }
 
 export async function smoke(native: boolean) {
+  if (avTest && (native || process.argv.includes('--frame-test')))
+    throw Error('Use --av-test by itself')
   const fixture = panel('fixture', { width: 800, height: 540, show: true })
   const fixtureContents = fixture.webContents
   let finished = false
@@ -174,6 +179,7 @@ export async function smoke(native: boolean) {
   }
   b.onData = (p) => client.signal(p.data)
   let samples = 0,
+    pulses = 0,
     min = Infinity,
     max = -Infinity
   ipcMain.on('send', ({ sender }, op, data) => {
@@ -193,6 +199,9 @@ export async function smoke(native: boolean) {
       return
     }
     const local = sender === host.wc ? host : client
+    if (avTest && sender === client.wc && op === 'offset') {
+      console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
+    }
     if (op === 'ready') {
       local.start()
       if (local === client) local.wc.send('update', 'verifyPattern')
@@ -210,7 +219,7 @@ export async function smoke(native: boolean) {
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)
-        if (++samples >= 4 && max - min > 3 && !testingInput) {
+        if (++samples >= 4 && max - min > 3 && !testingInput && (!avTest || pulses >= 5)) {
           if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
           console.log('Verified movement of the decoded test pattern')
           testingInput = true

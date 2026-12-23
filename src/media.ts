@@ -1,6 +1,6 @@
 import { Link, identity } from './link.ts'
 import { spawn } from 'node:child_process'
-import { command, directSDP, resizeCommand } from './input.ts'
+import { command, directSDP, resizeCommand, isEditShortcut } from './input.ts'
 import { networkInterfaces } from 'node:os'
 import {
   app,
@@ -38,6 +38,14 @@ export function panel(file: string, options: Electron.BrowserWindowConstructorOp
   w.webContents.on('will-navigate', (e) => e.preventDefault())
   w.webContents.on('will-attach-webview', (e) => e.preventDefault())
   w.removeMenu()
+  if (file === 'media' || file === 'portal') {
+    // Keep Edit menu accelerators from consuming shortcuts intended for the peer.
+    w.webContents.on('before-input-event', (_, input) => {
+      w.webContents.setIgnoreMenuShortcuts(
+        isEditShortcut(input.code, mac ? input.meta : input.control),
+      )
+    })
+  }
   void w.loadFile(join(__dirname, file + '.html'))
   return w
 }

@@ -7,6 +7,7 @@ let stream: MediaStream | undefined,
   sender = false,
   started = false
 let verifyPattern = false
+let controlEnabled = false
 let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
@@ -94,6 +95,13 @@ async function start(data: any) {
 listen(async (op, data) => {
   try {
     if (op === 'verifyPattern') verifyPattern = true
+    if (op === 'access') {
+      controlEnabled = data === true
+      if (!controlEnabled) keyboard.held.clear()
+      document.getElementById('access')!.textContent = controlEnabled
+        ? 'Control enabled'
+        : 'View only'
+    }
     if (op === 'measureVideo' && !sender)
       requestAnimationFrame(() => {
         send('resize', [video.clientWidth, video.clientHeight])
@@ -167,7 +175,7 @@ setInterval(async () => {
   send('metrics', metric)
 }, 1000)
 function input(a: Action) {
-  if (!sender) send('input', a)
+  if (!sender && controlEnabled) send('input', a)
 }
 for (const type of ['down', 'move', 'up'] as const)
   video.addEventListener('pointer' + type, (e) => {
@@ -204,6 +212,7 @@ window.onkeydown = window.onkeyup = (e) => {
     stop()
     return
   }
+  if (!controlEnabled) return
   e.preventDefault()
   keyboard.handle(e, input)
 }

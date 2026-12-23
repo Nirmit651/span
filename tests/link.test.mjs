@@ -10,7 +10,27 @@ import {
   invite,
   invitedPeer,
 } from '../src/link.ts'
-import { command, KeyState, keyNumber, locate, resizeCommand } from '../src/input.ts'
+import {
+  command,
+  KeyState,
+  keyNumber,
+  locate,
+  resizeCommand,
+  canForwardInput,
+  isEditShortcut,
+} from '../src/input.ts'
+
+test('input stays local while viewing, on blur, and on the source', () => {
+  const input = { type: 'key', code: 'KeyA', down: true }
+  assert.equal(canForwardInput(false, false, true, input), false)
+  assert.equal(canForwardInput(false, true, false, input), false)
+  assert.equal(canForwardInput(true, true, true, input), false)
+  assert.equal(canForwardInput(false, true, false, { type: 'reset' }), true)
+  assert.equal(canForwardInput(false, true, true, input), true)
+  assert.equal(isEditShortcut('KeyA', true), true)
+  assert.equal(isEditShortcut('KeyQ', true), false)
+  assert.equal(isEditShortcut('KeyZ', false), false)
+})
 
 test('modifier flags survive focus mid-chord and recover after missing releases', () => {
   const k = new KeyState()

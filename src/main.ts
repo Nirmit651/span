@@ -1,5 +1,5 @@
 import { lanTest } from './lan-test.ts'
-import { directSDP, sides, resizeCommand } from './input.ts'
+import { canForwardInput, directSDP, sides, resizeCommand } from './input.ts'
 import {
   app,
   BrowserWindow,
@@ -103,6 +103,7 @@ async function workspace() {
     quitting = false,
     controlWindow = false,
     resizeWindow = false,
+    remoteInput = false,
     nextResize = 0
   let clips: ClipboardSync | undefined,
     localClip = false,
@@ -180,7 +181,16 @@ async function workspace() {
     state()
   }
   link.onError = control.warn = warning
-  control.changed = state
+  function announceControl() {
+    if (video?.sender) link.send('access', { token, value: controlWindow && control.available })
+  }
+  control.changed = () => {
+    if (!control.available && (controlWindow || resizeWindow)) {
+      controlWindow = resizeWindow = false
+      announceControl()
+    }
+    state()
+  }
   files.update = () => {
     if (!quitting && !wc.isDestroyed()) wc.send('update', 'transfer', files.state())
   }
@@ -208,7 +218,7 @@ async function workspace() {
     metrics = {}
     control.write('reset')
     if (!old.w.isDestroyed()) old.w.destroy()
-    controlWindow = resizeWindow = false
+    controlWindow = resizeWindow = remoteInput = false
     state()
   }
   function panic() {
@@ -367,10 +377,17 @@ async function workspace() {
         if (video || control.receiving || control.portal)
           return link.send('stop', { token: data.token })
         openVideo(data.token).signal(d)
-      } else if (d.type === 'answer' && video?.sender && data.token === token) video.signal(d)
+      } else if (d.type === 'answer' && video?.sender && data.token === token) {
+        video.signal(d)
+        announceControl()
+      }
       return
     }
     if (!video || data.token !== token) return
+    if (op === 'access' && !video.sender && typeof d === 'boolean') {
+      remoteInput = d
+      video.wc.send('update', 'access', d)
+    }
     if (op === 'stop') finish(false)
     if (op === 'input' && video?.sender && controlWindow && control.available) control.input(d)
     if (
@@ -404,7 +421,11 @@ async function workspace() {
       if (data) warning(data)
       return
     }
-    if (op === 'signal' || ((op === 'input' || op === 'resize') && !video.sender))
+    if (
+      op === 'signal' ||
+      (op === 'resize' && !video.sender) ||
+      (op === 'input' && canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
+    )
       link.send(op, { token, value: data })
     if (op === 'warning') warning(data)
     if (op === 'metrics') {
@@ -476,6 +497,7 @@ async function workspace() {
       if (op === 'input') {
         controlWindow = !!data && control.available && shortcut
         if (!controlWindow) control.write('reset')
+        announceControl()
       }
       if (op === 'resize') resizeWindow = data === true && control.available && shortcut
       if (op === 'control') {

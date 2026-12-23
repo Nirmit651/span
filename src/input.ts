@@ -16,6 +16,19 @@ export function locate(p: Point, box: Rect, w: number, h: number, clamp = false)
 }
 export const unit = (x: number) => Math.min(1, Math.max(0, x))
 
+export function isEditShortcut(code: string, primary: boolean) {
+  return primary && /^Key[ACVXYZ]$/.test(code)
+}
+
+export function canForwardInput(
+  sender: boolean,
+  enabled: boolean,
+  focused: boolean,
+  action: Action,
+) {
+  return !sender && enabled && (focused || action?.type === 'reset')
+}
+
 // Sizes are in the viewer's logical pixels. Only the source knows its native scale.
 export function resizeCommand(size: unknown) {
   if (!Array.isArray(size) || size.length !== 2 || !size.every(Number.isSafeInteger)) return

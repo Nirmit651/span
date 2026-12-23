@@ -26,6 +26,14 @@ jobs:
       - run: npm audit --audit-level=high
       - run: npm run build
       - run: npm test
+      - name: Check the native Windows counter
+        if: runner.os == 'Windows'
+        run: pwsh -NoProfile -STA -File scripts/counter.ps1 -Check
+        timeout-minutes: 1
+      - name: Check the native macOS counter
+        if: runner.os == 'macOS'
+        run: xcrun swift scripts/counter.swift --check
+        timeout-minutes: 3
       - run: node node_modules/electron/install.js
         timeout-minutes: 4
       - run: npm run smoke

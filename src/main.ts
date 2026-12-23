@@ -335,13 +335,15 @@ async function workspace() {
         w.getTitle() !== 'Span test pattern',
     )
   }
-  async function share(sourceId: string, audio = false) {
+  async function share(sourceId: string, name: string, audio = false) {
     const peer = link.peer
     if (!link.online || video || !peer) return
     try {
       const source = (await sources()).find((s) => s.id === sourceId && !excluded(s.id))
       if (!source || !/^window:[1-9]\d*:\d+$/.test(source.id))
         return warning('Window unavailable. Restore it and check Screen Recording.')
+      if (source.name !== name)
+        return warning('The window title changed. Choose the window again before sharing.')
       if (link.online && link.peer === peer && !video) openVideo(randomUUID(), source, audio)
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
@@ -364,7 +366,8 @@ async function workspace() {
         cancelId: 0,
         defaultId: 0,
       })
-      if (result.response === 1 && control.shareDrag && link.peer === peer) await share(source.id)
+      if (result.response === 1 && control.shareDrag && link.peer === peer)
+        await share(source.id, source.name)
     } catch {
       warning('Unable to identify this window. Try Choose window.')
     } finally {
@@ -478,7 +481,7 @@ async function workspace() {
           return []
         }
       }
-      if (op === 'share') await share(data.id, data.audio === true)
+      if (op === 'share') await share(data.id, data.name, data.audio === true)
       if (op === 'stop') finish()
       if (op === 'clip') {
         localClip = !!data

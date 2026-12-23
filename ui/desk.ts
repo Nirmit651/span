@@ -70,7 +70,7 @@ function render(s: any) {
     s.shortcut ? 'Ctrl + Shift + F12 to release' : 'Shortcut unavailable • Control disabled',
   )
   if (!s.online) {
-    hide('choices', true)
+    closePicker()
     field('audio').checked = false
     return
   }
@@ -113,7 +113,7 @@ function render(s: any) {
   )
   hide('pick', s.active)
   hide('stop', !s.active)
-  if (s.active) hide('choices', true)
+  if (s.active) closePicker()
 }
 listen((op, s) => {
   if (op === 'state') render(s)
@@ -191,17 +191,45 @@ for (const id of ['input', 'resize', 'control', 'drag', 'clip'])
   $(id).onchange = () => call(id, field(id).checked)
 $('side').onchange = () => call('side', field('side').value)
 $('display').onchange = () => call('display', Number(field('display').value))
-$('pick').onclick = async () => {
-  const list = await call('pick')
-  $('windows').replaceChildren(
-    ...(list || []).map((s: any) => new Option(s.name || 'Untitled window', s.id)),
-  )
-  hide('choices', !list?.length)
-  if (!list?.length)
-    label('session', 'No windows available. Check Screen Recording access and restart Span.')
+let choices: { name: string; id: string }[] = []
+let generation = 0
+function closePicker() {
+  generation++
+  choices = []
+  field('filter').value = ''
+  $('windows').replaceChildren()
+  hide('choices', true)
 }
-$('share').onclick = () =>
-  call('share', { id: field('windows').value, audio: field('audio').checked })
+function filterChoices() {
+  const query = field('filter').value.trim().toLowerCase()
+  const matches = choices.filter((s) => s.name.toLowerCase().includes(query))
+  const options = matches.map((s) => new Option(s.name || 'Untitled window', s.id))
+  if (!query || matches.length !== 1)
+    options.unshift(new Option(matches.length ? 'Select a window…' : 'No matching windows', ''))
+  $('windows').replaceChildren(...options)
+  field('share').disabled = !field('windows').value
+}
+$('windows').onchange = () => {
+  field('share').disabled = !field('windows').value
+}
+$('filter').oninput = filterChoices
+$('cancelPick').onclick = closePicker
+$('pick').onclick = async () => {
+  closePicker()
+  const opened = generation
+  const list = await call('pick')
+  if (generation !== opened) return
+  if (!list?.length)
+    return label('session', 'No windows available. Check Screen Recording access and restart Span.')
+  choices = list
+  filterChoices()
+  hide('choices', false)
+  field('filter').focus()
+}
+$('share').onclick = () => {
+  const chosen = choices.find((s) => s.id === field('windows').value)
+  if (chosen) void call('share', { ...chosen, audio: field('audio').checked })
+}
 window.ondragover = window.ondrop = (e) => e.preventDefault()
 $('drop').ondrop = (e) => {
   e.preventDefault()

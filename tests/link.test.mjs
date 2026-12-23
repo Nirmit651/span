@@ -10,7 +10,33 @@ import {
   invite,
   invitedPeer,
 } from '../src/link.ts'
-import { command, keyNumber, locate, resizeCommand } from '../src/input.ts'
+import { command, KeyState, keyNumber, locate, resizeCommand } from '../src/input.ts'
+
+test('modifier flags survive focus mid-chord and recover after missing releases', () => {
+  const k = new KeyState()
+  function events(code, flags = {}, type = 'keydown') {
+    const result = []
+    k.handle({ code, type, ...flags }, (a) => result.push(command(a, true, false)))
+    return result
+  }
+  assert.deepEqual(events('KeyA', { metaKey: true }), [
+    'key 17 1',
+    'key 65 1',
+    'key 65 0',
+    'key 17 0',
+  ])
+  assert.deepEqual(events('KeyT', { shiftKey: true }), [
+    'key 16 1',
+    'key 84 1',
+    'key 84 0',
+    'key 16 0',
+  ])
+  assert.deepEqual(events('ShiftRight', { shiftKey: true }), ['key 16 1'])
+  assert.deepEqual(events('KeyT', { shiftKey: true }), ['key 84 1'])
+  assert.deepEqual(events('KeyT', { shiftKey: true }, 'keyup'), ['key 84 0'])
+  assert.deepEqual(events('KeyX'), ['key 16 0', 'key 88 1'])
+  assert.equal(k.held.size, 0)
+})
 
 test('source resize accepts bounded logical dimensions only', () => {
   assert.equal(resizeCommand([960, 540]), 'resize 960 540')

@@ -1,3 +1,5 @@
+import { KeyState } from '../src/input.ts'
+const keyboard = new KeyState()
 const dispatch = (data: unknown) => window.span.send('portal', data)
 window.onmousemove = () => dispatch({ type: 'move' })
 window.onmousedown = window.onmouseup = (e) => dispatch({ type: e.type.slice(5), button: e.button })
@@ -6,5 +8,5 @@ window.oncontextmenu = (e) => e.preventDefault()
 window.onkeydown = window.onkeyup = (e) => {
   e.preventDefault()
   if (e.code === 'Escape') dispatch({ type: 'reset' })
-  else dispatch({ type: 'key', code: e.code, down: e.type === 'keydown' })
+  else keyboard.handle(e, dispatch)
 }

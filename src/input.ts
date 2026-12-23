@@ -102,6 +102,41 @@ export function keyNumber(code: string, fromMac: boolean, toMac: boolean) {
   }
   return (toMac ? macKeys : winKeys)[codes.indexOf(code)]
 }
+const modifiers = {
+  metaKey: 'MetaLeft',
+  ctrlKey: 'ControlLeft',
+  shiftKey: 'ShiftLeft',
+  altKey: 'AltLeft',
+} as const
+// A viewer can gain focus mid-shortcut. The first event then has flags but no modifier keydown.
+export class KeyState {
+  held = new Set<string>()
+  handle(
+    e: Pick<KeyboardEvent, 'type' | 'code' | keyof typeof modifiers>,
+    emit: (a: Action) => void,
+  ) {
+    const down = e.type === 'keydown'
+    const code = e.code.replace(/^(Control|Meta|Alt|Shift)Right$/, '$1Left')
+    const key = (code: string, down: boolean) => emit({ type: 'key', code, down })
+    const temporary: string[] = []
+    for (const prop of Object.keys(modifiers) as (keyof typeof modifiers)[]) {
+      const mod = modifiers[prop]
+      if (code === mod) {
+        if (down) this.held.add(mod)
+        else this.held.delete(mod)
+        key(mod, down)
+        return
+      }
+      if (!e[prop] && this.held.delete(mod)) key(mod, false)
+      if (down && e[prop] && !this.held.has(mod)) temporary.push(mod)
+    }
+    for (const mod of temporary) key(mod, true)
+    key(code, down)
+    // macOS may suppress the non-modifier keyup of a Command shortcut.
+    if (down && (e.metaKey || temporary.length)) key(code, false)
+    for (const mod of temporary.reverse()) key(mod, false)
+  }
+}
 export function command(a: Action, fromMac: boolean, toMac: boolean): string | undefined {
   if (!a || typeof a !== 'object') return
   if (a.type === 'reset') return 'reset'

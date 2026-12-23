@@ -1,4 +1,4 @@
-import { locate, type Action } from '../src/input.ts'
+import { KeyState, locate, type Action } from '../src/input.ts'
 const { send, listen } = window.span
 const video = document.querySelector('video')!
 const stats = document.getElementById('stats')!
@@ -194,13 +194,17 @@ video.onwheel = (e) => {
   if (p) input({ ...p, type: 'wheel', dx: e.deltaX, dy: e.deltaY })
 }
 video.oncontextmenu = (e) => e.preventDefault()
-window.onblur = video.onpointercancel = () => input({ type: 'reset' })
+const keyboard = new KeyState()
+window.onblur = video.onpointercancel = () => {
+  keyboard.held.clear()
+  input({ type: 'reset' })
+}
 window.onkeydown = window.onkeyup = (e) => {
   if (e.code === 'F12' && e.shiftKey && e.ctrlKey) {
     stop()
     return
   }
   e.preventDefault()
-  input({ type: 'key', code: e.code, down: e.type === 'keydown' })
+  keyboard.handle(e, input)
 }
 send('ready')

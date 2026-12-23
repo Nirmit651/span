@@ -9,7 +9,8 @@ Development prototype for two computers on one private IPv4 LAN. Either end can 
 Use Git with SHA-256 repository support, Node.js 24 LTS with npm, and the native toolchain. Run commands from a normal user terminal.
 
 - macOS 14 or later on Apple silicon is the main development target. Install Xcode Command Line Tools if needed. Check with `xcrun --find clang++`.
-- Windows 11 x64 needs Visual Studio 2022 or newer Build Tools with Desktop development with C++, MSVC and the Windows SDK. Use the x64 Native Tools Command Prompt if automatic discovery through vswhere fails.
+- On Windows 11 x64, use Visual Studio 2022 or newer Build Tools with Desktop development with C++, MSVC and the Windows SDK. Use the x64 Native Tools Command Prompt if automatic discovery through vswhere fails.
+- Alternatively, extract a verified [portable Zig build](https://ziglang.org/download/) on Windows x64. We tested 0.17.1. In PowerShell, set `$env:SPAN_ZIG = 'C:\path\to\zig.exe'` for the current shell before building. Use the actual absolute path. This compiles the same C++ helper without a system installation. The first build can take several minutes.
 
 For a new checkout on either computer run these commands.
 

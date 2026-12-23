@@ -14,6 +14,8 @@ From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 
 | `npm run native` | Captures only the visible test window by OS window ID. macOS exits with code 2 if permission is missing. Tested separately from frame capture. |
 | `npm run pair` on both machines | Quit all Span instances first. Both disposable peers discover one another. Verify identical codes and type yes at each terminal. One side reports p50 and p95 for 50 TLS round trips. Each side must report a verified 512 KiB random file. The utility uses temporary identities, does not inspect real clipboards and times out after two minutes. |
 
+For a deliberate disconnect, run `npm run pair -- --reconnect` on both computers. Expect automatic reconnection with the same fingerprint before the round trips and file checks. This closes a test socket without changing the network adapter. It does not test suspend or loss of Wi-Fi.
+
 For the packaged version run `out/Span.app/Contents/MacOS/Electron --span-test --native-test` in macOS Terminal or `.\out\Span\Span.exe --span-test --native-test` on Windows. Tests inspect pixels only on the generated pattern. The normal application does not sample or log image data for metrics.
 
 ## Physical two-computer matrix
@@ -48,4 +50,12 @@ Quit Span on both hosts. For this check only, Node and Electron suffice without 
 3. Type the connecting computer's public test fingerprint into the listener terminal. Confirm the fingerprints directly from the two terminals. Close the test if uncertain. The test uses fresh identities each run and saves no trust.
 4. Expect motion measurements in both terminals, a test field response, and a PASS on each side. The Windows source is the test window. On a Mac without Screen Recording permission, only the built-in fixture's own application frame is used. Add `--frame-test` to force this narrower check. The receiver requests a fixed click and character on the source fixture via TLS. The application sends them only to its own test field. This does not exercise OS-wide input injection. Neither real clipboard nor system audio is used.
 
-This check dials directly even on networks without broadcast discovery. A separate beacon observation is logged when available. Failure to exchange video after successful TLS can indicate blocked WebRTC UDP. Keep OS protections enabled.
+The test reports beacon observations separately. A Windows pairing request can ask the Mac to initiate TLS. If the invitation receives no response, the requester tries a direct connection. Failure to exchange video after successful TLS can indicate blocked WebRTC UDP. Keep OS protections enabled.
+
+### Measured fixture and native input
+
+Use the same isolated test with `--measure` on both ends. With a packaged build, replace `npm run lan --` with `out/Span.app/Contents/MacOS/Electron --span-test --lan-test` or `.\out\Span\Span.exe --span-test --lan-test`. Retain the connector's address and fingerprint arguments. This mode uses a frameless 960 × 540 logical window, caps capture at 1920 × 1080 and requests 60 fps. Check the actual decoded size on each device. The test samples moving content for at least 65 seconds and expects each remote fixture to turn magenta after input. A visible response must be decoded at the other end.
+
+For an optional native check, add `--check-input` only on the machine where you permit a real OS click and letter X. Build the native helper first. Leave the test pattern in front and avoid touching the keyboard and mouse. The peer can request only the fixed exercise, once. The helper checks the local fixture window ID, foreground window and pointer target. Close the fixture to cancel. This test cannot establish free-form keyboard or pointer control.
+
+To collect statistics, pipe each terminal's output through `tee span.log` on macOS or `Tee-Object -FilePath span.log` in PowerShell. Keep fingerprints private to the test. After completion run `node scripts/metrics.mjs < span.log` in a POSIX shell or `Get-Content span.log | node scripts/metrics.mjs` in PowerShell. The tool summarizes the last 60 valid samples before the exercise. Counts of frames and drops include warm-up. CPU and working set cover the Electron processes on the receiving computer, including its simultaneous outbound stream. Shared memory can be counted more than once.

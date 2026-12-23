@@ -43,14 +43,16 @@ if (testing) {
 }
 const path = join(app.getPath('userData'), 'device.dat')
 async function workspace() {
-  const saved = existsSync(path)
+  const temporary = process.argv.includes('--temporary')
+  const saved = !temporary && existsSync(path)
     ? JSON.parse(safeStorage.decryptString(readFileSync(path)))
     : { credentials: await identity(), trusted: '', side: 'right' }
   function save() {
+    if (temporary) return
     writeFileSync(path + '.new', safeStorage.encryptString(JSON.stringify(saved)), { mode: 0o600 })
     renameSync(path + '.new', path)
   }
-  if (!existsSync(path)) save()
+  if (!temporary && !existsSync(path)) save()
   const link = new Link(saved.credentials)
   link.trusted = saved.trusted
   link.onTrust = (id) => {
@@ -123,6 +125,7 @@ async function workspace() {
     if (wc.isDestroyed() || quitting) return
     wc.send('update', 'state', {
       online: link.online,
+      temporary,
       enabled: link.enabled,
       peer: link.peer,
       peers: [...link.peers.values()].filter((p) => !link.trusted || p.id === link.trusted),

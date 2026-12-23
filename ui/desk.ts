@@ -9,6 +9,7 @@ let code = '',
 const nameOf = (p: any) => (p.mac ? 'Mac' : 'Windows PC') + ' · ' + p.ip
 function render(s: any) {
   code = s.code
+  hide('temporary', !s.temporary)
   hide('pair', s.online)
   hide('linked', !s.online)
   hide('match', !code)

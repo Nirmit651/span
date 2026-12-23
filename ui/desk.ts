@@ -1,85 +1,212 @@
-const $=(id:string)=>document.getElementById(id)!
-const label=(id:string,text:string)=>$(id).textContent=text
-const hide=(id:string,hidden:boolean)=>$(id).hidden=hidden
-const field=(id:string)=>$(id) as HTMLInputElement
-const {call,send,listen,drop}=window.span
-let code='',displayKey='',devicesKey=''
-const nameOf=(p:any)=>(p.mac?'Mac':'Windows PC')+' · '+p.ip
-function render(s:any){
-  code=s.code
-  hide('pair',s.online)
-  hide('linked',!s.online)
-  hide('match',!code)
-  hide('devices',!!code)
-  hide('warning',!s.warn)
-  hide('forget',!s.trusted)
-  label('warning',s.warn)
-  label('code',code)
-  label('status',s.online?'Connected  ·  '+nameOf(s.peer):code?'Pairing':s.enabled?'Searching nearby':'Disconnected')
-  $('status').classList.toggle('online',s.online)
-  label('network',s.enabled?'Disconnect':'Reconnect')
-  label('confirm',s.accepted?'Waiting for peer…':'Codes match')
-  field('confirm').disabled=s.accepted
-  const list=JSON.stringify([s.peers.map((p:any)=>p.id+p.ip),s.trusted,s.enabled])
-  if(list!==devicesKey){
-    devicesKey=list
-    const box=$('devices')
+const $ = (id: string) => document.getElementById(id)!
+const label = (id: string, text: string) => ($(id).textContent = text)
+const hide = (id: string, hidden: boolean) => ($(id).hidden = hidden)
+const field = (id: string) => $(id) as HTMLInputElement
+const { call, send, listen, drop } = window.span
+let code = '',
+  displayKey = '',
+  devicesKey = ''
+const nameOf = (p: any) => (p.mac ? 'Mac' : 'Windows PC') + ' · ' + p.ip
+function render(s: any) {
+  code = s.code
+  hide('pair', s.online)
+  hide('linked', !s.online)
+  hide('match', !code)
+  hide('devices', !!code)
+  hide('warning', !s.warn)
+  hide('forget', !s.trusted)
+  label('warning', s.warn)
+  label('code', code)
+  label(
+    'status',
+    s.online
+      ? 'Connected  ·  ' + nameOf(s.peer)
+      : code
+        ? 'Pairing'
+        : s.enabled
+          ? 'Searching nearby'
+          : 'Disconnected',
+  )
+  $('status').classList.toggle('online', s.online)
+  label('network', s.enabled ? 'Disconnect' : 'Reconnect')
+  label('confirm', s.accepted ? 'Waiting for peer…' : 'Codes match')
+  field('confirm').disabled = s.accepted
+  const list = JSON.stringify([s.peers.map((p: any) => p.id + p.ip), s.trusted, s.enabled])
+  if (list !== devicesKey) {
+    devicesKey = list
+    const box = $('devices')
     box.replaceChildren()
-    if(!s.enabled)box.textContent='Discovery paused. Reconnect when you’re ready.'
-    else if(s.trusted)box.textContent='Waiting for your trusted computer…'
-    else if(!s.peers.length)box.textContent='Looking for Span on your network…'
-    else for(const peer of s.peers){
-      const row=document.createElement('div'),b=document.createElement('button'),t=document.createElement('span')
-      row.className='row';t.className='grow';t.textContent=nameOf(peer);b.textContent='Pair'
-      b.onclick=()=>call('connect',peer.id)
-      row.append(t,b);box.append(row)
-    }
+    if (!s.enabled) box.textContent = 'Discovery paused. Reconnect when you’re ready.'
+    else if (s.trusted) box.textContent = 'Waiting for your trusted computer…'
+    else if (!s.peers.length) box.textContent = 'Looking for Span on your network…'
+    else
+      for (const peer of s.peers) {
+        const row = document.createElement('div'),
+          b = document.createElement('button'),
+          t = document.createElement('span')
+        row.className = 'row'
+        t.className = 'grow'
+        t.textContent = nameOf(peer)
+        b.textContent = 'Pair'
+        b.onclick = () => call('connect', peer.id)
+        row.append(t, b)
+        box.append(row)
+      }
   }
-  label('permissions',(s.mac?'Screen Recording '+(s.screen?'available':'needed')+' · Accessibility '+(s.access?'available':'needed'):'Input helper '+(s.access?'available':'unavailable'))+' · '+(s.local.join(', ')||'No private IPv4 network'))
-  label('shortcut',s.shortcut?'Ctrl + Shift + F12 to release':'Shortcut unavailable • Control disabled')
-  if(!s.online){
-    hide('choices',true);field('audio').checked=false;return
+  label(
+    'permissions',
+    (s.mac
+      ? 'Screen Recording ' +
+        (s.screen ? 'available' : 'needed') +
+        ' · Accessibility ' +
+        (s.access ? 'available' : 'needed')
+      : 'Input helper ' + (s.access ? 'available' : 'unavailable')) +
+      ' · ' +
+      (s.local.join(', ') || 'No private IPv4 network'),
+  )
+  label(
+    'shortcut',
+    s.shortcut ? 'Ctrl + Shift + F12 to release' : 'Shortcut unavailable • Control disabled',
+  )
+  if (!s.online) {
+    hide('choices', true)
+    field('audio').checked = false
+    return
   }
-  const key=JSON.stringify(s.displays)
-  if(displayKey!==key){
-    displayKey=key
-    $('display').replaceChildren(...s.displays.map((d:any,i:number)=>new Option((d.label||'Display '+(i+1))+' · '+d.width+'×'+d.height+' @'+d.scale+'×',String(d.id))))
+  const key = JSON.stringify(s.displays)
+  if (displayKey !== key) {
+    displayKey = key
+    $('display').replaceChildren(
+      ...s.displays.map(
+        (d: any, i: number) =>
+          new Option(
+            (d.label || 'Display ' + (i + 1)) +
+              ' · ' +
+              d.width +
+              '×' +
+              d.height +
+              ' @' +
+              d.scale +
+              '×',
+            String(d.id),
+          ),
+      ),
+    )
   }
-  field('display').value=s.display
-  field('side').value=s.side
-  for(const id of ['input','control','drag','clip'])field(id).checked=s[id]
-  field('input').disabled=field('control').disabled=!s.access||!s.shortcut
-  field('audio').disabled=s.active
-  label('session',s.status||'Keep the original app open and visible.')
-  label('edge',s.incoming?'Peer is controlling this desktop.':s.outgoing?'Controlling peer. Esc returns here.':s.control&&s.edgeReady?'Both edges enabled. Esc returns control.':'Enable on both computers. Choose opposite edges.')
-  hide('pick',s.active);hide('stop',!s.active)
-  if(s.active)hide('choices',true)
+  field('display').value = s.display
+  field('side').value = s.side
+  for (const id of ['input', 'control', 'drag', 'clip']) field(id).checked = s[id]
+  field('input').disabled = field('control').disabled = !s.access || !s.shortcut
+  field('audio').disabled = s.active
+  label('session', s.status || 'Keep the original app open and visible.')
+  label(
+    'edge',
+    s.incoming
+      ? 'Peer is controlling this desktop.'
+      : s.outgoing
+        ? 'Controlling peer. Esc returns here.'
+        : s.control && s.edgeReady
+          ? 'Both edges enabled. Esc returns control.'
+          : 'Enable on both computers. Choose opposite edges.',
+  )
+  hide('pick', s.active)
+  hide('stop', !s.active)
+  if (s.active) hide('choices', true)
 }
-listen((op,s)=>{
-  if(op==='state')render(s)
-  if(op==='metrics')label('diagnostics',s.cpu+'% CPU · '+s.mb+' MiB working set'+(s.size?' · '+s.codec+' · '+s.size+' · '+s.fps+' fps · '+s.mbps+' Mbps · '+(s.rtt??'–')+' ms RTT · '+s.dropped+' dropped':''))
-  if(op==='transfer'){
-    hide('transfer',!s)
-    if(!s)return
-    hide('accept',s.mode!=='offer');hide('out',s.mode!=='ready')
-    label('cancel',s.mode==='ready'?'Clear':'Cancel')
-    const action=({offer:'Offered',send:'Sending',ready:'Ready',receive:'Receiving'} as Record<string,string>)[s.mode]
-    label('progress',action+' · '+s.name+' · '+s.count+' entries · '+(s.total/1048576).toFixed(2)+' MiB · '+Math.round((s.done/(s.total||1))*100)+'%')
+listen((op, s) => {
+  if (op === 'state') render(s)
+  if (op === 'metrics')
+    label(
+      'diagnostics',
+      s.cpu +
+        '% CPU · ' +
+        s.mb +
+        ' MiB working set' +
+        (s.size
+          ? ' · ' +
+            s.codec +
+            ' · ' +
+            s.size +
+            ' · ' +
+            s.fps +
+            ' fps · ' +
+            s.mbps +
+            ' Mbps · ' +
+            (s.rtt ?? '–') +
+            ' ms RTT · ' +
+            s.dropped +
+            ' dropped · ' +
+            s.engine +
+            (s.captureToDisplay !== undefined
+              ? ' · ' + s.captureToDisplay + ' ms capture to display'
+              : '') +
+            (s.audioPackets !== undefined ? ' · ' + s.audioPackets + ' audio packets' : '')
+          : ''),
+    )
+  if (op === 'transfer') {
+    hide('transfer', !s)
+    field('offerFiles').disabled = !!s
+    if (!s) return
+    hide('copyFiles', s.mode !== 'ready')
+    hide('accept', s.mode !== 'offer')
+    hide('out', s.mode !== 'ready')
+    label('cancel', s.mode === 'ready' ? 'Clear' : 'Cancel')
+    const action = (
+      { offer: 'Offered', send: 'Sending', ready: 'Ready', receive: 'Receiving' } as Record<
+        string,
+        string
+      >
+    )[s.mode]
+    label(
+      'progress',
+      action +
+        ' · ' +
+        s.name +
+        ' · ' +
+        s.count +
+        ' entries · ' +
+        (s.total / 1048576).toFixed(2) +
+        ' MiB · ' +
+        Math.round((s.done / (s.total || 1)) * 100) +
+        '%',
+    )
   }
 })
-for(const id of ['reject','network','forget','stop','fixture','accept','cancel'])$(id).onclick=()=>call(id)
-$('confirm').onclick=()=>call('confirm',code)
-for(const id of ['input','control','drag','clip'])$(id).onchange=()=>call(id,field(id).checked)
-$('side').onchange=()=>call('side',field('side').value)
-$('display').onchange=()=>call('display',Number(field('display').value))
-$('pick').onclick=async()=>{
-  const list=await call('pick')
-  $('windows').replaceChildren(...(list||[]).map((s:any)=>new Option(s.name||'Untitled window',s.id)))
-  hide('choices',!list?.length)
-  if(!list?.length)label('session','No windows available. Check Screen Recording access and restart Span.')
+for (const id of [
+  'reject',
+  'network',
+  'forget',
+  'stop',
+  'fixture',
+  'accept',
+  'cancel',
+  'offerFiles',
+  'copyFiles',
+])
+  $(id).onclick = () => call(id)
+$('confirm').onclick = () => call('confirm', code)
+for (const id of ['input', 'control', 'drag', 'clip'])
+  $(id).onchange = () => call(id, field(id).checked)
+$('side').onchange = () => call('side', field('side').value)
+$('display').onchange = () => call('display', Number(field('display').value))
+$('pick').onclick = async () => {
+  const list = await call('pick')
+  $('windows').replaceChildren(
+    ...(list || []).map((s: any) => new Option(s.name || 'Untitled window', s.id)),
+  )
+  hide('choices', !list?.length)
+  if (!list?.length)
+    label('session', 'No windows available. Check Screen Recording access and restart Span.')
 }
-$('share').onclick=()=>call('share',{id:field('windows').value,audio:field('audio').checked})
-window.ondragover=window.ondrop=e=>e.preventDefault()
-$('drop').ondrop=e=>{e.preventDefault();if(e.dataTransfer?.files.length)drop([...e.dataTransfer.files])}
-$('out').ondragstart=e=>{e.preventDefault();send('out')}
+$('share').onclick = () =>
+  call('share', { id: field('windows').value, audio: field('audio').checked })
+window.ondragover = window.ondrop = (e) => e.preventDefault()
+$('drop').ondrop = (e) => {
+  e.preventDefault()
+  if (e.dataTransfer?.files.length) drop([...e.dataTransfer.files])
+}
+$('out').ondragstart = (e) => {
+  e.preventDefault()
+  send('out')
+}
 send('ready')

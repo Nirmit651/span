@@ -1,0 +1,35 @@
+import { spawnSync } from 'node:child_process'
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { existsSync } from 'node:fs'
+const executable = process.platform === 'win32' ? 'dist/input.exe' : 'dist/input'
+test(
+  'native helper rejects invalid geometry and exits at EOF without input',
+  { skip: !existsSync(executable) },
+  () => {
+    const r = spawnSync(executable, [], {
+      input: 'target 0 0 0 0 0\nmove 0 0 0\nreset\n',
+      encoding: 'utf8',
+      timeout: 3000,
+    })
+    assert.equal(r.status, 0)
+    assert.match(r.stdout, /^(available|permission)\r?\nblocked\r?\n$/)
+  },
+)
+
+import { resolve } from 'node:path'
+test(
+  'hosted disposable OS clipboard can exchange file URLs or CF_HDROP',
+  { skip: process.env.GITHUB_ACTIONS !== 'true' },
+  () => {
+    const file = resolve('ui', 'fixture.html')
+    const r = spawnSync(executable, [], {
+      input: 'copyfiles ' + Buffer.from(file).toString('hex') + '\nreadfiles\n',
+      encoding: 'utf8',
+      timeout: 5000,
+    })
+    assert.equal(r.status, 0)
+    assert.match(r.stdout, /copied\r?\nfiles /)
+    assert.equal(Buffer.from(r.stdout.trim().split('files ')[1], 'hex').toString(), file)
+  },
+)

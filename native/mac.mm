@@ -79,3 +79,26 @@ int main(){
     while(std::getline(std::cin,line))@autoreleasepool {process(line);}
     releaseAll();
 }
+
+void readFiles(){
+    auto urls=[NSPasteboard.generalPasteboard readObjectsForClasses:@[[NSURL class]]
+        options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
+    std::string line="files";
+    for(NSURL* url in urls){
+        if(!url.isFileURL||!url.path.length||line.size()>65536)break;
+        line+=" "+encodePath(url.path.UTF8String);
+    }
+    std::cout<<line<<std::endl;
+}
+bool copyFiles(std::istringstream& line){
+    NSMutableArray* urls=[NSMutableArray array];
+    std::string word;
+    while(line>>word){
+        NSString* path=[NSString stringWithUTF8String:decodePath(word).c_str()];
+        if(!path.isAbsolutePath)return false;
+        [urls addObject:[NSURL fileURLWithPath:path]];
+    }
+    if(!urls.count)return false;
+    [NSPasteboard.generalPasteboard clearContents];
+    return [NSPasteboard.generalPasteboard writeObjects:urls];
+}

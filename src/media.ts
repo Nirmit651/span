@@ -1,92 +1,157 @@
-import {Link,identity} from './link.ts'
-import {directSDP} from './input.ts'
-import {networkInterfaces} from 'node:os'
-import {app,BrowserWindow,desktopCapturer,ipcMain,session,systemPreferences,type WebContents} from 'electron'
-import {join} from 'node:path'
-export const mac=process.platform==='darwin'
-export const permissions=()=>!mac||systemPreferences.getMediaAccessStatus('screen')==='granted'
-export function panel(file:string,options:Electron.BrowserWindowConstructorOptions){
-  const w=new BrowserWindow({...options,webPreferences:{preload:join(__dirname,'preload.cjs'),
-    contextIsolation:true,sandbox:true,nodeIntegration:false,backgroundThrottling:false,devTools:!app.isPackaged}})
-  w.webContents.setWindowOpenHandler(()=>({action:'deny'}))
-  w.webContents.on('will-navigate',e=>e.preventDefault())
-  w.webContents.on('will-attach-webview',e=>e.preventDefault())
+import { Link, identity } from './link.ts'
+import { directSDP } from './input.ts'
+import { networkInterfaces } from 'node:os'
+import {
+  app,
+  BrowserWindow,
+  desktopCapturer,
+  ipcMain,
+  session,
+  systemPreferences,
+  type WebContents,
+} from 'electron'
+import { join } from 'node:path'
+export const mac = process.platform === 'darwin'
+export const permissions = () =>
+  !mac || systemPreferences.getMediaAccessStatus('screen') === 'granted'
+export function panel(file: string, options: Electron.BrowserWindowConstructorOptions) {
+  const w = new BrowserWindow({
+    ...options,
+    webPreferences: {
+      preload: join(__dirname, 'preload.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+      devTools: !app.isPackaged,
+    },
+  })
+  w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  w.webContents.on('will-navigate', (e) => e.preventDefault())
+  w.webContents.on('will-attach-webview', (e) => e.preventDefault())
   w.removeMenu()
-  void w.loadFile(join(__dirname,file+'.html'))
+  void w.loadFile(join(__dirname, file + '.html'))
   return w
 }
-export const sources=()=>desktopCapturer.getSources({types:['window'],thumbnailSize:{width:0,height:0}})
-export function capturePolicy(){
-  const s=session.defaultSession
-  s.setPermissionRequestHandler((wc,permission,cb)=>cb(permission==='display-capture'&&captures.has(wc)))
-  s.setPermissionCheckHandler((wc,permission)=>!!wc&&permission==='display-capture'&&captures.has(wc))
-  s.setDisplayMediaRequestHandler((req,cb)=>{
-    const entry=[...captures.entries()].find(([wc])=>!wc.isDestroyed()&&wc.mainFrame===req.frame)
-    if(!entry||!req.videoRequested)return cb(null)
-    const {source,audio}=entry[1]
-    cb({video:source,...(audio&&req.audioRequested?{audio:'id' in source?'loopback' as const:source}:{})})
+export const sources = () =>
+  desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })
+export function capturePolicy() {
+  const s = session.defaultSession
+  s.setPermissionRequestHandler((wc, permission, cb) =>
+    cb(permission === 'display-capture' && captures.has(wc)),
+  )
+  s.setPermissionCheckHandler(
+    (wc, permission) => !!wc && permission === 'display-capture' && captures.has(wc),
+  )
+  s.setDisplayMediaRequestHandler((req, cb) => {
+    const entry = [...captures.entries()].find(
+      ([wc]) => !wc.isDestroyed() && wc.mainFrame === req.frame,
+    )
+    if (!entry || !req.videoRequested) return cb(null)
+    const { source, audio } = entry[1]
+    cb({
+      video: source,
+      ...(audio && req.audioRequested
+        ? { audio: 'id' in source ? ('loopback' as const) : source }
+        : {}),
+    })
   })
 }
-const captures=new Map<WebContents,{source:Electron.DesktopCapturerSource|Electron.WebFrameMain,audio:boolean}>()
-export function mediaPanel(source?:Electron.DesktopCapturerSource|Electron.WebFrameMain,audio=false,synthetic=false){
-  const sender=!!source||synthetic
-  const w=panel('media',{show:!sender,width:1024,height:630,minWidth:460,minHeight:260,backgroundColor:'#101519'})
-  const wc=w.webContents
-  if(source)captures.set(wc,{source,audio})
-  let ready=false
-  let queued:unknown
-  const signal=(data:unknown)=>{if(ready)wc.send('update','signal',data);else queued=data}
-  const start=()=>{
-    if(ready)return
-    ready=true
-    wc.send('update','start',{sender,audio,synthetic})
-    if(queued)signal(queued)
+const captures = new Map<
+  WebContents,
+  { source: Electron.DesktopCapturerSource | Electron.WebFrameMain; audio: boolean }
+>()
+export function mediaPanel(
+  source?: Electron.DesktopCapturerSource | Electron.WebFrameMain,
+  audio = false,
+  synthetic = false,
+) {
+  const sender = !!source || synthetic
+  const w = panel('media', {
+    show: !sender,
+    width: 1024,
+    height: 630,
+    minWidth: 460,
+    minHeight: 260,
+    backgroundColor: '#101519',
+  })
+  const wc = w.webContents
+  if (source) captures.set(wc, { source, audio })
+  let ready = false
+  let queued: unknown
+  const signal = (data: unknown) => {
+    if (ready) wc.send('update', 'signal', data)
+    else queued = data
   }
-  w.on('closed',()=>captures.delete(wc))
-  return {w,wc,start,signal,sender}
+  const start = () => {
+    if (ready) return
+    ready = true
+    wc.send('update', 'start', { sender, audio, synthetic })
+    if (queued) signal(queued)
+  }
+  w.on('closed', () => captures.delete(wc))
+  return { w, wc, start, signal, sender }
 }
 
-export async function smoke(native:boolean){
-  const fixture=panel('fixture',{width:800,height:540,show:true})
-  const finish=(status:number,reason:string)=>{
+export async function smoke(native: boolean) {
+  const fixture = panel('fixture', { width: 800, height: 540, show: true })
+  let finished = false
+  const finish = (status: number, reason: string) => {
+    if (finished) return
+    finished = true
     console.log(reason)
     app.exit(status)
   }
-  setTimeout(()=>finish(1,'Timed out before decoding'),20000)
+  setTimeout(() => finish(1, 'Timed out before decoding'), 20000)
   let source
-  if(native){
-    if(!permissions())return finish(2,'Screen Recording permission unavailable')
-    const id=fixture.getMediaSourceId().split(':')[1]
-    source=(await sources()).find(s=>s.id.split(':')[1]===id)
-    if(!source)return finish(2,'Fixture unavailable for capture')
+  if (native) {
+    if (!permissions()) return finish(2, 'Screen Recording permission unavailable')
+    const id = fixture.getMediaSourceId().split(':')[1]
+    source = (await sources()).find((s) => s.id.split(':')[1] === id)
+    if (!source) return finish(2, 'Fixture unavailable for capture')
   }
-  const frame=process.argv.includes('--frame-test')
-  const a=new Link(await identity(),true),b=new Link(await identity(),true)
-  const port=await b.start()
+  const frame = process.argv.includes('--frame-test')
+  const a = new Link(await identity(), true),
+    b = new Link(await identity(), true)
+  const port = await b.start()
   await a.start()
-  a.onState=()=>{if(a.code&&!a.accepted&&a.code===b.code)a.confirm(a.code)}
-  b.onState=()=>{if(b.code&&!b.accepted&&b.code===a.code)b.confirm(b.code)}
-  a.connect({ip:'127.0.0.1',id:b.id,mac},port)
-  while(!a.online||!b.online){
-    if(a.code&&a.code===b.code){a.confirm(a.code);b.confirm(b.code)}
-    await new Promise(r=>setTimeout(r,10))
-  }
-  const host=mediaPanel(frame?fixture.webContents.mainFrame:source,frame,!native&&!frame),client=mediaPanel()
-  a.onData=p=>host.signal(p.data)
-  b.onData=p=>client.signal(p.data)
-  let samples=0
-  ipcMain.on('send',({sender},op,data)=>{
-    const local=sender===host.wc?host:client
-    if(op==='ready')local.start()
-    if(op==='signal'){
-      const ip=Object.values(networkInterfaces()).flat().find(n=>n&&!n.internal&&n.family==='IPv4')?.address
-      if(ip)data.sdp=directSDP(data.sdp,ip)
-      ;(local===host?a:b).send('signal',data)
+  a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
+  while (!a.online || !b.online) {
+    if (a.code && a.code === b.code) {
+      a.confirm(a.code)
+      b.confirm(b.code)
     }
-    if(op==='stop')finish(1,data||'Stopped')
-    if(op==='metrics'){
-      console.log(JSON.stringify({sender:local.sender,...data}))
-      if(local===client&&data.frames>10&&++samples>=4)finish(0,'Decoded live frames in a second window')
+    await new Promise((r) => setTimeout(r, 10))
+  }
+  const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
+    client = mediaPanel()
+  a.onData = (p) => host.signal(p.data)
+  b.onData = (p) => client.signal(p.data)
+  let samples = 0,
+    min = Infinity,
+    max = -Infinity
+  ipcMain.on('send', ({ sender }, op, data) => {
+    const local = sender === host.wc ? host : client
+    if (op === 'ready') {
+      local.start()
+      if (local === client) local.wc.send('update', 'verifyPattern')
+    }
+    if (op === 'signal') {
+      const ip = Object.values(networkInterfaces())
+        .flat()
+        .find((n) => n && !n.internal && n.family === 'IPv4')?.address
+      if (ip) data.sdp = directSDP(data.sdp, ip)
+      ;(local === host ? a : b).send('signal', data)
+    }
+    if (op === 'stop') finish(1, data || 'Stopped')
+    if (op === 'metrics') {
+      console.log(JSON.stringify({ sender: local.sender, ...data }))
+      if (local === client && data.frames > 10 && data.pattern >= 0) {
+        min = Math.min(min, data.pattern)
+        max = Math.max(max, data.pattern)
+        if (++samples >= 4 && max - min > 3)
+          finish(0, 'Verified movement of the decoded test pattern')
+      }
     }
   })
 }

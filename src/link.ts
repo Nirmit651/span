@@ -1,205 +1,303 @@
 import tls from 'node:tls'
-import {networkInterfaces} from 'node:os'
-import {isIPv4} from 'node:net'
+import { networkInterfaces } from 'node:os'
+import { isIPv4 } from 'node:net'
 import dgram from 'node:dgram'
-import {X509Certificate} from 'node:crypto'
-import {generate} from 'selfsigned'
-export const PORT=47621
-export const MAX=6*1024*1024
-export type Identity={cert:string,key:string}
-export type Peer={ip:string,id:string,mac:boolean}
-export type Packet={op:string,data?:any}
-export async function identity():Promise<Identity>{
-  const pem=await generate([{name:'commonName',value:'Span'}],{
-    algorithm:'sha256',keySize:2048,notAfterDate:new Date(Date.now()+5*365*86400000),
-    extensions:[{name:'basicConstraints',cA:false},{name:'keyUsage',digitalSignature:true},
-      {name:'extKeyUsage',clientAuth:true,serverAuth:true}]})
-  return {cert:pem.cert,key:pem.private}
+import { X509Certificate } from 'node:crypto'
+import { generate } from 'selfsigned'
+export const PORT = 47621
+export const MAX = 6 * 1024 * 1024
+export type Identity = { cert: string; key: string }
+export type Peer = { ip: string; id: string; mac: boolean }
+export type Packet = { op: string; data?: any }
+export async function identity(): Promise<Identity> {
+  const pem = await generate([{ name: 'commonName', value: 'Span' }], {
+    algorithm: 'sha256',
+    keySize: 2048,
+    notAfterDate: new Date(Date.now() + 5 * 365 * 86400000),
+    extensions: [
+      { name: 'basicConstraints', cA: false },
+      { name: 'keyUsage', digitalSignature: true },
+      { name: 'extKeyUsage', clientAuth: true, serverAuth: true },
+    ],
+  })
+  return { cert: pem.cert, key: pem.private }
 }
-function v4(ip:string){return ip.split('.').reduce((a,b)=>a<<8|Number(b),0)}
-export function interfaces(){
-  return Object.values(networkInterfaces()).flat().filter(n=>n&&!n.internal&&n.family==='IPv4'&&
-    /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(n.address)).map(n=>{
-      const mask=v4(n!.netmask),network=v4(n!.address)&mask
-      const broadcast=[24,16,8,0].map(o=>((network|~mask)>>>o)&255).join('.')
-      return {ip:n!.address,broadcast,has:(ip:string)=>isIPv4(ip)&&(v4(ip)&mask)===network}
+function v4(ip: string) {
+  return ip.split('.').reduce((a, b) => (a << 8) | Number(b), 0)
+}
+export function interfaces() {
+  return Object.values(networkInterfaces())
+    .flat()
+    .filter(
+      (n) =>
+        n &&
+        !n.internal &&
+        n.family === 'IPv4' &&
+        /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(n.address),
+    )
+    .map((n) => {
+      const mask = v4(n!.netmask),
+        network = v4(n!.address) & mask
+      const broadcast = [24, 16, 8, 0].map((o) => ((network | ~mask) >>> o) & 255).join('.')
+      return {
+        ip: n!.address,
+        broadcast,
+        has: (ip: string) => isIPv4(ip) && (v4(ip) & mask) === network,
+      }
     })
 }
-export function parseBeacon(bytes:Buffer,ip:string):Peer|undefined{
-  if(bytes.length>150||!isIPv4(ip))return
-  const m=/^SPAN1 (mac|win) ((?:[A-F0-9]{2}:){31}[A-F0-9]{2})$/.exec(bytes.toString())
-  if(m)return {ip,id:m[2],mac:m[1]==='mac'}
+export function parseBeacon(bytes: Buffer, ip: string): Peer | undefined {
+  if (bytes.length > 150 || !isIPv4(ip)) return
+  const m = /^SPAN1 (mac|win) ((?:[A-F0-9]{2}:){31}[A-F0-9]{2})$/.exec(bytes.toString())
+  if (m) return { ip, id: m[2], mac: m[1] === 'mac' }
 }
-export class Frames{
-  pending=''
-  receive(chunk:Buffer,limit:number,deliver:(p:Packet)=>void){
+export class Frames {
+  pending = ''
+  receive(chunk: Buffer, limit: number, deliver: (p: Packet) => void) {
     // JSON on the wire is UTF-8. Keep incomplete characters until a whole line is available.
-    this.pending+=chunk.toString('latin1')
+    this.pending += chunk.toString('latin1')
     let n
-    while((n=this.pending.indexOf('\n'))!==-1){
-      if(n>limit)throw Error('Frame too large')
-      const packet=JSON.parse(Buffer.from(this.pending.slice(0,n),'latin1').toString())
-      this.pending=this.pending.slice(n+1)
-      if(!packet||typeof packet.op!=='string'||packet.op.length>24)throw Error('Invalid frame')
+    while ((n = this.pending.indexOf('\n')) !== -1) {
+      if (n > limit) throw Error('Frame too large')
+      const packet = JSON.parse(Buffer.from(this.pending.slice(0, n), 'latin1').toString())
+      this.pending = this.pending.slice(n + 1)
+      if (!packet || typeof packet.op !== 'string' || packet.op.length > 24)
+        throw Error('Invalid frame')
       deliver(packet)
     }
-    if(this.pending.length>limit)throw Error('Partial frame too large')
+    if (this.pending.length > limit) throw Error('Partial frame too large')
   }
 }
-export class Link{
-  id:string
-  mac=process.platform==='darwin'
-  trusted=''
-  enabled=true
-  peers=new Map<string,Peer&{seen:number}>()
-  peer?:Peer
-  code=''
-  accepted=false
-  online=false
-  private credentials:Identity
-  private otherAccepted=false
-  private sock?:tls.TLSSocket
-  private server?:tls.Server
-  private udp?:dgram.Socket
-  private timer?:NodeJS.Timeout
-  private dialing?:tls.TLSSocket
-  private pairingUntil=0
-  private localOnly:boolean
-  private port=PORT
-  onState=()=>{}
-  onData=(p:Packet)=>{}
-  onError=(s:string)=>{}
-  onTrust=(id:string)=>{}
-  constructor(credentials:Identity,localOnly=false){
-    this.credentials=credentials
-    this.id=new X509Certificate(credentials.cert).fingerprint256
-    this.localOnly=localOnly
+export class Link {
+  id: string
+  mac = process.platform === 'darwin'
+  trusted = ''
+  enabled = true
+  peers = new Map<string, Peer & { seen: number }>()
+  peer?: Peer
+  code = ''
+  accepted = false
+  online = false
+  private credentials: Identity
+  private otherAccepted = false
+  private sock?: tls.TLSSocket
+  private server?: tls.Server
+  private udp?: dgram.Socket
+  private timer?: NodeJS.Timeout
+  private dialing?: tls.TLSSocket
+  private pairingUntil = 0
+  private localOnly: boolean
+  private port = PORT
+  onState = () => {}
+  onData = (p: Packet) => {}
+  onError = (s: string) => {}
+  onTrust = (id: string) => {}
+  constructor(credentials: Identity, localOnly = false) {
+    this.credentials = credentials
+    this.id = new X509Certificate(credentials.cert).fingerprint256
+    this.localOnly = localOnly
   }
-  private local(ip:string){
-    return this.localOnly?ip==='127.0.0.1':interfaces().some(n=>n.has(ip))
+  private local(ip: string) {
+    return this.localOnly ? ip === '127.0.0.1' : interfaces().some((n) => n.has(ip))
   }
-  async start(){
-    const server=this.server=tls.createServer({...this.credentials,minVersion:'TLSv1.3',
-      requestCert:true,rejectUnauthorized:false,handshakeTimeout:4000},s=>this.attach(s))
-    server.maxConnections=8
-    server.on('connection',s=>{if(!this.enabled||!this.local(s.remoteAddress??''))s.destroy()})
-    server.on('error',()=>this.onError('Cannot listen on TCP 47621. Check for another copy of Span.'))
-    await new Promise<void>((resolve,reject)=>{
-      server.once('error',reject)
-      server.listen(this.localOnly?0:PORT,this.localOnly?'127.0.0.1':'0.0.0.0',()=>resolve())
+  async start() {
+    const server = (this.server = tls.createServer(
+      {
+        ...this.credentials,
+        minVersion: 'TLSv1.3',
+        requestCert: true,
+        rejectUnauthorized: false,
+        handshakeTimeout: 4000,
+      },
+      (s) => this.attach(s),
+    ))
+    server.maxConnections = 8
+    server.on('connection', (s) => {
+      if (!this.enabled || !this.local(s.remoteAddress ?? '')) s.destroy()
     })
-    this.port=(server.address() as {port:number}).port
-    if(!this.localOnly){
-      const udp=this.udp=dgram.createSocket('udp4')
-      udp.on('error',()=>this.onError('LAN discovery failed. Check Local Network access.'))
-      udp.on('message',(bytes,r)=>{
-        if(!this.enabled||!this.local(r.address))return
-        const p=parseBeacon(bytes,r.address)
-        if(!p||p.id===this.id||(!this.peers.has(p.id)&&this.peers.size>=24))return
-        this.peers.set(p.id,{...p,seen:Date.now()})
-        if(p.id===this.trusted&&this.id<p.id)this.connect(p)
+    server.on('error', () =>
+      this.onError('Cannot listen on TCP 47621. Check for another copy of Span.'),
+    )
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(this.localOnly ? 0 : PORT, this.localOnly ? '127.0.0.1' : '0.0.0.0', () =>
+        resolve(),
+      )
+    })
+    this.port = (server.address() as { port: number }).port
+    if (!this.localOnly) {
+      const udp = (this.udp = dgram.createSocket('udp4'))
+      udp.on('error', () => this.onError('LAN discovery failed. Check Local Network access.'))
+      udp.on('message', (bytes, r) => {
+        if (!this.enabled || !this.local(r.address)) return
+        const p = parseBeacon(bytes, r.address)
+        if (!p || p.id === this.id || (!this.peers.has(p.id) && this.peers.size >= 24)) return
+        this.peers.set(p.id, { ...p, seen: Date.now() })
+        if (p.id === this.trusted && this.id < p.id) this.connect(p)
         this.onState()
       })
-      udp.bind(PORT,()=>udp.setBroadcast(true))
+      udp.bind(PORT, () => udp.setBroadcast(true))
     }
-    this.timer=setInterval(()=>{
-      if(!this.enabled)return
-      const now=Date.now()
-      for(const [id,p] of this.peers)if(now-p.seen>8000){this.peers.delete(id);this.onState()}
-      if(this.sock)this.write({op:'ping'})
-      if(this.code&&now>this.pairingUntil)this.disconnect()
-      if(this.udp)for(const n of interfaces())this.udp.send('SPAN1 '+(this.mac?'mac':'win')+' '+this.id,PORT,n.broadcast,()=>{})
-    },1500)
+    this.timer = setInterval(() => {
+      if (!this.enabled) return
+      const now = Date.now()
+      for (const [id, p] of this.peers)
+        if (now - p.seen > 8000) {
+          this.peers.delete(id)
+          this.onState()
+        }
+      if (this.sock) this.write({ op: 'ping' })
+      if (this.code && now > this.pairingUntil) this.disconnect()
+      if (this.udp)
+        for (const n of interfaces())
+          this.udp.send(
+            'SPAN1 ' + (this.mac ? 'mac' : 'win') + ' ' + this.id,
+            PORT,
+            n.broadcast,
+            () => {},
+          )
+    }, 1500)
     return this.port
   }
-  connect(p:Peer,port=PORT){
-    if(!this.enabled||this.sock||this.dialing||!this.local(p.ip)||p.id===this.id||this.trusted&&this.trusted!==p.id)return
-    const s=this.dialing=tls.connect({...this.credentials,host:p.ip,port,minVersion:'TLSv1.3',rejectUnauthorized:false},()=>{
-      if(this.dialing!==s)return s.destroy()
-      this.dialing=undefined
-      this.attach(s,p.id)
+  connect(p: Peer, port = PORT) {
+    if (
+      !this.enabled ||
+      this.sock ||
+      this.dialing ||
+      !this.local(p.ip) ||
+      p.id === this.id ||
+      (this.trusted && this.trusted !== p.id)
+    )
+      return
+    const s = (this.dialing = tls.connect(
+      { ...this.credentials, host: p.ip, port, minVersion: 'TLSv1.3', rejectUnauthorized: false },
+      () => {
+        if (this.dialing !== s) return s.destroy()
+        this.dialing = undefined
+        this.attach(s, p.id)
+      },
+    ))
+    s.setTimeout(4000, () => s.destroy())
+    s.on('error', () => {})
+    s.on('close', () => {
+      if (this.dialing === s) {
+        this.dialing = undefined
+        this.onError('Could not reach device. Check the firewall and retry.')
+      }
     })
-    s.setTimeout(4000,()=>s.destroy())
-    s.on('error',()=>{})
-    s.on('close',()=>{if(this.dialing===s){this.dialing=undefined;this.onError('Could not reach device. Check the firewall and retry.')}})
   }
-  private attach(s:tls.TLSSocket,expected?:string){
-    s.on('error',()=>{})
+  private attach(s: tls.TLSSocket, expected?: string) {
+    s.on('error', () => {})
     // Self-signed peers prove possession during TLS. Verify their pin before accepting data.
-    const id=s.getPeerCertificate()?.fingerprint256
-    if(!id||id===this.id||!this.enabled||this.sock||(expected&&id!==expected)||(this.trusted&&id!==this.trusted))return s.destroy()
-    this.sock=s
-    this.peer={id,ip:s.remoteAddress!,mac:false}
+    const id = s.getPeerCertificate()?.fingerprint256
+    if (
+      !id ||
+      id === this.id ||
+      !this.enabled ||
+      this.sock ||
+      (expected && id !== expected) ||
+      (this.trusted && id !== this.trusted)
+    )
+      return s.destroy()
+    this.sock = s
+    this.peer = { id, ip: s.remoteAddress!, mac: false }
     s.setTimeout(6000)
-    s.on('timeout',()=>s.destroy())
+    s.on('timeout', () => s.destroy())
     s.setNoDelay(true)
-    s.on('close',()=>{if(this.sock===s)this.disconnect()})
-    this.accepted=this.trusted===id
-    this.pairingUntil=Date.now()+60000
-    this.code=s.exportKeyingMaterial(6,'EXPORTER-Span-Pair-v1',Buffer.alloc(0)).toString('hex').toUpperCase().match(/.{4}/g)!.join(' ')
-    const frames=new Frames()
-    let hello=false,rate=0,stamp=Date.now(),volume=0
-    s.on('data',(bytes:Buffer)=>{
-      try{
-        if(Date.now()-stamp>=1000){stamp=Date.now();rate=volume=0}
-        if((volume+=bytes.length)>32*1024*1024)throw Error()
-        frames.receive(bytes,this.online?MAX:512,p=>{
-          if(this.sock!==s||++rate>3000)throw Error()
-          if(p.op==='ping')return
-          if(!hello){
-            if(p.op!=='hello'||typeof p.data!=='boolean')throw Error()
-            this.peer!.mac=p.data
-            hello=true
+    s.on('close', () => {
+      if (this.sock === s) this.disconnect()
+    })
+    this.accepted = this.trusted === id
+    this.pairingUntil = Date.now() + 60000
+    this.code = s
+      .exportKeyingMaterial(6, 'EXPORTER-Span-Pair-v1', Buffer.alloc(0))
+      .toString('hex')
+      .toUpperCase()
+      .match(/.{4}/g)!
+      .join(' ')
+    const frames = new Frames()
+    let hello = false,
+      rate = 0,
+      stamp = Date.now(),
+      volume = 0
+    s.on('data', (bytes: Buffer) => {
+      try {
+        if (Date.now() - stamp >= 1000) {
+          stamp = Date.now()
+          rate = volume = 0
+        }
+        if ((volume += bytes.length) > 32 * 1024 * 1024) throw Error()
+        frames.receive(bytes, this.online ? MAX : 512, (p) => {
+          if (this.sock !== s || ++rate > 3000) throw Error()
+          if (p.op === 'ping') return
+          if (!hello) {
+            if (p.op !== 'hello' || typeof p.data !== 'boolean') throw Error()
+            this.peer!.mac = p.data
+            hello = true
             this.onState()
             return
           }
-          if(!this.online){
-            if(p.op!=='confirm'||this.otherAccepted)throw Error()
-            this.otherAccepted=true
+          if (!this.online) {
+            if (p.op !== 'confirm' || this.otherAccepted) throw Error()
+            this.otherAccepted = true
             this.activate()
             return
           }
           this.onData(p)
         })
-      }catch{s.destroy()}
+      } catch {
+        s.destroy()
+      }
     })
-    this.write({op:'hello',data:this.mac})
-    if(this.accepted)this.write({op:'confirm'})
+    this.write({ op: 'hello', data: this.mac })
+    if (this.accepted) this.write({ op: 'confirm' })
   }
-  confirm(code:string){
-    if(!this.sock||!this.code||this.code!==code||this.accepted||Date.now()>this.pairingUntil)return
-    this.accepted=true
-    this.write({op:'confirm'})
+  confirm(code: string) {
+    if (
+      !this.sock ||
+      !this.code ||
+      this.code !== code ||
+      this.accepted ||
+      Date.now() > this.pairingUntil
+    )
+      return
+    this.accepted = true
+    this.write({ op: 'confirm' })
     this.activate()
   }
-  private activate(){
-    if(this.accepted&&this.otherAccepted){
-      this.trusted=this.peer!.id
+  private activate() {
+    if (this.accepted && this.otherAccepted) {
+      this.trusted = this.peer!.id
       this.onTrust(this.trusted)
-      this.code=''
-      this.online=true
+      this.code = ''
+      this.online = true
     }
     this.onState()
   }
-  private write(p:Packet){
-    const frame=JSON.stringify(p)+'\n'
-    if(!this.sock||Buffer.byteLength(frame)>MAX||this.sock.writableLength>MAX*2){this.disconnect();return false}
+  private write(p: Packet) {
+    const frame = JSON.stringify(p) + '\n'
+    if (!this.sock || Buffer.byteLength(frame) > MAX || this.sock.writableLength > MAX * 2) {
+      this.disconnect()
+      return false
+    }
     this.sock.write(frame)
     return true
   }
-  send(op:string,data?:unknown){return this.online&&this.write({op,data})}
-  disconnect(){
+  send(op: string, data?: unknown) {
+    return this.online && this.write({ op, data })
+  }
+  disconnect() {
     this.sock?.destroy()
     this.dialing?.destroy()
-    this.dialing=this.sock=undefined
-    this.peer=undefined
-    this.code=''
-    this.online=this.accepted=this.otherAccepted=false
+    this.dialing = this.sock = undefined
+    this.peer = undefined
+    this.code = ''
+    this.online = this.accepted = this.otherAccepted = false
     this.onState()
   }
-  close(){
+  close() {
     clearInterval(this.timer)
-    this.enabled=false
+    this.enabled = false
     this.disconnect()
     this.udp?.close()
     this.server?.close()

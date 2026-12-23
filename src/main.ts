@@ -1,269 +1,501 @@
-import {directSDP} from './input.ts'
-import {app,BrowserWindow,clipboard,ClipboardItem,dialog,globalShortcut,ipcMain,Menu,nativeImage,powerMonitor,safeStorage,screen,Tray} from 'electron'
-import {existsSync,readFileSync,writeFileSync,renameSync} from 'node:fs'
-import {join} from 'node:path'
-import {randomUUID} from 'node:crypto'
-import {smoke,capturePolicy,permissions,panel,mediaPanel,sources,mac} from './media.ts'
-import {Link,identity,interfaces} from './link.ts'
-import {Control,sides} from './edge.ts'
-import {Transfer} from './files.ts'
-import {ClipboardSync,sensitive} from './clipboard.ts'
+import { directSDP, sides } from './input.ts'
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  ClipboardItem,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  powerMonitor,
+  safeStorage,
+  screen,
+  Tray,
+} from 'electron'
+import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { smoke, capturePolicy, permissions, panel, mediaPanel, sources, mac } from './media.ts'
+import { Link, identity, interfaces } from './link.ts'
+import { Control } from './edge.ts'
+import { Transfer } from './files.ts'
+import { ClipboardSync, sensitive } from './clipboard.ts'
 
-const testing=process.argv.includes('--span-test')
-const path=join(app.getPath('userData'),'device.dat')
-async function workspace(){
-  const saved=existsSync(path)?JSON.parse(safeStorage.decryptString(readFileSync(path))):
-    {credentials:await identity(),trusted:'',side:'right'}
-  function save(){
-    writeFileSync(path+'.new',safeStorage.encryptString(JSON.stringify(saved)),{mode:0o600})
-    renameSync(path+'.new',path)
+const testing = process.argv.includes('--span-test')
+const path = join(app.getPath('userData'), 'device.dat')
+async function workspace() {
+  const saved = existsSync(path)
+    ? JSON.parse(safeStorage.decryptString(readFileSync(path)))
+    : { credentials: await identity(), trusted: '', side: 'right' }
+  function save() {
+    writeFileSync(path + '.new', safeStorage.encryptString(JSON.stringify(saved)), { mode: 0o600 })
+    renameSync(path + '.new', path)
   }
-  if(!existsSync(path))save()
-  const link=new Link(saved.credentials)
-  link.trusted=saved.trusted
-  link.onTrust=id=>{saved.trusted=id;save()}
-  const control=new Control(link)
-  control.side=saved.side
-  if(saved.display!==undefined)control.display=saved.display
-  const desk=panel('desk',{width:730,height:820,minWidth:540,minHeight:440,backgroundColor:'#f5f7f7'})
-  const wc=desk.webContents
-  const show=()=>{desk.show();desk.focus()}
-  const files=new Transfer((op,data)=>link.send(op,data))
-  let video:ReturnType<typeof mediaPanel>|undefined
-  let token='',status='',warn='',metrics={},wasOnline=false,quitting=false,controlWindow=false
-  let clips:ClipboardSync|undefined,localClip=false,remoteClip=false
-  let deadline:NodeJS.Timeout|undefined
-  const bitmap=Buffer.alloc(16*16*4)
-  for(let y=1;y<15;y++)for(let x=1;x<15;x++)
-    if(x===1||y===1||x===14||y===14||x===7||x===8)bitmap.set([119,184,56,255],(y*16+x)*4)
-  const icon=nativeImage.createFromBitmap(bitmap,{width:16,height:16})
-  if(mac)icon.setTemplateImage(true)
-  const tray=new Tray(icon)
+  if (!existsSync(path)) save()
+  const link = new Link(saved.credentials)
+  link.trusted = saved.trusted
+  link.onTrust = (id) => {
+    saved.trusted = id
+    save()
+  }
+  const control = new Control(link)
+  control.side = saved.side
+  if (saved.display !== undefined) control.display = saved.display
+  const desk = panel('desk', {
+    width: 730,
+    height: 820,
+    minWidth: 540,
+    minHeight: 440,
+    backgroundColor: '#f5f7f7',
+  })
+  const wc = desk.webContents
+  const show = () => {
+    desk.show()
+    desk.focus()
+  }
+  const files = new Transfer((op, data) => link.send(op, data))
+  let video: ReturnType<typeof mediaPanel> | undefined
+  let token = '',
+    status = '',
+    warn = '',
+    metrics = {},
+    wasOnline = false,
+    quitting = false,
+    controlWindow = false
+  let clips: ClipboardSync | undefined,
+    localClip = false,
+    remoteClip = false
+  let deadline: NodeJS.Timeout | undefined
+  let watch: NodeJS.Timeout | undefined
+  const bitmap = Buffer.alloc(16 * 16 * 4)
+  for (let y = 1; y < 15; y++)
+    for (let x = 1; x < 15; x++)
+      if (x === 1 || y === 1 || x === 14 || y === 14 || x === 7 || x === 8)
+        bitmap.set([119, 184, 56, 255], (y * 16 + x) * 4)
+  const icon = nativeImage.createFromBitmap(bitmap, { width: 16, height: 16 })
+  if (mac) icon.setTemplateImage(true)
+  const tray = new Tray(icon)
   tray.setToolTip('Span')
-  tray.setContextMenu(Menu.buildFromTemplate([{label:'Open Span',click:show},{label:'Release control',click:()=>panic()},{label:'Quit Span',click:()=>app.quit()}]))
-  tray.on('click',show)
-  app.on('activate',show)
-  app.on('second-instance',show)
-  desk.on('close',e=>{if(!quitting){e.preventDefault();desk.hide()}})
-  const shortcut=globalShortcut.register('Control+Shift+F12',()=>panic())
-  function state(){
-    if(wc.isDestroyed()||quitting)return
-    wc.send('update','state',{
-      online:link.online,enabled:link.enabled,peer:link.peer,peers:[...link.peers.values()].filter(p=>!link.trusted||p.id===link.trusted),
-      code:link.code,accepted:link.accepted,trusted:!!link.trusted,local:interfaces().map(i=>i.ip),mac,
-      displays:screen.getAllDisplays().map(d=>({id:d.id,label:d.label,width:d.bounds.width,height:d.bounds.height,scale:d.scaleFactor})),
-      display:control.display,side:control.side,control:control.allow,drag:control.shareDrag,clip:localClip,
-      input:controlWindow,screen:permissions(),access:control.available,active:!!video,status,warn,shortcut,
-      incoming:control.receiving,outgoing:!!control.portal,edgeReady:!!control.remote,remoteClip
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open Span', click: show },
+      { label: 'Release control', click: () => panic() },
+      { label: 'Quit Span', click: () => app.quit() },
+    ]),
+  )
+  tray.on('click', show)
+  app.on('activate', show)
+  app.on('second-instance', show)
+  desk.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault()
+      desk.hide()
+    }
+  })
+  const shortcut = globalShortcut.register('Control+Shift+F12', () => panic())
+  function state() {
+    if (wc.isDestroyed() || quitting) return
+    wc.send('update', 'state', {
+      online: link.online,
+      enabled: link.enabled,
+      peer: link.peer,
+      peers: [...link.peers.values()].filter((p) => !link.trusted || p.id === link.trusted),
+      code: link.code,
+      accepted: link.accepted,
+      trusted: !!link.trusted,
+      local: interfaces().map((i) => i.ip),
+      mac,
+      displays: screen
+        .getAllDisplays()
+        .map((d) => ({
+          id: d.id,
+          label: d.label,
+          width: d.bounds.width,
+          height: d.bounds.height,
+          scale: d.scaleFactor,
+        })),
+      display: control.display,
+      side: control.side,
+      control: control.allow,
+      drag: control.shareDrag,
+      clip: localClip,
+      input: controlWindow,
+      screen: permissions(),
+      access: control.available,
+      active: !!video,
+      status,
+      warn,
+      shortcut,
+      incoming: control.receiving,
+      outgoing: !!control.portal,
+      edgeReady: !!control.remote,
+      remoteClip,
     })
   }
-  function warning(s:string){warn=s;state()}
-  link.onError=control.warn=warning
-  control.changed=state
-  files.update=()=>{if(!quitting&&!wc.isDestroyed())wc.send('update','transfer',files.state())}
-  files.error=()=>warning('Transfer failed. Check file names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.')
-  control.busy=()=>!!video
-  function finish(notify=true){
-    const old=video
-    if(!old)return
-    video=undefined
-    clearTimeout(deadline)
-    if(notify)link.send('stop',{token})
-    token=status=''
-    metrics={}
-    control.write('reset')
-    if(!old.w.isDestroyed())old.w.destroy()
+  function warning(s: string) {
+    if (warn === s) return
+    warn = s
     state()
   }
-  function panic(){
-    control.allow=control.shareDrag=controlWindow=false
+  link.onError = control.warn = warning
+  control.changed = state
+  files.update = () => {
+    if (!quitting && !wc.isDestroyed()) wc.send('update', 'transfer', files.state())
+  }
+  files.error = () =>
+    warning(
+      'Transfer failed. Check file names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.',
+    )
+  let clipboardPeer: typeof link.peer
+  control.fileClipboard = (paths) => {
+    if (!link.online || clipboardPeer !== link.peer) return
+    clipboardPeer = undefined
+    if (!paths.length) return warning('Copy files in Finder or File Explorer first.')
+    files.offer(paths)
+  }
+  control.busy = () => !!video
+  control.viewing = () => !!video && !video.sender
+  function finish(notify = true) {
+    const old = video
+    if (!old) return
+    video = undefined
+    clearTimeout(deadline)
+    clearInterval(watch)
+    if (notify) link.send('stop', { token })
+    token = status = ''
+    metrics = {}
+    control.write('reset')
+    if (!old.w.isDestroyed()) old.w.destroy()
+    controlWindow = false
+    state()
+  }
+  function panic() {
+    control.allow = control.shareDrag = controlWindow = false
     control.release()
     control.write('reset')
     control.advertise()
     finish()
     state()
   }
-  function reset(){
-    control.remote=undefined
-    localClip=remoteClip=false
-    if(clips)clips.active=false
-    clips=undefined
+  function reset() {
+    control.remote = undefined
+    localClip = remoteClip = false
+    if (clips) clips.active = false
+    clips = undefined
     files.cancel(false)
     panic()
   }
-  link.onState=()=>{
-    if(wasOnline!==link.online){
-      wasOnline=link.online
-      if(!wasOnline)reset()
-      else{warn='';control.advertise()}
+  link.onState = () => {
+    if (wasOnline !== link.online) {
+      wasOnline = link.online
+      if (!wasOnline) reset()
+      else {
+        warn = ''
+        control.advertise()
+      }
     }
     state()
   }
-  function clipboardSession(){
-    if(clips)clips.active=false
-    clips=undefined
-    if(!localClip||!remoteClip)return
-    clips=new ClipboardSync(async()=>{
-      const items=await clipboard.read()
-      if(sensitive(items.flatMap(i=>i.types)))return
-      for(const item of items){
-        if(item.types.includes('image/png')){
-          const blob=await item.getType('image/png')
-          if(blob.size>3900000)return
-          return {kind:'png',value:Buffer.from(await blob.arrayBuffer()).toString('base64')}
+  function clipboardSession() {
+    if (clips) clips.active = false
+    clips = undefined
+    if (!localClip || !remoteClip) return
+    clips = new ClipboardSync(
+      async () => {
+        const items = await clipboard.read()
+        if (sensitive(items.flatMap((i) => i.types))) return
+        for (const item of items) {
+          if (item.types.includes('image/png')) {
+            const blob = await item.getType('image/png')
+            if (blob.size > 3900000) return
+            return { kind: 'png', value: Buffer.from(await blob.arrayBuffer()).toString('base64') }
+          }
+          if (item.types.includes('text/plain'))
+            return { kind: 'text', value: await (await item.getType('text/plain')).text() }
         }
-        if(item.types.includes('text/plain'))return {kind:'text',value:await (await item.getType('text/plain')).text()}
-      }
-    },async c=>{
-      if(c.kind==='text')await clipboard.writeText(c.value)
-      else{
-        const blob=new Blob([Uint8Array.from(Buffer.from(c.value,'base64'))],{type:'image/png'})
-        await clipboard.write([new ClipboardItem({'image/png':blob})])
-      }
-    },data=>link.send('clip',data))
+      },
+      async (c) => {
+        if (c.kind === 'text') await clipboard.writeText(c.value)
+        else {
+          const blob = new Blob([Uint8Array.from(Buffer.from(c.value, 'base64'))], {
+            type: 'image/png',
+          })
+          await clipboard.write([new ClipboardItem({ 'image/png': blob })])
+        }
+      },
+      (data) => link.send('clip', data),
+    )
     void sync()
   }
-  async function sync(data?:unknown){
-    const active=clips
-    try{await active?.run(data)}catch{
-      if(active!==clips)return
-      localClip=false;clipboardSession();link.send('sync',false);warning('Clipboard unavailable. Sync paused.')
+  async function sync(data?: unknown) {
+    const active = clips
+    try {
+      await active?.run(data)
+    } catch {
+      if (active !== clips) return
+      localClip = false
+      clipboardSession()
+      link.send('sync', false)
+      warning('Clipboard unavailable. Sync paused.')
     }
   }
-  setInterval(()=>void sync(),650)
-  function openVideo(id:string,source?:Electron.DesktopCapturerSource,audio=false){
+  setInterval(() => void sync(), 650)
+  function openVideo(id: string, source?: Electron.DesktopCapturerSource, audio = false) {
     control.release()
-    token=id
-    const current=video=mediaPanel(source,audio)
-    if(source)control.target(Number(source.id.split(':')[1]))
-    status=source?'Sharing one window'+(audio?' and all system audio':''):'Receiving one window'
-    warn=''
-    const end=()=>{if(video===current)finish()}
-    current.w.on('closed',end)
-    current.wc.on('render-process-gone',end)
-    current.w.on('minimize',()=>link.send('pause',{token,value:true}))
-    current.w.on('restore',()=>link.send('pause',{token,value:false}))
-    deadline=setTimeout(()=>{end();warning('Stream timed out. Check LAN access and window visibility.')},20000)
+    token = id
+    const current = (video = mediaPanel(source, audio))
+    if (source) control.target(Number(source.id.split(':')[1]))
+    status = source
+      ? 'Sharing one window' + (audio ? ' and all system audio' : '')
+      : 'Receiving one window'
+    warn = ''
+    const end = () => {
+      if (video === current) finish()
+    }
+    if (source) {
+      let checking = false
+      watch = setInterval(async () => {
+        if (checking) return
+        checking = true
+        try {
+          if (!(await sources()).some((s) => s.id === source.id)) end()
+        } catch {
+          end()
+        } finally {
+          checking = false
+        }
+      }, 2500)
+    }
+    current.w.on('closed', end)
+    current.wc.on('render-process-gone', end)
+    current.w.on('minimize', () => link.send('pause', { token, value: true }))
+    current.w.on('restore', () => link.send('pause', { token, value: false }))
+    deadline = setTimeout(() => {
+      end()
+      warning('Stream timed out. Check LAN access and window visibility.')
+    }, 20000)
     state()
     return current
   }
-  function excluded(id:string){
-    return BrowserWindow.getAllWindows().some(w=>w.getMediaSourceId().split(':')[1]===id.split(':')[1]&&w.getTitle()!=='Span test pattern')
+  function excluded(id: string) {
+    return BrowserWindow.getAllWindows().some(
+      (w) =>
+        w.getMediaSourceId().split(':')[1] === id.split(':')[1] &&
+        w.getTitle() !== 'Span test pattern',
+    )
   }
-  async function share(sourceId:string,audio=false){
-    const peer=link.peer
-    if(!link.online||video||!peer)return
-    try{
-      const source=(await sources()).find(s=>s.id===sourceId&&!excluded(s.id))
-      if(!source||!/^window:[1-9]\d*:\d+$/.test(source.id))return warning('Window unavailable. Restore it and check Screen Recording.')
-      if(link.online&&link.peer===peer&&!video)openVideo(randomUUID(),source,audio)
-    }catch{warning('Unable to capture. Check Screen Recording and restart Span.')}
+  async function share(sourceId: string, audio = false) {
+    const peer = link.peer
+    if (!link.online || video || !peer) return
+    try {
+      const source = (await sources()).find((s) => s.id === sourceId && !excluded(s.id))
+      if (!source || !/^window:[1-9]\d*:\d+$/.test(source.id))
+        return warning('Window unavailable. Restore it and check Screen Recording.')
+      if (link.online && link.peer === peer && !video) openVideo(randomUUID(), source, audio)
+    } catch {
+      warning('Unable to capture. Check Screen Recording and restart Span.')
+    }
   }
-  control.offer=async id=>{
-    try{
-      if(video&&Number(video.w.getMediaSourceId().split(':')[1])===id)return finish()
-      const source=(await sources()).find(s=>Number(s.id.split(':')[1])===id&&!excluded(s.id))
-      if(!source||video||!link.online)return
-      const peer=link.peer
-      const result=await dialog.showMessageBox({message:'Share '+source.name+' with the paired device?',buttons:['Cancel','Share window'],cancelId:0,defaultId:0})
-      if(result.response===1&&control.shareDrag&&link.peer===peer)await share(source.id)
-    }catch{warning('Unable to identify this window. Try Choose window.')}
+  let prompting = false
+  control.offer = async (id) => {
+    if (prompting) return
+    prompting = true
+    try {
+      if (video && Number(video.w.getMediaSourceId().split(':')[1]) === id) return finish()
+      const source = (await sources()).find(
+        (s) => Number(s.id.split(':')[1]) === id && !excluded(s.id),
+      )
+      if (!source || video || !link.online) return
+      const peer = link.peer
+      const result = await dialog.showMessageBox({
+        message: 'Share ' + source.name + ' with the paired device?',
+        buttons: ['Cancel', 'Share window'],
+        cancelId: 0,
+        defaultId: 0,
+      })
+      if (result.response === 1 && control.shareDrag && link.peer === peer) await share(source.id)
+    } catch {
+      warning('Unable to identify this window. Try Choose window.')
+    } finally {
+      prompting = false
+    }
   }
-  link.onData=({op,data})=>{
-    if(op==='file')return files.receive(data)
-    if(op==='sync'&&typeof data==='boolean'){remoteClip=data;clipboardSession();state();return}
-    if(op==='clip')return void sync(data)
-    if(['display','desktop','leave','enter'].includes(op))return control.receive(op,data)
-    if(!data||typeof data.token!=='string'||!/^[0-9a-f-]{36}$/.test(data.token))return
-    const d=data.value
-    if(op==='signal'&&d&&typeof d.sdp==='string'&&d.sdp.length<100000){
-      d.sdp=directSDP(d.sdp,link.peer!.ip)
-      if(d.type==='offer'){
-        if(video||control.receiving||control.portal)return link.send('stop',{token:data.token})
+  link.onData = ({ op, data }) => {
+    if (op === 'file') return files.receive(data)
+    if (op === 'sync' && typeof data === 'boolean') {
+      remoteClip = data
+      clipboardSession()
+      state()
+      return
+    }
+    if (op === 'clip') return void sync(data)
+    if (['display', 'desktop', 'leave', 'enter'].includes(op)) return control.receive(op, data)
+    if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
+    const d = data.value
+    if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
+      d.sdp = directSDP(d.sdp, link.peer!.ip)
+      if (d.type === 'offer') {
+        if (video || control.receiving || control.portal)
+          return link.send('stop', { token: data.token })
         openVideo(data.token).signal(d)
-      }else if(d.type==='answer'&&video?.sender&&data.token===token)video.signal(d)
+      } else if (d.type === 'answer' && video?.sender && data.token === token) video.signal(d)
       return
     }
-    if(!video||data.token!==token)return
-    if(op==='stop')finish(false)
-    if(op==='input'&&video?.sender&&controlWindow)control.input(d)
-    if(op==='pause'&&video?.sender&&typeof d==='boolean')video.wc.send('update','pause',d)
+    if (!video || data.token !== token) return
+    if (op === 'stop') finish(false)
+    if (op === 'input' && video?.sender && controlWindow && control.available) control.input(d)
+    if (op === 'pause' && video?.sender && typeof d === 'boolean')
+      video.wc.send('update', 'pause', d)
   }
-  ipcMain.on('send',({sender},op,data)=>{
-    if(sender===control.portal?.webContents&&op==='portal')return control.forward(data)
-    if(sender===wc){
-      if(op==='ready')state()
-      if(op==='out'&&files.mode==='ready')wc.startDrag({file:files.paths[0],files:files.paths,icon})
+  ipcMain.on('send', ({ sender }, op, data) => {
+    if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
+    if (sender === wc) {
+      if (op === 'ready') state()
+      if (op === 'out' && files.mode === 'ready')
+        wc.startDrag({ file: files.paths[0], files: files.paths, icon })
       return
     }
-    if(!video||sender!==video.wc)return
-    if(op==='ready')video.start()
-    if(op==='stop'){finish();if(data)warning(data);return}
-    if(op==='signal'||op==='input'&&!video.sender)link.send(op,{token,value:data})
-    if(op==='warning')warning(data)
-    if(op==='metrics'){clearTimeout(deadline);metrics=data}
-  })
-  ipcMain.on('drop',({sender},paths)=>{if(sender===wc&&link.online)files.offer(paths)})
-  ipcMain.handle('call',async({sender},op,data)=>{
-    if(sender!==wc)return
-    warn=''
-    if(op==='connect'){
-      const peer=link.peers.get(data)
-      if(peer)link.connect(peer)
+    if (!video || sender !== video.wc) return
+    if (op === 'ready') video.start()
+    if (op === 'stop') {
+      finish()
+      if (data) warning(data)
+      return
     }
-    if(op==='confirm')link.confirm(data)
-    if(op==='reject')link.disconnect()
-    if(op==='forget'){link.trusted='';link.onTrust('');link.disconnect()}
-    if(op==='network'){link.enabled=!link.enabled;link.peers.clear();link.disconnect()}
-    if(op==='fixture')panel('fixture',{width:800,height:540})
-    if(link.online){
-      if(op==='pick'){
-        try{return (await sources()).filter(s=>!excluded(s.id)).map(s=>({name:s.name,id:s.id}))}
-        catch{warning('Allow Screen Recording in System Settings and restart Span.');return []}
+    if (op === 'signal' || (op === 'input' && !video.sender)) link.send(op, { token, value: data })
+    if (op === 'warning') warning(data)
+    if (op === 'metrics') {
+      if (data.frames > 0) clearTimeout(deadline)
+      metrics = data
+    }
+  })
+  ipcMain.on('drop', ({ sender }, paths) => {
+    if (sender === wc && link.online) files.offer(paths)
+  })
+  ipcMain.handle('call', async ({ sender }, op, data) => {
+    if (sender !== wc) return
+    warn = ''
+    if (op === 'connect') {
+      const peer = link.peers.get(data)
+      if (peer) link.connect(peer)
+    }
+    if (op === 'confirm') link.confirm(data)
+    if (op === 'reject') link.disconnect()
+    if (op === 'forget') {
+      link.trusted = ''
+      link.onTrust('')
+      link.disconnect()
+    }
+    if (op === 'network') {
+      link.enabled = !link.enabled
+      link.peers.clear()
+      link.disconnect()
+    }
+    if (op === 'fixture') panel('fixture', { width: 800, height: 540 })
+    if (link.online) {
+      if (op === 'pick') {
+        try {
+          return (await sources())
+            .filter((s) => !excluded(s.id))
+            .map((s) => ({ name: s.name, id: s.id }))
+        } catch {
+          warning('Allow Screen Recording in System Settings and restart Span.')
+          return []
+        }
       }
-      if(op==='share')await share(data.id,data.audio===true)
-      if(op==='stop')finish()
-      if(op==='clip'){localClip=!!data;link.send('sync',localClip);clipboardSession()}
-      if(op==='accept')files.accept()
-      if(op==='cancel')files.cancel()
-      if(op==='input'){controlWindow=!!data&&control.available&&shortcut;if(!controlWindow)control.write('reset')}
-      if(op==='control'){control.allow=!!data&&control.available&&shortcut;control.release();control.advertise()}
-      if(op==='drag')control.shareDrag=!!data
-      if(op==='side'&&sides.includes(data)){control.release();saved.side=control.side=data;save()}
-      if(op==='display'&&screen.getAllDisplays().some(d=>d.id===data)){
-        control.release();saved.display=control.display=data;save();control.advertise()
+      if (op === 'share') await share(data.id, data.audio === true)
+      if (op === 'stop') finish()
+      if (op === 'clip') {
+        localClip = !!data
+        link.send('sync', localClip)
+        clipboardSession()
+      }
+      if (op === 'offerFiles' && !files.mode) {
+        clipboardPeer = link.peer
+        control.write('readfiles')
+      }
+      if (op === 'copyFiles' && files.mode === 'ready')
+        control.write(
+          'copyfiles ' + files.paths.map((p) => Buffer.from(p).toString('hex')).join(' '),
+        )
+      if (op === 'accept') files.accept()
+      if (op === 'cancel') files.cancel()
+      if (op === 'input') {
+        controlWindow = !!data && control.available && shortcut
+        if (!controlWindow) control.write('reset')
+      }
+      if (op === 'control') {
+        control.allow = !!data && control.available && shortcut
+        control.release()
+        control.advertise()
+      }
+      if (op === 'drag') control.shareDrag = !!data
+      if (op === 'side' && sides.includes(data)) {
+        control.release()
+        saved.side = control.side = data
+        save()
+      }
+      if (op === 'display' && screen.getAllDisplays().some((d) => d.id === data)) {
+        control.release()
+        saved.display = control.display = data
+        save()
+        control.advertise()
       }
     }
     state()
   })
-  setInterval(()=>{
-    if(wc.isDestroyed())return
-    const rows=app.getAppMetrics()
-    wc.send('update','metrics',{...metrics,cpu:Math.round(rows.reduce((v,r)=>v+r.cpu.percentCPUUsage,0)*10)/10,
-      mb:Math.round(rows.reduce((v,r)=>v+r.memory.workingSetSize,0)/1024)})
-  },1500)
-  const changed=()=>{control.release();control.advertise();state()}
-  screen.on('display-added',changed)
-  screen.on('display-removed',changed)
-  screen.on('display-metrics-changed',changed)
-  powerMonitor.on('suspend',()=>link.disconnect())
-  powerMonitor.on('lock-screen',()=>{link.enabled=false;link.disconnect()})
-  app.on('before-quit',()=>{
-    quitting=true
-    link.close();files.cancel(false);control.helper.stdin.end('reset\n')
-    globalShortcut.unregisterAll();tray.destroy()
+  setInterval(() => {
+    if (wc.isDestroyed()) return
+    const rows = app.getAppMetrics()
+    wc.send('update', 'metrics', {
+      ...metrics,
+      cpu: Math.round(rows.reduce((v, r) => v + r.cpu.percentCPUUsage, 0) * 10) / 10,
+      mb: Math.round(rows.reduce((v, r) => v + r.memory.workingSetSize, 0) / 1024),
+    })
+  }, 1500)
+  const changed = () => {
+    control.release()
+    control.advertise()
+    state()
+  }
+  screen.on('display-added', changed)
+  screen.on('display-removed', changed)
+  screen.on('display-metrics-changed', changed)
+  powerMonitor.on('suspend', () => link.disconnect())
+  powerMonitor.on('lock-screen', () => {
+    link.enabled = false
+    link.disconnect()
   })
-  wc.on('render-process-gone',()=>app.quit())
+  app.on('before-quit', () => {
+    if (quitting) return
+    quitting = true
+    link.close()
+    files.cancel(false)
+    control.helper.stdin.end('reset\n')
+    globalShortcut.unregisterAll()
+    tray.destroy()
+  })
+  wc.on('render-process-gone', () => app.quit())
   await link.start()
   state()
 }
-if(!testing&&!app.requestSingleInstanceLock())app.quit()
-else app.whenReady().then(async()=>{
-  capturePolicy()
-  if(testing)return smoke(process.argv.includes('--native-test'))
-  await workspace()
-}).catch(e=>{
-  console.error('Startup error',e.name,e.code)
-  if(!testing)dialog.showErrorBox('Span cannot start','Check the system keychain, network access and TCP port 47621. '+(e.code??e.name))
-  app.exit(1)
-})
+if (!testing && !app.requestSingleInstanceLock()) app.quit()
+else
+  app
+    .whenReady()
+    .then(async () => {
+      capturePolicy()
+      if (testing) return smoke(process.argv.includes('--native-test'))
+      await workspace()
+    })
+    .catch((e) => {
+      console.error('Startup error', e.name, e.code)
+      if (!testing)
+        dialog.showErrorBox(
+          'Span cannot start',
+          'Check the system keychain, network access and TCP port 47621. ' + (e.code ?? e.name),
+        )
+      app.exit(1)
+    })

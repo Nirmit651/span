@@ -1,10 +1,10 @@
-const dispatch=(data:unknown)=>window.span.send('portal',data)
-window.onmousemove=()=>dispatch({type:'move'})
-window.onmousedown=window.onmouseup=e=>dispatch({type:e.type.slice(5),button:e.button})
-window.onwheel=e=>dispatch({type:'wheel',dx:e.deltaX,dy:e.deltaY})
-window.oncontextmenu=e=>e.preventDefault()
-window.onkeydown=window.onkeyup=e=>{
+const dispatch = (data: unknown) => window.span.send('portal', data)
+window.onmousemove = () => dispatch({ type: 'move' })
+window.onmousedown = window.onmouseup = (e) => dispatch({ type: e.type.slice(5), button: e.button })
+window.onwheel = (e) => dispatch({ type: 'wheel', dx: e.deltaX, dy: e.deltaY })
+window.oncontextmenu = (e) => e.preventDefault()
+window.onkeydown = window.onkeyup = (e) => {
   e.preventDefault()
-  if(e.code==='Escape')dispatch({type:'reset'})
-  else dispatch({type:'key',code:e.code,down:e.type==='keydown'})
+  if (e.code === 'Escape') dispatch({ type: 'reset' })
+  else dispatch({ type: 'key', code: e.code, down: e.type === 'keydown' })
 }

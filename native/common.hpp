@@ -18,6 +18,8 @@ bool allowed(Pixel,bool);
 bool press(int,bool);
 bool mouse(Pixel,std::string,int,int);
 void probe();
+void readFiles();
+bool copyFiles(std::istringstream&);
 void warp(Pixel);
 void releaseAll(){
     for(int k : keys) press(k,false);
@@ -27,6 +29,8 @@ void releaseAll(){
 bool run(std::istringstream& line){
     std::string op;
     line>>op;
+    if(op=="readfiles"){readFiles();return true;}
+    if(op=="copyfiles"){std::cout<<(copyFiles(line)?"copied":"copyfailed")<<std::endl;return true;}
     if(op=="reset"){releaseAll();return true;}
     if(op=="probe"){probe();return true;}
     if(op=="warp"){
@@ -66,4 +70,23 @@ bool run(std::istringstream& line){
 void process(const std::string& command){
     std::istringstream line(command);
     if(!run(line)){releaseAll();std::cout<<"blocked"<<std::endl;}
+}
+
+// Paths travel only over the local pipe. Hex keeps newlines out of the line protocol.
+std::string encodePath(const std::string& value){
+    static const char* digits="0123456789abcdef";
+    std::string out;
+    for(unsigned char c:value){out+=digits[c>>4];out+=digits[c&15];}
+    return out;
+}
+std::string decodePath(const std::string& value){
+    if(value.size()%2 || value.size()>65536)return {};
+    std::string result;
+    auto digit=[](char c){return c>='0'&&c<='9'?c-'0':c>='a'&&c<='f'?c-'a'+10:-1;};
+    for(size_t i=0;i<value.size();i+=2){
+        int a=digit(value[i]),b=digit(value[i+1]);
+        if(a<0||b<0||(!a&&!b))return {};
+        result.push_back(char(16*a+b));
+    }
+    return result;
 }

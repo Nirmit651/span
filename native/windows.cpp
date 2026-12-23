@@ -50,3 +50,55 @@ int main(){
     while(std::getline(std::cin,line))process(line);
     releaseAll();
 }
+
+#include <shlobj.h>
+#include <vector>
+void readFiles(){
+    std::string line="files";
+    if(OpenClipboard(nullptr)){
+        HDROP drop=static_cast<HDROP>(GetClipboardData(CF_HDROP));
+        const UINT count=drop?DragQueryFileW(drop,0xffffffff,nullptr,0):0;
+        for(UINT n=0;n<count&&line.size()<65536;n++){
+            UINT size=DragQueryFileW(drop,n,nullptr,0);
+            if(!size||size>=32768)break;
+            std::vector<wchar_t> wide(size+1);
+            if(!DragQueryFileW(drop,n,wide.data(),size+1))break;
+            std::string path(size*4,'\0');
+            int len=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,wide.data(),size,path.data(),int(path.size()),nullptr,nullptr);
+            if(!len)break;
+            line+=" "+encodePath(path.substr(0,len));
+        }
+        CloseClipboard();
+    }
+    std::cout<<line<<std::endl;
+}
+bool copyFiles(std::istringstream& line){
+    std::wstring all;
+    std::string word;
+    while(line>>word){
+        auto path=decodePath(word);
+        if(path.empty())return false;
+        std::wstring wide(path.size(),0);
+        int len=MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,path.data(),int(path.size()),wide.data(),int(wide.size()));
+        if(!len)return false;
+        all.append(wide.data(),len);all.push_back(0);
+    }
+    if(all.empty())return false;
+    const auto bytes=(all.size()+1)*sizeof(wchar_t);
+    HGLOBAL data=GlobalAlloc(GMEM_MOVEABLE|GMEM_ZEROINIT,sizeof(DROPFILES)+bytes);
+    if(!data)return false;
+    DROPFILES* header=static_cast<DROPFILES*>(GlobalLock(data));
+    if(!header){GlobalFree(data);return false;}
+    header->pFiles=sizeof(DROPFILES);header->fWide=TRUE;
+    memcpy(header+1,all.c_str(),bytes);
+    GlobalUnlock(data);
+    HWND owner=CreateWindowExW(0,L"STATIC",L"Span",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
+    bool ok=false;
+    if(owner&&OpenClipboard(owner)){
+        ok=EmptyClipboard()&&SetClipboardData(CF_HDROP,data);
+        CloseClipboard();
+    }
+    if(owner)DestroyWindow(owner);
+    if(!ok)GlobalFree(data);
+    return ok;
+}

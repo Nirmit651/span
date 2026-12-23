@@ -15,7 +15,7 @@ import {
   screen,
   Tray,
 } from 'electron'
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { profile } from './profile.ts'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
@@ -44,15 +44,28 @@ if (testing) {
 const path = join(app.getPath('userData'), 'device.dat')
 async function workspace() {
   const temporary = process.argv.includes('--temporary')
-  const saved = !temporary && existsSync(path)
-    ? JSON.parse(safeStorage.decryptString(readFileSync(path)))
-    : { credentials: await identity(), trusted: '', side: 'right' }
-  function save() {
-    if (temporary) return
-    writeFileSync(path + '.new', safeStorage.encryptString(JSON.stringify(saved)), { mode: 0o600 })
-    renameSync(path + '.new', path)
+  const device = temporary ? undefined : profile(path, safeStorage)
+  const saved = (await device?.load()) ?? {
+    credentials: await identity(),
+    trusted: '',
+    side: 'right',
   }
-  if (!temporary && !existsSync(path)) save()
+  let pending: Promise<void> | undefined
+  function save() {
+    if (!device || !saved.trusted) return
+    const task = device
+      .save(JSON.stringify(saved))
+      .catch(() => {
+        if (pending === task)
+          warning(
+            'Could not save pairing or display settings. Check secure storage before quitting.',
+          )
+      })
+      .finally(() => {
+        if (pending === task) pending = undefined
+      })
+    pending = task
+  }
   const link = new Link(saved.credentials)
   link.trusted = saved.trusted
   link.onTrust = (id) => {
@@ -409,6 +422,16 @@ async function workspace() {
     if (op === 'confirm') link.confirm(data)
     if (op === 'reject') link.disconnect()
     if (op === 'forget') {
+      try {
+        device?.forget()
+        pending = undefined
+      } catch {
+        link.enabled = false
+        link.disconnect()
+        return warning(
+          'Could not forget this computer. Check file permissions and retry before restarting.',
+        )
+      }
       link.trusted = ''
       link.onTrust('')
       link.disconnect()
@@ -488,7 +511,12 @@ async function workspace() {
     link.enabled = false
     link.disconnect()
   })
-  app.on('before-quit', () => {
+  app.on('before-quit', (event) => {
+    if (pending) {
+      event.preventDefault()
+      if (!quitting) void pending.then(() => app.quit())
+    }
+    if (quitting) return
     if (quitting) return
     quitting = true
     link.close()
@@ -516,7 +544,8 @@ else
       if (!testing)
         dialog.showErrorBox(
           'Span cannot start',
-          'Check the system keychain, network access and TCP port 47621. ' + (e.code ?? e.name),
+          'Check secure storage, network access and TCP port 47621. For a new unsaved session, start with --temporary. ' +
+            (e.code ?? e.name),
         )
       app.exit(1)
     })

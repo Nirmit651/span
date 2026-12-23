@@ -79,7 +79,16 @@ bool run(std::istringstream& line){
 }
 void process(const std::string& command){
     std::istringstream line(command);
-    if(!run(line)){releaseAll();std::cout<<"blocked"<<std::endl;}
+    static bool keyboardBlocked=false;
+    const bool key=command.starts_with("key ");
+    if(!run(line)){
+        releaseAll();
+        if(key)keyboardBlocked=true;
+        std::cout<<(key?"blocked key":"blocked")<<std::endl;
+    }else if(keyboardBlocked&&key&&!keys.empty()){
+        keyboardBlocked=false;
+        std::cout<<"keyboard ready"<<std::endl;
+    }else if(command.starts_with("target "))keyboardBlocked=false;
 }
 
 // Paths travel only over the local pipe. Hex keeps newlines out of the line protocol.

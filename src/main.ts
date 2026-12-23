@@ -28,7 +28,7 @@ import {
   resources,
 } from './media.ts'
 import { Link, identity, interfaces } from './link.ts'
-import { Control } from './edge.ts'
+import { Control, inputWarning } from './edge.ts'
 import { Transfer } from './files.ts'
 import { ClipboardSync } from './clipboard.ts'
 import { systemClipboard, checkClipboard } from './system-clipboard.ts'
@@ -187,7 +187,15 @@ async function workspace() {
     state()
   }
   link.onError = control.warn = warning
+  let keyboardBlocked = false
+  control.keyboardBlocked = (blocked) => {
+    if (!video?.sender || !controlWindow || keyboardBlocked === blocked) return
+    keyboardBlocked = blocked
+    link.send('keyboardBlocked', { token, value: blocked })
+    if (!blocked && warn === inputWarning) warning('')
+  }
   function announceControl() {
+    if (!controlWindow) keyboardBlocked = false
     if (video?.sender) link.send('access', { token, value: controlWindow && control.available })
   }
   control.changed = () => {
@@ -221,6 +229,8 @@ async function workspace() {
     clearInterval(watch)
     if (notify) link.send('stop', { token })
     token = status = ''
+    if (warn === inputWarning) warn = ''
+    keyboardBlocked = false
     metrics = {}
     control.write('reset')
     if (!old.w.isDestroyed()) old.w.destroy()
@@ -418,6 +428,8 @@ async function workspace() {
       remoteInput = d
       video.wc.send('update', 'access', d)
     }
+    if (op === 'keyboardBlocked' && !video.sender && remoteInput && typeof d === 'boolean')
+      video.wc.send('update', 'keyboardBlocked', d)
     if (op === 'stop') finish(false)
     if (op === 'input' && video?.sender && controlWindow && control.available) control.input(d)
     if (

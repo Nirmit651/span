@@ -122,6 +122,11 @@ listen(async (op, data) => {
         ? 'Control enabled'
         : 'View only'
     }
+    if (op === 'keyboardBlocked' && controlEnabled) {
+      document.getElementById('access')!.textContent = data
+        ? 'Typing blocked · Focus the original window'
+        : 'Control enabled'
+    }
     if (op === 'measureVideo' && !sender)
       requestAnimationFrame(() => {
         send('resize', [video.clientWidth, video.clientHeight])

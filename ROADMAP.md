@@ -14,6 +14,7 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] Run the packaged two-host diagnostic with simultaneous streams. Verify a real native click and X on Windows and application events on Mac, including visible confirmation in both decoded pictures.
 - [x] Verify clean Mac startup in normal and temporary modes. See the actual Windows PC disappear and return when disconnecting and reconnecting discovery from the Mac interface.
 - [x] Pair the packaged apps in temporary mode. Control a standalone Windows Forms counter from the Mac viewer. Check unsaved text, pointer mapping after resize, explicit return, repeat sharing and emergency release.
+- [x] Stream a standalone Mac counter and TextEdit to Windows. Verify view-only rejection, an initial button click from an inactive Windows viewer, resizing, a second click and return on the counter.
 - [x] Exercise native text and PNG reads and writes, echo suppression, file clipboard formats and Windows native resizing on hosted workers.
 - [x] Interact with one playing, muted Windows Chrome window from macOS and confirm continued playback on Windows after return.
 - [x] Observe simultaneous 1080p synthetic streams with audio markers on the physical pair and report timing separately from real application playback.
@@ -44,6 +45,14 @@ On the same build, an isolated Windows Chrome window playing [Big Buck Bunny](ht
 
 The Mac received 1026 × 752 H.264 at roughly 30 fps while playing. A final sample reported 32 fps, 2.82 Mbps, 9 ms RTT, 148 ms estimated capture to display and zero reported drops. Paused samples fell to 1 fps and 0.01 Mbps. These are spot checks, below the 1080p60 goal.
 
+### Mac source and Windows viewer
+
+With both packaged apps at `3271bad`, macOS reported Screen Recording and Accessibility available. A second pairing attempt succeeded after one unreachable-host error. The Mac shared only the native counter. The view-only click and key left it unchanged. With control granted, one click after switching away from the Windows viewer changed the original count from 0 to 1. Resizing changed the received picture from 1440 × 704 to 1298 × 592. One more click changed the count to 2. Windows reported 57 fps, 0.17 Mbps and 9 ms RTT in one sample. The original stayed open after return with count 3 from a further click. Control and resize permissions reset. Audio, clipboard and whole-desktop input were off.
+
+**Keyboard test failed.** Ctrl+A and individual keys did not produce the expected edit. The Mac sometimes reported blocked input while the viewer showed control enabled. Windows Computer Use supplied a key value without a physical code in the local test pattern. The fallback in [deb5d72](https://github.com/Nirmit651/span/actions/runs/51275273529) passed automated checks, but that Windows viewer paired with the original Mac package still failed on the counter and a disposable TextEdit file. A later button click also failed. Focus changed during some attempts. A physical keyboard remains untested.
+
+The revised helper checks the focused application through [macOS Accessibility](https://developer.apple.com/documentation/applicationservices/1462095-axuielementcreatesystemwide) and still checks the selected window ID. A rejected key now has a distinct status for the viewer. The prior foreground check was inconclusive in a separate process. Repeat on both updated builds before attributing the failure to focus or claiming recovery.
+
 ## Synthetic audio and video
 
 At `7439118`, [both CI jobs](https://github.com/Nirmit651/span/actions/runs/51245122975) detected generated tones and flashes. On Mac loopback the median audio-minus-video offset was +37 ms over five markers. A 200 ms injected delay moved the median to +232 ms. The first baseline marker was +592 ms. This tests software timing only.
@@ -67,7 +76,7 @@ All 14 reported drops on Mac were present by the first sample. Windows observed 
 
 ## Next acceptance gates
 
-1. **Interactive Windows and Mac capture.** Obtain Mac permissions for external capture and input. Repeat the independent application test from Windows to a Mac source. Exercise ordinary editors on both ends. Check protected content and focus rejection.
+1. **Interactive Windows and Mac capture.** Repeat keyboard and first-click tests with updated Mac and Windows builds on the native counter and TextEdit. Verify focus loss, rejection feedback and recovery with physical keys and Computer Use separately. Exercise ordinary editors on both ends and check protected content.
 2. **Two-machine networking and safety.** Run the pair diagnostic both ways. Test unequal DPI and real external displays, sleep, lock, lost network, simultaneous input, cancellation, app termination and emergency release. Verify new permissions are never inferred from previous sessions.
 3. **Window behavior.** Test the title-bar heuristic against snapping, custom browser frames and drag-back. Improve automatic restoration, resize propagation and input isolation. Add separate consent for child surfaces and check dialogs and menus.
 4. **Clipboard and drag.** Verify fresh text and image copies across hosts and native drop into Finder, Explorer and a browser field. Implement single-gesture edge transfer using AppKit promises and Windows virtual objects, with staged compatibility for path-only receivers. Test cancellation before first read.

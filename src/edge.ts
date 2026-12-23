@@ -38,6 +38,7 @@ export class Control {
   offer = (id: number) => {}
   fileClipboard = (paths: string[]) => {}
   changed = () => {}
+  keyboardBlocked = (_blocked: boolean) => {}
   busy = () => false
   viewing = () => false
   constructor(link: Link) {
@@ -69,10 +70,12 @@ export class Control {
         this.warn(
           'Resize unavailable. Focus the original and check that it is resizable and not maximized.',
         )
-      if (line === 'blocked') {
+      if (line === 'blocked' || line === 'blocked key') {
         if (this.receiving) this.release()
-        this.warn('Input blocked. Bring the original window forward and check Accessibility.')
+        else if (line === 'blocked key') this.keyboardBlocked(true)
+        this.warn(inputWarning)
       }
+      if (line === 'keyboard ready') this.keyboardBlocked(false)
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
     })
     setInterval(() => {
@@ -290,3 +293,5 @@ export class Control {
     this.cooldown = Date.now() + 1000
   }
 }
+export const inputWarning =
+  'Input blocked. Bring the original window forward and check permissions.'

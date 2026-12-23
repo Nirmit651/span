@@ -24,12 +24,26 @@ bool bounds(Box& out){
     owner=[row[@"kCGWindowOwnerPID"] intValue];
     return owner&&[row[@"kCGWindowIsOnscreen"] boolValue]&&getBox(row,out);
 }
+// This helper blocks on stdin without running an AppKit event loop. Query live AX focus.
+static bool focusedOwner(){
+    AXUIElementRef system=AXUIElementCreateSystemWide();
+    if(!system)return false;
+    CFTypeRef app=nullptr;
+    AXError result=AXUIElementCopyAttributeValue(system,kAXFocusedApplicationAttribute,&app);
+    CFRelease(system);
+    if(!app)return false;
+    pid_t focused=0;
+    bool match=result==kAXErrorSuccess&&CFGetTypeID(app)==AXUIElementGetTypeID()&&
+        AXUIElementGetPid((AXUIElementRef)app,&focused)==kAXErrorSuccess&&focused==owner;
+    CFRelease(app);
+    return match;
+}
 bool allowed(Pixel p,bool key){
     if(!AXIsProcessTrusted())return false;
     if(!target)return true;
     Box b;
     if(key){
-        if(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier!=owner)return false;
+        if(!focusedOwner())return false;
         for(NSDictionary* row in windows(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements))
             if([row[@"kCGWindowLayer"] intValue]==0 && [row[@"kCGWindowOwnerPID"] intValue]==owner)
                 return [row[@"kCGWindowNumber"] unsignedIntValue]==target;

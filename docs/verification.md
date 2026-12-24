@@ -4,7 +4,7 @@ Record commit, OS builds, CPU and GPU models, network medium, refresh rates, log
 
 ## Repeatable checks
 
-From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 runs TypeScript test imports through type stripping. A built helper is necessary for native checks.
+From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 runs TypeScript test imports through type stripping. A built helper is necessary for native checks. Run media diagnostics one at a time with no other Span stream active on either host. The sender and viewer need exclusive access to their fixed UDP ports.
 
 | Command | Observable result |
 |---|---|

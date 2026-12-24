@@ -26,7 +26,8 @@ bool copyFiles(std::istringstream&);
 void warp(Pixel);
 void releaseAll(){
     for(int k : keys) press(k,false);
-    for(int b : buttons) mouse(last,"up",b,0);
+    // Forced button release must never commit a pending accessibility action.
+    for(int b : buttons) mouse(last,"cancel",b,0);
     keys.clear(); buttons.clear();
 }
 bool run(std::istringstream& line){

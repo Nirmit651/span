@@ -78,6 +78,8 @@ A separate user-performed right-edge drop of the Mac counter with the picker clo
 
 On the repeat, the `5cd4f6b` helper and recognizer ran separately on the Mac against the same physical gesture. They rejected the move toward screen center and accepted the right-edge drop with the original window ID, unchanged size and a three-point inward release. The older packaged app remained connected without opening a viewer. This verifies physical gesture recognition in the diagnostic. Verify the capture offer, remote viewer, control and return together in the updated package.
 
+At `fea5f75` on Mac with `974777d` on Windows, a physical drag put the counter in the Windows viewer. Quartz reported the original at x=1511 on a 1512-point display. A separate picker trial with the original moved aside confirmed Ctrl+A and 735 from Windows. The native field and Windows viewer both showed 735. Count stayed at 1 after two clicks. Span checked the position too early, reported failure and lost the return location. The test required macOS Zoom to recover the original. The follow-up waits for matching Accessibility and Quartz bounds, retries restoration and uses Accessibility actions for standard controls. Test automatic return and button activation separately.
+
 ## Synthetic audio and video
 
 At `7439118`, [both CI jobs](https://github.com/Nirmit651/span/actions/runs/51245122975) detected generated tones and flashes. On Mac loopback the median audio-minus-video offset was +37 ms over five markers. A 200 ms injected delay moved the median to +232 ms. The first baseline marker was +592 ms. This tests software timing only.

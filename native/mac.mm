@@ -54,7 +54,7 @@ static id attribute(AXUIElementRef item,CFStringRef name){
     if(AXUIElementCopyAttributeValue(item,name,&result)!=kAXErrorSuccess)return nil;
     return CFBridgingRelease(result);
 }
-static bool matches(id item,Box box){
+static bool axFrame(id item,CGRect& rect){
     if(!item||CFGetTypeID((__bridge CFTypeRef)item)!=AXUIElementGetTypeID())return false;
     AXUIElementRef w=(__bridge AXUIElementRef)item;
     AXUIElementSetMessagingTimeout(w,0.3f);
@@ -64,9 +64,14 @@ static bool matches(id item,Box box){
     if(!pos||!size||CFGetTypeID((__bridge CFTypeRef)pos)!=AXValueGetTypeID()||
        CFGetTypeID((__bridge CFTypeRef)size)!=AXValueGetTypeID()||
        !AXValueGetValue((__bridge AXValueRef)pos,kAXValueTypeCGPoint,&p)||
-       !AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&s)||
-       fabs(p.x-box.x)>1||fabs(p.y-box.y)>1||fabs(s.width-box.w)>1||fabs(s.height-box.h)>1)return false;
+       !AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&s))return false;
+    rect={p,s};
     return true;
+}
+static bool matches(id item,Box box){
+    CGRect r;
+    return axFrame(item,r)&&fabs(r.origin.x-box.x)<=1&&fabs(r.origin.y-box.y)<=1&&
+        fabs(r.size.width-box.w)<=1&&fabs(r.size.height-box.h)<=1;
 }
 // AX doesn't expose a public Quartz window ID. Decline ambiguous matches.
 static id selectedWindow(AXUIElementRef app,Box box){
@@ -85,7 +90,12 @@ bool allowed(Pixel p,bool key){
     if(!AXIsProcessTrusted())return false;
     if(!target)return true;
     Box b;
-    if(!key&&!parked)return windowAt(p,b)==target;
+    if(!key&&!parked){
+        CGDirectDisplayID display;
+        uint32_t count=0;
+        return CGGetDisplaysWithPoint(CGPointMake(p.x,p.y),1,&display,&count)==kCGErrorSuccess&&
+               count&&windowAt(p,b)==target;
+    }
     // AppKit can list a small title-bar surface ahead of the actual key window.
     if(!bounds(b)||!focusedOwner())return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
@@ -108,20 +118,39 @@ bool prepareClick(Box box,Pixel){
     }
     return false;
 }
-static bool position(id item,CGPoint pos){
+static void position(id item,CGPoint pos){
     id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint,&pos));
-    return item&&value&&AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXPositionAttribute,(__bridge CFTypeRef)value)==kAXErrorSuccess;
+    if(item&&value)AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXPositionAttribute,(__bridge CFTypeRef)value);
+}
+// Accessibility accepts a move before WindowServer necessarily publishes the new frame.
+static bool settled(id item,CGPoint pos,bool corner){
+    for(int i=0;i<24;i++){
+        [NSThread sleepForTimeInterval:0.015];
+        Box b;
+        if(!bounds(b))continue;
+        bool near=corner ? (b.x>=pos.x-80&&b.y>=pos.y-160) :
+                           (fabs(b.x-pos.x)<=2&&fabs(b.y-pos.y)<=2);
+        if(near&&matches(item,b))return true;
+    }
+    return false;
+}
+static bool moveBack(id item,CGPoint pos){
+    if(!item)return false;
+    position(item,pos);
+    if(settled(item,pos,false))return true;
+    position(item,pos);
+    return settled(item,pos,false);
 }
 bool restoreWindow(Box box,int x,int y,int,int){
     if(!AXIsProcessTrusted()||parked)return false;
     id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
-    return position(selectedWindow((__bridge AXUIElementRef)application,box),CGPointMake(x,y));
+    return moveBack(selectedWindow((__bridge AXUIElementRef)application,box),CGPointMake(x,y));
 }
 static void unpark(){
     if(!parked)return;
     releaseAll();
     // This AX reference stays bound to the original even when minimized.
-    bool ok=position(parked,home);
+    bool ok=moveBack(parked,home);
     parked=nil;
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
 }
@@ -142,12 +171,11 @@ static bool park(){
     // AppKit may constrain part of the title bar to the display. Keep the window
     // restored so that single-window capture can continue drawing its contents.
     CGPoint corner=CGPointMake(CGRectGetMaxX(area)-1,CGRectGetMaxY(area)-1);
-    if(!position(w,corner))return false;
     parked=w;
     parkedPid=owner;
     home=CGPointMake(b.x,b.y);
-    Box moved;
-    if(!bounds(moved)||!matches(w,moved)||moved.x<corner.x-80||moved.y<corner.y-160){
+    position(w,corner);
+    if(!settled(w,corner,true)){
         unpark();
         return false;
     }
@@ -198,7 +226,67 @@ bool press(int k,bool down){
     return post(CGEventCreateKeyboardEvent(nullptr,k,down));
 }
 void warp(Pixel p){CGWarpMouseCursorPosition(CGPointMake(p.x,p.y));}
+// Some apps cannot hit-test a pointer outside all displays. Only inspect
+// geometry and roles inside the selected window, never control contents.
+static id childAt(AXUIElementRef parent,Pixel p,int depth,int& budget){
+    if(depth>4||budget<=0)return nil;
+    CFArrayRef values=nullptr;
+    if(AXUIElementCopyAttributeValues(parent,kAXChildrenAttribute,0,budget,&values)!=kAXErrorSuccess)return nil;
+    NSArray* children=CFBridgingRelease(values);
+    id found=nil;
+    for(id child in children){
+        if(--budget<0)return nil;
+        CGRect rect;
+        if(!axFrame(child,rect)||!CGRectContainsPoint(rect,CGPointMake(p.x,p.y)))continue;
+        if(found)return nil;
+        found=child;
+    }
+    if(!found)return nil;
+    return childAt((__bridge AXUIElementRef)found,p,depth+1,budget)?:found;
+}
+static id controlAt(Pixel p){
+    __attribute__((objc_precise_lifetime)) id app=CFBridgingRelease(AXUIElementCreateApplication(parkedPid));
+    AXUIElementRef application=(__bridge AXUIElementRef)app,hit=nullptr;
+    AXUIElementSetMessagingTimeout(application,0.25f);
+    AXUIElementCopyElementAtPosition(application,p.x,p.y,&hit);
+    id item=CFBridgingRelease(hit);
+    if(!item||CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)parked)||
+       CFEqual((__bridge CFTypeRef)item,application)){
+        int budget=32;
+        item=childAt((__bridge AXUIElementRef)parked,p,0,budget);
+    }
+    if(!item)return nil;
+    AXUIElementRef element=(__bridge AXUIElementRef)item;
+    id w=attribute(element,kAXWindowAttribute);
+    CGRect rect;
+    if(!w||!CFEqual((__bridge CFTypeRef)w,(__bridge CFTypeRef)parked)||!axFrame(item,rect)||
+       !CGRectContainsPoint(rect,CGPointMake(p.x,p.y)))return nil;
+    NSString* role=attribute(element,kAXRoleAttribute);
+    if([role isEqual:NSAccessibilityButtonRole]||[role isEqual:NSAccessibilityCheckBoxRole]||
+       [role isEqual:NSAccessibilityRadioButtonRole]||[role isEqual:NSAccessibilityTextFieldRole])return item;
+    return nil;
+}
 bool mouse(Pixel p,std::string op,int a,int b){
+    static id pending;
+    if(pending){
+        if(op=="move")return true;
+        if(a==0&&(op=="up"||op=="cancel")){
+            id pressed=pending;
+            pending=nil;
+            if(op=="cancel")return true;
+            id end=controlAt(p);
+            if(!end||!CFEqual((__bridge CFTypeRef)pressed,(__bridge CFTypeRef)end))return true;
+            AXUIElementRef element=(__bridge AXUIElementRef)pressed;
+            if([attribute(element,kAXRoleAttribute) isEqual:NSAccessibilityTextFieldRole])
+                return AXUIElementSetAttributeValue(element,kAXFocusedAttribute,kCFBooleanTrue)==kAXErrorSuccess;
+            return AXUIElementPerformAction(element,kAXPressAction)==kAXErrorSuccess;
+        }
+    }
+    if(op=="cancel")op="up";
+    if(parked&&op=="down"&&a==0&&flags==0){
+        pending=controlAt(p);
+        if(pending)return true;
+    }
     CGPoint pos=CGPointMake(p.x,p.y);
     if(op=="wheel"){
         auto e=CGEventCreateScrollWheelEvent(nullptr,kCGScrollEventUnitPixel,2,-b,-a);

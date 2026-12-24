@@ -345,7 +345,9 @@ async function workspace() {
     }
     deadline = setTimeout(() => {
       end()
-      warning('Stream timed out. Check LAN access and window visibility.')
+      warning(
+        'Stream timed out. Close other Span tests, check UDP 47622 and 47623 and restore the original window.',
+      )
     }, 20000)
     state()
     return current

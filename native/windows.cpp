@@ -65,7 +65,7 @@ bool mouse(Pixel p,std::string op,int a,int b){
     }else{
         DWORD down[]={MOUSEEVENTF_LEFTDOWN,MOUSEEVENTF_MIDDLEDOWN,MOUSEEVENTF_RIGHTDOWN};
         DWORD up[]={MOUSEEVENTF_LEFTUP,MOUSEEVENTF_MIDDLEUP,MOUSEEVENTF_RIGHTUP};
-        i.mi.dwFlags=op=="down"?down[a]:up[a];
+        i.mi.dwFlags=op=="down"?down[a]:up[a]; // Cancel also releases the native button.
     }
     return SendInput(1,&i,sizeof i)==1;
 }

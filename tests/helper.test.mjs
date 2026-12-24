@@ -51,3 +51,19 @@ test(
     assert.equal(Buffer.from(r.stdout.trim().split('files ')[1], 'hex').toString(), file)
   },
 )
+
+test(
+  'helper cancels pending clicks on reset, target change and focus loss',
+  {
+    skip: process.platform !== 'darwin',
+  },
+  () => {
+    const check = 'dist/check-release'
+    const build = spawnSync('clang++', ['-std=c++20', 'tests/helper-release.cpp', '-o', check], {
+      encoding: 'utf8',
+    })
+    assert.equal(build.status, 0, build.stderr)
+    const run = spawnSync(check, [], { encoding: 'utf8', timeout: 3000 })
+    assert.equal(run.status, 0, run.stderr)
+  },
+)

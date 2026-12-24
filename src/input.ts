@@ -199,18 +199,26 @@ export function usesMediaPort(sdp: string, port: number) {
   return candidates.length > 0 && candidates.every((m) => Number(m[1]) === port)
 }
 
-// ICE's mDNS names often fail on LANs with multicast isolation. We already
-// know the authenticated IPv4 endpoint. Keep only direct UDP candidates.
-export function directSDP(sdp: string, ip: string) {
+// Strip interface addresses on send. On receive substitute only the authenticated
+// TLS peer's IPv4 address, including when paired with an older mDNS client.
+export function directSDP(sdp: string, ip = '0.0.0.0') {
   return sdp
     .split('\r\n')
     .map((line) => {
+      if (line.startsWith('a=remote-candidates:')) return null
+      if (/^(o=|c=|a=rtcp:)/.test(line))
+        return line.replace(/IN IP[46] \S+$/, 'IN IP4 ' + (line.startsWith('o=') ? '0.0.0.0' : ip))
       if (!line.startsWith('a=candidate:')) return line
       const fields = line.split(' ')
-      if (fields[2]?.toLowerCase() !== 'udp' || fields[7] !== 'host' || fields[4].includes(':'))
+      if (
+        fields[2]?.toLowerCase() !== 'udp' ||
+        fields[6] !== 'typ' ||
+        fields[7] !== 'host' ||
+        fields[4].includes(':')
+      )
         return null
       fields[4] = ip
-      return fields.join(' ')
+      return fields.slice(0, 8).join(' ')
     })
     .filter((line) => line !== null)
     .join('\r\n')

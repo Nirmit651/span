@@ -1,4 +1,4 @@
-import { KeyState, locate, viewerPointer, type Action } from '../src/input.ts'
+import { directSDP, KeyState, locate, viewerPointer, type Action } from '../src/input.ts'
 import { observePulses, pulseSource } from './av.ts'
 const { send, listen } = window.span
 const video = document.querySelector('video')!
@@ -51,7 +51,9 @@ window.onpagehide = () => {
 async function negotiate() {
   const desc = sender ? await pc.createOffer() : await pc.createAnswer()
   pc.onicegatheringstatechange = () => {
-    if (pc.iceGatheringState === 'complete') send('signal', pc.localDescription!.toJSON())
+    if (pc.iceGatheringState !== 'complete') return
+    const { type, sdp } = pc.localDescription!
+    send('signal', { type, sdp: directSDP(sdp) })
   }
   await pc.setLocalDescription(desc)
 }

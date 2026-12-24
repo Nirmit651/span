@@ -14,6 +14,23 @@ test('media diagnostics require a UDP host and reject mixed ports', () => {
   assert.ok(!usesMediaPort('', 47622))
 })
 
+test('outgoing signaling omits addresses, mDNS names, related addresses and interface hints', () => {
+  const desc = [
+    'o=- 987 2 IN IP4 192.168.1.8',
+    'c=IN IP6 fd00::5',
+    'a=rtcp:9 IN IP4 192.168.1.8',
+    'a=candidate:1 1 udp 99 10.0.0.2 47622 typ host generation 0 network-id 2',
+    'a=candidate:2 1 udp 99 device.local 47622 typ host',
+    'a=candidate:3 1 udp 98 fd00::1 47622 typ host',
+    'a=candidate:4 1 udp 98 10.0.0.2 123 typ srflx raddr 10.0.0.3 rport 123',
+    'a=remote-candidates:1 10.0.0.4 47623',
+    'a=ice-ufrag:example',
+  ].join('\r\n')
+  const safe = directSDP(desc)
+  assert.doesNotMatch(safe, /10\.0\.|192\.168\.|fd00:|\.local|network-id/)
+  assert.match(safe, /a=ice-ufrag:example/)
+  assert.match(directSDP(safe, '192.168.1.9'), /udp 99 192\.168\.1\.9 47622 typ host/)
+})
 test('candidate routing only keeps direct IPv4 UDP hosts', () => {
   const s =
     'a=candidate:1 1 udp 55 abc.local 111 typ host\r\na=candidate:2 1 tcp 55 abc.local 123 typ host\r\n'

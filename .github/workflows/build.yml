@@ -42,7 +42,12 @@ jobs:
         timeout-minutes: 1
       - run: node node_modules/electron/install.js
         timeout-minutes: 4
+      - name: Verify decoded motion without a multicast DNS listener
+        if: runner.os == 'macOS'
+        run: node scripts/check-sockets.mjs
+        timeout-minutes: 2
       - run: npm run smoke
+        if: runner.os == 'Windows'
         timeout-minutes: 2
       - run: npm run av
         timeout-minutes: 2

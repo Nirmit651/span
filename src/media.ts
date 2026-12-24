@@ -20,6 +20,13 @@ import {
 } from 'electron'
 import { join } from 'node:path'
 export const mac = process.platform === 'darwin'
+// Span only loads bundled pages. Avoid Chromium's process-wide mDNS responder.
+// The renderer strips interface addresses before signaling (see directSDP).
+const disabled = app.commandLine.getSwitchValue('disable-features')
+app.commandLine.appendSwitch(
+  'disable-features',
+  [disabled, 'WebRtcHideLocalIpsWithMdns'].filter(Boolean).join(','),
+)
 export const avTest = process.argv.includes('--span-test') && process.argv.includes('--av-test')
 export function resources() {
   const rows = app.getAppMetrics()

@@ -37,6 +37,10 @@ At `4eb3890` the user reported successful Mac-to-Windows sharing and cross-devic
 - [ ] Resolve delayed Windows counter feedback while tucked away. One Mac viewer click changed 8 to 9, but the new count and field focus were first visible after unchecking placement. Keep Windows placement opt-in. Compare a moving WinForms fixture, a Chromium window and simultaneous source and receiver events before enabling it for every edge drop.
 - [x] Send Unicode text and PNG samples in both directions through the clipboard synchronizer over a confirmed TLS connection using in-memory clipboards. The separate OS clipboard tests run on disposable hosted machines.
 
+## Desktop pointer
+
+On `b67f350` at both ends, the user crossed the join in both directions and could click on the peer. The pointer jumped only when clicking. Both desktop-control directions were visible in the Mac status. The desktop portal omitted the button field on moves and the native command mapper refused the packet. At `f45dd24` the sender adds the field, and the receiver accepts an absent field on movement alone for compatibility. The regression test calls the real portal handlers and checks each generated movement before the first press. A separate test keeps control local when the peer leaves its pointer parked on the seam.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

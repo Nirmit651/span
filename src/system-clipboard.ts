@@ -62,4 +62,24 @@ export async function checkClipboard() {
   await sync.run({ content: { kind: 'text', value: text }, seq: 2, seen: 1 })
   if ((await clipboard.readText()) !== text) throw Error('Native text write failed')
   console.log('Verified OS Unicode text and PNG writes, reads and echo suppression')
+  // Exercise the OS-native privacy marker alongside real text. Only test runners
+  // have a disposable clipboard. Do not print the clipboard contents on failure.
+  const marker =
+    process.platform === 'darwin'
+      ? 'org.nspasteboard.ConcealedType'
+      : 'ExcludeClipboardContentFromMonitorProcessing'
+  await clipboard.write([
+    new ClipboardItem({
+      'text/plain': new Blob(['disposable'], { type: 'text/plain' }),
+      ['electron application/osclipboard;format="' + marker + '"']: new Blob([
+        new Uint8Array([1, 0, 0, 0]),
+      ]),
+    }),
+  ])
+  if ((await sync.read()) !== null) throw Error('OS privacy marker unavailable')
+  await sync.run()
+  await sync.run({ content: { kind: 'text', value: 'incoming' }, seq: 3, seen: 1 })
+  if (sent || (await clipboard.readText()) !== 'disposable')
+    throw Error('Protected copy changed or sent')
+  console.log('Verified native privacy marker prevents sending and overwriting')
 }

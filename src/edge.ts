@@ -44,7 +44,8 @@ export class Control {
   parked = false
   private clickError = ''
   busy = () => false
-  viewing = () => false
+  viewerId = () => 0
+  returnHint = (_ready: boolean) => {}
   constructor(link: Link) {
     this.link = link
     this.helper.stdin.on('error', () => this.fail())
@@ -101,12 +102,12 @@ export class Control {
         !this.link.online ||
         this.portal ||
         this.receiving ||
-        (this.busy() && !this.viewing()) ||
+        (this.busy() && !this.viewerId()) ||
         Date.now() < this.cooldown ||
-        (!this.allow && !this.shareDrag && !this.viewing())
+        (!this.allow && !this.shareDrag && !this.viewerId())
       )
         return
-      if (this.shareDrag || this.viewing()) this.write('probe')
+      if (this.shareDrag || this.viewerId()) this.write('probe')
       else this.cross(screen.getCursorScreenPoint())
     }, 16)
   }
@@ -154,31 +155,36 @@ export class Control {
   detect([x, y, down, id, wx, wy, width, height]: number[]) {
     if (
       !this.link.online ||
-      (!this.shareDrag && !this.viewing()) ||
+      (!this.shareDrag && !this.viewerId()) ||
       this.portal ||
       this.receiving ||
-      (this.busy() && !this.viewing())
+      (this.busy() && !this.viewerId())
     )
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
     const scale = this.monitor.scaleFactor
+    const wasReady = this.drag.ready
+    const viewer = this.viewerId()
     const drop = this.drag.sample(
       {
         point: p,
         down: !!down,
         id,
         origin: { x: wx, y: wy },
+        grab: { x: (x - wx) / (mac ? 1 : scale), y: (y - wy) / (mac ? 1 : scale) },
         width,
         height,
         scale: mac ? 1 : scale,
-        title: y >= wy && y - wy <= (mac ? 64 : 64 * scale),
+        title: (!viewer || id === viewer) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
       },
       this.bounds,
       this.side,
       this.peerDisplay,
       this.alignment,
       !mac,
+      viewer,
     )
+    if (viewer && wasReady !== this.drag.ready) this.returnHint(this.drag.ready)
     if (down || drop) this.crossing = 0
     if (drop) {
       this.cooldown = Date.now() + 800
@@ -310,6 +316,7 @@ export class Control {
       }
       this.changed()
     }
+    if (this.drag.ready) this.returnHint(false)
     this.drag.cancel()
     this.cooldown = Date.now() + 1000
   }

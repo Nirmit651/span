@@ -72,15 +72,27 @@ bool mouse(Pixel p,std::string op,int a,int b){
 void probe(){
     POINT p={};GetCursorPos(&p);
     const bool down=bool(GetAsyncKeyState(VK_LBUTTON)&0x8000);
+    static bool held=false;
     static HWND moving=nullptr;
+    static DWORD owner=0;
     HWND w=GetAncestor(WindowFromPoint(p),GA_ROOT);
-    // Snap previews can obscure the dragged title bar. Follow the active move loop.
-    GUITHREADINFO gui={sizeof(GUITHREADINFO)};
-    if(down&&GetGUIThreadInfo(0,&gui)&&gui.hwndMoveSize)
-        moving=GetAncestor(gui.hwndMoveSize,GA_ROOT);
-    if(moving&&moving==GetForegroundWindow())w=moving;
-    if(!down)moving=nullptr;
-    RECT r={};GetWindowRect(w,&r);
+    if(down&&!held){
+        moving=w;
+        owner=0;
+        GetWindowThreadProcessId(moving,&owner);
+    }
+    // Keep the original title bar through the release sample, even under Snap overlays.
+    if(held||down){
+        GUITHREADINFO gui={sizeof(GUITHREADINFO)};
+        DWORD pid=0;
+        if(!owner||!GetWindowThreadProcessId(moving,&pid)||owner!=pid||
+           (GetGUIThreadInfo(0,&gui)&&gui.hwndMoveSize&&
+            GetAncestor(gui.hwndMoveSize,GA_ROOT)!=moving))moving=nullptr;
+        w=moving;
+    }
+    held=down;
+    RECT r={};
+    if(!GetWindowRect(w,&r))w=nullptr;
     std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<down
         <<" "<<reinterpret_cast<uintptr_t>(w)<<" "<<r.left<<" "<<r.top
         <<" "<<r.right-r.left<<" "<<r.bottom-r.top<<std::endl;

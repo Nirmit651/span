@@ -113,3 +113,27 @@ test('viewer placement stays in the receiving work area on every side', () => {
     height: 600,
   })
 })
+
+test('only the active viewer can return by dragging partway across the join', () => {
+  function gesture(id, side, start, middle, end, y = 400) {
+    const tracker = new WindowDrag()
+    function step(x, down) {
+      const p = probe(x, y, down)
+      p.grab = { x: 250, y: 10 }
+      p.origin.x = (x - 250) * p.scale + 600 // different physical display origin
+      return tracker.sample(p, bounds, side, remote, 'center', true, id)
+    }
+    step(start, true)
+    step(middle, true)
+    const hint = tracker.ready
+    const drop = step(end, false)
+    assert.equal(tracker.ready, false)
+    return [hint, !!drop]
+  }
+  assert.deepEqual(gesture(31, 'left', -400, -890, -890), [true, true])
+  assert.deepEqual(gesture(31, 'right', -600, -120, -120), [true, true])
+  assert.deepEqual(gesture(31, 'right', -600, -120, -200), [true, false])
+  assert.deepEqual(gesture(31, 'right', -175, -120, -120), [false, false])
+  assert.deepEqual(gesture(32, 'right', -600, -120, -120), [false, false])
+  assert.deepEqual(gesture(31, 'right', -600, -120, -120, 20), [false, false])
+})

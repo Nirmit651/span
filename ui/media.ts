@@ -117,6 +117,8 @@ async function start(data: any) {
 }
 listen(async (op, data) => {
   try {
+    if (op === 'returnHint')
+      document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
     if (op === 'verifyPattern') verifyPattern = true
     if (op === 'access') {
       controlEnabled = data === true

@@ -225,11 +225,16 @@ async function workspace() {
     files.offer(paths)
   }
   control.busy = () => !!video
-  control.viewing = () => !!video && !video.sender
+  let viewerId = 0
+  control.viewerId = () => viewerId
+  control.returnHint = (ready) => {
+    if (viewerId) video?.wc.send('update', 'returnHint', ready)
+  }
   function finish(notify = true) {
     const old = video
     if (!old) return
     video = undefined
+    viewerId = 0
     arrival = undefined
     parkOnDisplay = false
     control.drag.cancel()
@@ -336,6 +341,7 @@ async function workspace() {
     current.w.on('minimize', () => link.send('pause', { token, value: true }))
     current.w.on('restore', () => link.send('pause', { token, value: false }))
     if (!source) {
+      viewerId = Number(current.w.getMediaSourceId().split(':')[1])
       const requestSize = () => {
         if (current === video && !current.w.isMinimized()) current.wc.send('update', 'measureVideo')
       }
@@ -408,7 +414,7 @@ async function workspace() {
     const generation = shareGeneration
     try {
       if (video) {
-        if (!video.sender && Number(video.w.getMediaSourceId().split(':')[1]) === id) finish()
+        if (control.viewerId() === id) finish()
         return
       }
       if (!control.shareDrag) return

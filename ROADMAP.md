@@ -47,6 +47,20 @@ On both physical computers, `abb26c5` launched, paired with matching codes and e
 
 In the physical retest of `abb26c5`, the user confirmed smoother short movements in both directions but reported jumps on long swipes and occasional jumps during fine Mac-to-Windows adjustments. The next test should include a full-width sweep, reversal mid-swipe, precision aiming at a small target and a click immediately after movement on both computers.
 
+`5e5b94a` retains fractional Mac input, reduces amplification for small Mac corrections and spaces out large incoming jumps. The first hosted test exited when its popup closed and skipped its receiver assertions. `39f6980` fixed the test lifecycle. `15a6329` added repeated timing. The Windows 4 ms interval was often taking about 16 ms per step. `cc29ca6` uses a private timer on Windows.
+
+The local `npm run pointer` diagnostic injected simulated packets into the Electron receiver on each physical computer and intercepted the commands before OS input. Times in ms cover one burst of eight packets per trial. Percentiles and maximum exclude the first burst. Network, OS injection, monitor refresh and human input are outside this measurement.
+
+| Computer and build | First | Median of 40 | p95 | Max |
+|---|---:|---:|---:|---:|
+| Windows `15a6329` run 1 | 56 | 62 | 64 | 64 |
+| Windows `15a6329` run 2 | 46 | 63 | 64 | 64 |
+| Windows `cc29ca6` run 1 | 54 | 18 | 18 | 18 |
+| Windows `cc29ca6` run 2 | 42 | 18 | 18 | 18 |
+| Mac `cc29ca6` | 19 | 18 | 19 | 47 |
+
+The first updated Windows run reported an Electron network-service restart. Both checks finished. [Hosted checks for cc29ca6](https://github.com/Nirmit651/span/actions/runs/51534229605) passed on Windows and macOS, including receiver pacing, click order and cancellation. Physical cross-device smoothness remains a separate acceptance gate.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

@@ -8,7 +8,7 @@ From each checkout run `npm ci`, then `npm run build` before any tests. Node 24 
 
 | Command | Observable result |
 |---|---|
-| `npm run pointer` | Run the Electron receiver with simulated packets. Check the burst completion time and the confirmation of movement, click ordering and cancellation. This intercepts commands before OS injection. No peer, cursor movement or Accessibility grant is required. |
+| `npm run pointer` | Run the Electron receiver with simulated packets. Check the first burst separately, then p50, p95 and maximum for 40 alternating bursts of eight updates. Each burst should produce four steps. This checks click ordering and cancellation and intercepts commands before OS injection. It excludes network and display latency. No peer, cursor movement or Accessibility grant is required. |
 | `npm test` | TLS peers refuse data before confirmation, reject a wrong identity, reconnect and expire a silent connection. Other tests cover framing, coordinate mapping, invalid input, clipboard conflicts, file cancellation, path safety and helper EOF. Hosted runners alone exercise the actual file clipboard to avoid replacing local contents. |
 | `npm run smoke` | Two isolated local peers pair over TLS and negotiate WebRTC. Check for verified candidate ports 47622 and 47623, first-frame notification and changing stripe positions at 1920×1080. Record the failing stage if the test times out. |
 | `npm run av` | Local WebRTC test with synthetic motion, flashes and tones. Requires at least five matching audio and video markers. Repeat with `npm run av -- --delay-audio` for a 200 ms sender audio delay. Compare medians and retain startup outliers. |

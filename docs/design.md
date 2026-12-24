@@ -12,6 +12,8 @@ Discovery sends private IPv4 broadcasts only while looking for a connection. A l
 
 ### Desktop pointer
 
+On the physical PC a 4 ms JavaScript interval often ran about every 16 ms. Windows now uses a private [high-resolution waitable timer](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createwaitabletimerexw) in the helper. One request schedules one wakeup. A receiver uses it only while smoothing a move. A sender uses it to sample the mouse. The helper handles commands serially, so a new button event can wait for the current tick. A timer failure releases control and the next crossing uses ordinary timers. No system timer period or mouse preferences are changed.
+
 While the local controller has focus, Span requests a native position every 4 ms with at most one request outstanding. This interval is a scheduling target. A stalled helper releases control after 500 ms. Span checks the position after recentering to avoid counting the previous sample twice. A Mac sender keeps fractional Quartz points. For small adjustments on a larger Windows display, one point of travel maps to one logical pixel. From one to six points per sample, the gain blends into proportional screen travel. Neither system's pointer settings change.
 
 The receiver applies corrections of up to two logical pixels immediately. Larger movements take two to four timer ticks. Each tick advances toward the newest destination, so delayed network packets cannot queue up an entire swipe. This trades some latency for steadier movement. Before a button, key or wheel event, Span finishes the pending move. On release or disconnect it discards that move. Individual-window control uses its original direct input path.

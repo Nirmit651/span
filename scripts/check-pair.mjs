@@ -12,7 +12,9 @@ const link = new Link(await identity())
 const motion = process.argv.includes('--motion')
 const sent = [],
   arrivals = []
-const samples = 750
+const phases = ['baseline', 'echo', 'paced', 'echo', 'baseline']
+const length = 400
+const samples = phases.length * length
 let probeTimer
 const root = mkdtempSync(join(tmpdir(), 'span-check-'))
 const path = join(root, 'pattern.bin')
@@ -125,6 +127,12 @@ link.onData = ({ op, data }) => {
       data?.i === arrivals.length
     ) {
       arrivals.push(performance.now())
+      const phase = phases[Math.floor(data.i / length)]
+      if (phase === 'echo') link.send('ping')
+      if (data.i % length === 0) {
+        clearInterval(probeTimer)
+        if (phase === 'paced') probeTimer = setInterval(() => link.send('ping'), 12)
+      }
       if (arrivals.length === samples)
         link.send(
           'motion-result',
@@ -139,10 +147,8 @@ link.onData = ({ op, data }) => {
       data.length === samples &&
       data.every((n, i) => Number.isFinite(n) && n >= 0 && n <= 120000 && (!i || n >= data[i - 1]))
     ) {
-      for (const [name, times] of [
-        ['Sent', sent],
-        ['Received', data],
-      ]) {
+      for (const [i, name] of phases.entries()) {
+        const times = data.slice(i * length, (i + 1) * length)
         const gaps = times
           .slice(1)
           .map((t, i) => t - times[i])

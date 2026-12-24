@@ -9,6 +9,8 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] The user confirmed shared clipboard and successful image copying. The direction and coverage of other file types were not reported.
 - [ ] Direct cross-edge file dragging failed in the user trial. The current workflow still requires accepting the transfer and starting a second drag. Keep single-gesture native drag and app-specific audio routing open.
 
+[Both hosted jobs for 956c107 passed](https://github.com/Nirmit651/span/actions/runs/51671177810). The physical Mac passed 56 tests with two hosted-only skips, including the helper coordinate remap check. The separate AppKit test detected a bare surface and verified checkbox state. A direct local click paused the silent browser fixture and Space resumed it. The staged Mac bundle passed signature verification and the Windows PC extracted all seven icon sizes. On the physical PC 50 tests passed, five failed and three were skipped. The native helper test passed separately on retry. Four local TLS tests rejected a certificate mismatch. Leave pinning and security protections enabled.
+
 ## Completed checks
 
 - [x] Review the reference implementations, licensing and supported capture and drag APIs. R-ShareMouse review was limited to available indexed source.

@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Span browser playback test</title>
+  <style>
+    body {
+      margin: 0;
+      background: #082f2c;
+      color: white;
+      font: 20px system-ui;
+      text-align: center;
+    }
+    video {
+      display: block;
+      width: 100%;
+      height: 68vh;
+      object-fit: cover;
+      cursor: pointer;
+    }
+    output {
+      display: block;
+      margin-top: 1em;
+      font-size: 1.4em;
+    }
+  </style>
+  <video muted autoplay playsinline></video>
+  <output>Starting test</output>
+  <p>Click the moving picture to pause or resume. Press Space to compare.</p>
+  <script>
+    const video = document.querySelector('video')
+    const statusLine = document.querySelector('output')
+    const canvas = document.createElement('canvas')
+    canvas.width = 960
+    canvas.height = 540
+    const ctx = canvas.getContext('2d')
+    let clicks = 0,
+      keys = 0
+    function paint(t) {
+      ctx.fillStyle = '#0b8376'
+      ctx.fillRect(0, 0, 960, 540)
+      ctx.fillStyle = '#44cfb2'
+      ctx.fillRect(430 + 320 * Math.sin(t / 500), 0, 100, 540)
+      requestAnimationFrame(paint)
+    }
+    paint(0)
+    function update() {
+      statusLine.textContent =
+        (video.paused ? 'Paused' : 'Playing') + ' · Clicks ' + clicks + ' · Space ' + keys
+    }
+    function toggle() {
+      if (video.paused) video.play().catch(() => (statusLine.textContent = 'Playback unavailable'))
+      else video.pause()
+    }
+    video.onplay = video.onpause = update
+    video.onclick = () => {
+      clicks++
+      toggle()
+    }
+    window.onkeydown = (event) => {
+      if (event.code !== 'Space' || event.repeat) return
+      event.preventDefault()
+      keys++
+      toggle()
+    }
+    video.srcObject = canvas.captureStream(30)
+  </script>
+</html>

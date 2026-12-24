@@ -63,6 +63,21 @@ The first updated Windows run reported an Electron network-service restart. Both
 
 The physical Mac running `5e5b94a` reported Screen Recording and Accessibility available after relaunch. It rediscovered the Windows PC running `cc29ca6`. Both temporary sessions displayed matching codes, connected and enabled keyboard and mouse with clipboard and window dragging off. The independent TLS loopback regression sends 160 motion updates per direction, including a reversal followed by a click and release, without moving an OS cursor.
 
+### Mac to Windows movement under jitter
+
+With the previous timer fix, the user reported smoother Windows-to-Mac movement and occasional jumps. Both small corrections and long sweeps still jumped in the other direction. A six-point Mac displacement was producing 10.16 Windows pixels in one sample but only 6 pixels in six samples. The linear map in `bd5b6d7` removed that dependency. A regression repeats an outward stroke and fractional return 30 times.
+
+The first LAN diagnostic sent 750 synthetic packets. No Mac send gap exceeded 9.7 ms. On Windows, 409 arrival gaps were under 1 ms and the longest reached 163.4 ms. A 2,000-packet repeat showed gaps of roughly 90 ms recurring about every 524 ms. Immediate replies, periodic replies and a separate Mac responsive-data socket experiment did not consistently remove the gaps. The cause remains unconfirmed.
+
+The following values are the largest simulated movement in one 120 Hz frame, in pixels. Both passes use the same 2,000-packet trace with synthetic sweeps and a 4.45 ms receiver tick. These numbers exclude the physical trackpad, native cursor and display.
+
+| Sweep speed | Previous receiver | With sender intervals |
+|---|---:|---:|
+| 150 px/s | 16.0 | 2.7 |
+| 1,500 px/s | 76.6 | 26.6 |
+
+[Hosted checks](https://github.com/Nirmit651/span/actions/runs/51660391680) passed on both systems. A 96 ms synthetic burst was spread over 14 outputs. The receiver can still pause while it waits for fresh data. Retest fine aiming, long sweeps, quick reversals, stop latency and clicking after a sweep on the actual machines.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

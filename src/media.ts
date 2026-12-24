@@ -1,6 +1,6 @@
 import { Link, identity } from './link.ts'
 import { spawn } from 'node:child_process'
-import { command, directSDP, resizeCommand, isEditShortcut } from './input.ts'
+import { command, directSDP, resizeCommand, isEditShortcut, keyboardCode } from './input.ts'
 import { networkInterfaces } from 'node:os'
 import {
   app,
@@ -43,7 +43,7 @@ export function panel(file: string, options: Electron.BrowserWindowConstructorOp
     // Keep Edit menu accelerators from consuming shortcuts intended for the peer.
     w.webContents.on('before-input-event', (_, input) => {
       w.webContents.setIgnoreMenuShortcuts(
-        isEditShortcut(input.code, mac ? input.meta : input.control),
+        isEditShortcut(keyboardCode(input), mac ? input.meta : input.control),
       )
     })
   }
@@ -82,6 +82,7 @@ export function mediaPanel(
   source?: Electron.DesktopCapturerSource | Electron.WebFrameMain,
   audio = false,
   synthetic = false,
+  position?: Electron.Rectangle,
 ) {
   const sender = !!source || synthetic
   const w = panel('media', {
@@ -90,6 +91,7 @@ export function mediaPanel(
     acceptFirstMouse: !sender,
     width: 1024,
     height: 630,
+    ...position,
     minWidth: 460,
     minHeight: 260,
     backgroundColor: '#101519',
@@ -155,13 +157,9 @@ export async function smoke(native: boolean) {
   }
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
     client = mediaPanel()
-  const verifyInput =
-    native &&
-    !mac &&
-    process.env.GITHUB_ACTIONS === 'true' &&
-    process.argv.includes('--check-input')
+  const verifyInput = (native || frame) && process.argv.includes('--check-input')
   let testingInput = false
-  const helper = verifyInput ? spawn(join(__dirname, 'input.exe')) : undefined
+  const helper = verifyInput ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
   helper?.on('error', () => finish(1, 'Could not start input helper'))
   helper?.stdout.on('data', (chunk) => {
     if (chunk.toString().includes('blocked')) finish(1, 'Input rejected on test window')
@@ -169,12 +167,13 @@ export async function smoke(native: boolean) {
   })
   a.onData = (p) => {
     if (p.op === 'signal') return host.signal(p.data)
-    if (!helper || !fixture.isFocused()) return finish(1, 'Fixture lost focus')
+    const activation = frame && p.op === 'input' && p.data.type === 'down' && client.w.isFocused()
+    if (!helper || (!fixture.isFocused() && !activation)) return finish(1, 'Fixture lost focus')
     const cmd =
       p.op === 'resize'
         ? resizeCommand(p.data)
         : p.op === 'input'
-          ? command(p.data, false, false)
+          ? command(p.data, false, mac)
           : undefined
     if (!cmd) return finish(1, 'Bad test input')
     helper.stdin.write(cmd + '\n')
@@ -191,21 +190,25 @@ export async function smoke(native: boolean) {
     console.log('Verified movement of the decoded test pattern')
     testingInput = true
     helper.stdin.write('target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\n')
+    fixture.show()
     fixture.focus()
     const width = fixture.getBounds().width
     fixture.once('resize', () => {
       if (fixture.getBounds().width >= width) return finish(1, 'Fixture did not shrink')
       console.log('Verified native fixture resize over TLS')
-      fixture.webContents.send('update', 'test-input')
+      if (frame) client.w.focus()
+      setTimeout(() => fixture.webContents.send('update', 'test-input'), 150)
     })
-    b.send('resize', [width - 70, 530])
+    setTimeout(() => b.send('resize', [width - 70, 530]), 150)
   }
   ipcMain.on('send', ({ sender }, op, data) => {
     if (finished) return
     if (sender === fixtureContents) {
       if (!testingInput || !helper) return
       if (op === 'field') {
-        for (const type of ['move', 'down', 'up']) b.send('input', { ...data, type, button: 0 })
+        // In frame mode the viewer covers the fixture. Only the primary click can raise it.
+        b.send('input', { ...data, type: 'down', button: 0 })
+        setTimeout(() => b.send('input', { ...data, type: 'up', button: 0 }), 200)
       }
       if (op === 'clicked') {
         for (const down of [true, false]) b.send('input', { type: 'key', code: 'KeyX', down })

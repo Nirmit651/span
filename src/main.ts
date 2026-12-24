@@ -1,4 +1,5 @@
 import { lanTest } from './lan-test.ts'
+import { viewerBounds, type Drop } from './drag.ts'
 import { alignments } from './layout.ts'
 import { canForwardInput, directSDP, sides, resizeCommand } from './input.ts'
 import {
@@ -98,6 +99,7 @@ async function workspace() {
   })
   let video: ReturnType<typeof mediaPanel> | undefined
   let shareGeneration = 0
+  let arrival: number | undefined
   let token = '',
     status = '',
     warn = '',
@@ -165,6 +167,7 @@ async function workspace() {
       side: control.side,
       control: control.allow,
       drag: control.shareDrag,
+      directDrag: control.directDrag,
       clip: localClip,
       input: controlWindow,
       resize: resizeWindow,
@@ -225,6 +228,8 @@ async function workspace() {
     const old = video
     if (!old) return
     video = undefined
+    arrival = undefined
+    control.drag.cancel()
     clearTimeout(deadline)
     clearInterval(watch)
     if (notify) link.send('stop', { token })
@@ -239,7 +244,7 @@ async function workspace() {
   }
   function panic() {
     shareGeneration++
-    control.allow = control.shareDrag = controlWindow = resizeWindow = false
+    control.allow = control.shareDrag = control.directDrag = controlWindow = resizeWindow = false
     control.release()
     control.write('reset')
     control.advertise()
@@ -286,11 +291,20 @@ async function workspace() {
     }
   }
   setInterval(() => void sync(), 650)
-  function openVideo(id: string, source?: Electron.DesktopCapturerSource, audio = false) {
+  function openVideo(
+    id: string,
+    source?: Electron.DesktopCapturerSource,
+    audio = false,
+    along?: number,
+  ) {
     shareGeneration++
     control.release()
     token = id
-    const current = (video = mediaPanel(source, audio))
+    const position =
+      !source && typeof along === 'number' && along >= 0 && along <= 1
+        ? viewerBounds(control.monitor.workArea, control.side, along)
+        : undefined
+    const current = (video = mediaPanel(source, audio, false, position))
     if (source) control.target(Number(source.id.split(':')[1]))
     status = source
       ? 'Sharing one window' + (audio ? ' and all system audio' : '')
@@ -339,13 +353,16 @@ async function workspace() {
         w.getTitle() !== 'Span test pattern',
     )
   }
-  async function share(request: {
-    id: string
-    name: string
-    audio?: boolean
-    input?: boolean
-    resize?: boolean
-  }) {
+  async function share(
+    request: {
+      id: string
+      name: string
+      audio?: boolean
+      input?: boolean
+      resize?: boolean
+    },
+    drop?: Drop,
+  ) {
     const peer = link.peer
     if (!link.online || video || !peer) return
     const generation = ++shareGeneration
@@ -356,7 +373,16 @@ async function workspace() {
         return warning('Window unavailable. Restore it and check Screen Recording.')
       if (source.name !== request.name)
         return warning('The window title changed. Choose the window again before sharing.')
+      if (drop && !control.shareDrag) return
+      if (drop && control.directDrag && (!control.available || !shortcut || !permissions())) {
+        control.shareDrag = control.directDrag = false
+        return warning('Window dragging stopped. Check permissions and the emergency shortcut.')
+      }
       openVideo(randomUUID(), source, request.audio === true)
+      if (drop) {
+        arrival = drop.along
+        control.write('restore ' + Math.round(drop.origin.x) + ' ' + Math.round(drop.origin.y))
+      }
       controlWindow = request.input === true && control.available && shortcut
       resizeWindow = request.resize === true && control.available && shortcut
       state()
@@ -365,17 +391,26 @@ async function workspace() {
     }
   }
   let prompting = false
-  control.offer = async (id) => {
+  control.offer = async (drop) => {
+    const { id } = drop
     if (prompting) return
     prompting = true
     const generation = shareGeneration
     try {
-      if (video && Number(video.w.getMediaSourceId().split(':')[1]) === id) return finish()
+      if (video) {
+        if (!video.sender && Number(video.w.getMediaSourceId().split(':')[1]) === id) finish()
+        return
+      }
+      if (!control.shareDrag) return
       const source = (await sources()).find(
         (s) => Number(s.id.split(':')[1]) === id && !excluded(s.id),
       )
-      if (!source || video || !link.online || generation !== shareGeneration) return
+      if (video || !link.online || !control.shareDrag || generation !== shareGeneration) return
+      if (!source)
+        return warning('Window unavailable. Check Screen Recording or choose a window manually.')
       const peer = link.peer
+      if (control.directDrag && control.available && shortcut)
+        return await share({ id: source.id, name: source.name, input: true }, drop)
       const result = await dialog.showMessageBox({
         message: 'Share ' + source.name + ' with the paired device?',
         buttons: ['Cancel', 'Share window'],
@@ -391,7 +426,7 @@ async function workspace() {
         link.peer === peer &&
         generation === shareGeneration
       )
-        await share({ id: source.id, name: source.name, input: result.checkboxChecked })
+        await share({ id: source.id, name: source.name, input: result.checkboxChecked }, drop)
     } catch {
       warning('Unable to identify this window. Try Share a window.')
     } finally {
@@ -416,7 +451,7 @@ async function workspace() {
       if (d.type === 'offer') {
         if (video || control.receiving || control.portal)
           return link.send('stop', { token: data.token })
-        openVideo(data.token).signal(d)
+        openVideo(data.token, undefined, false, data.along).signal(d)
       } else if (d.type === 'answer' && video?.sender && data.token === token) {
         video.signal(d)
         announceControl()
@@ -468,7 +503,7 @@ async function workspace() {
       (op === 'resize' && !video.sender) ||
       (op === 'input' && canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
     )
-      link.send(op, { token, value: data })
+      link.send(op, { token, value: data, along: op === 'signal' ? arrival : undefined })
     if (op === 'warning') warning(data)
     if (op === 'metrics') {
       if (data.frames > 0) clearTimeout(deadline)
@@ -572,7 +607,31 @@ async function workspace() {
         control.release()
         control.advertise()
       }
-      if (op === 'drag') control.shareDrag = !!data
+      if (op === 'drag') {
+        const attempt = ++shareGeneration
+        control.drag.cancel()
+        control.directDrag = control.shareDrag = false
+        if (data === true) {
+          const peer = link.peer
+          const canControl = control.available && shortcut && permissions()
+          const choice = await dialog
+            .showMessageBox(desk, {
+              message: 'What should happen when you drop a window at the paired edge?',
+              detail: canControl
+                ? 'Direct sharing lets this computer’s paired device see and control every window you drag across until disconnect. System audio stays off.'
+                : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.',
+              buttons: canControl
+                ? ['Cancel', 'Ask each time', 'Share and allow control']
+                : ['Cancel', 'Ask each time'],
+              defaultId: 1,
+              cancelId: 0,
+            })
+            .catch(() => ({ response: 0 }))
+          if (attempt !== shareGeneration || !link.online || link.peer !== peer) return state()
+          control.directDrag = canControl && choice.response === 2 && control.available
+          control.shareDrag = choice.response === 1 || control.directDrag
+        }
+      }
       if (op === 'side' && sides.includes(data)) {
         control.release()
         saved.side = control.side = data

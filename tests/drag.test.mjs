@@ -1,0 +1,80 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { WindowDrag, viewerBounds } from '../src/drag.ts'
+
+const bounds = { x: -1000, y: 0, width: 1000, height: 800 }
+const remote = { width: 600, height: 400, side: 'left', scale: 1, alignment: 'center' }
+function probe(x, y, down = true) {
+  return {
+    point: { x, y },
+    origin: { x: (x - 100) * 1.5, y: (y - 10) * 1.5 },
+    down,
+    id: 31,
+    title: true,
+    scale: 1.5,
+    width: 750,
+    height: 450,
+  }
+}
+for (const [side, x, y] of [
+  ['left', -1000, 400],
+  ['right', -1, 400],
+  ['top', -500, 0],
+  ['bottom', -500, 799],
+]) {
+  test('share once on release at ' + side + ' with scaled native coordinates', () => {
+    const tracker = new WindowDrag()
+    const start = probe(-500, 400)
+    const sample = (p) => tracker.sample(p, bounds, side)
+    assert.equal(sample(start), undefined)
+    assert.equal(sample(probe(x, y)), undefined)
+    assert.deepEqual(sample(probe(x, y, false)), { id: 31, origin: start.origin, along: 0.5 })
+    assert.equal(sample(probe(x, y, false)), undefined)
+  })
+}
+
+test('file drags, clicks, resizes, snap, switching windows and cancelled drags stay local', () => {
+  const begin = probe(-500, 400),
+    edge = probe(-1, 400),
+    end = probe(-1, 400, false)
+  for (const gesture of [
+    [{ ...begin, title: false }, edge, end],
+    [begin, { ...edge, origin: begin.origin }, { ...end, origin: begin.origin }],
+    [begin, { ...edge, id: 32 }, edge, end],
+    [begin, { ...edge, width: 801 }, end],
+    [begin, edge, { ...end, height: 700 }],
+    [begin, end],
+    [begin, edge, probe(-30, 400, false)],
+    [probe(-20, 400), edge, end],
+    [begin, probe(-50, 400), null, end],
+  ]) {
+    const tracker = new WindowDrag()
+    for (const p of gesture) {
+      if (!p) tracker.cancel()
+      else assert.equal(tracker.sample(p, bounds, 'right'), undefined)
+    }
+  }
+})
+test('only release along the configured overlap can offer a window', () => {
+  const tracker = new WindowDrag()
+  function offer(y) {
+    const sample = (p) => tracker.sample(p, bounds, 'right', remote, 'center')
+    sample(probe(-800, y))
+    sample(probe(-40, y))
+    return sample(probe(-1, y, false))
+  }
+  assert.equal(offer(100), undefined)
+  assert.equal(offer(300).along, 0.25)
+})
+
+test('viewer placement stays in the receiving work area on every side', () => {
+  const area = { x: -1680, y: 30, width: 1680, height: 1020 }
+  assert.deepEqual(viewerBounds(area, 'left', 0.25), { x: -1680, y: 261, width: 1024, height: 630 })
+  assert.deepEqual(viewerBounds(area, 'right', 1), { x: -1024, y: 420, width: 1024, height: 630 })
+  assert.deepEqual(viewerBounds(area, 'top', 0), { x: -1680, y: 30, width: 1024, height: 630 })
+  assert.deepEqual(viewerBounds(area, 'bottom', 1), { x: -1024, y: 420, width: 1024, height: 630 })
+  assert.deepEqual(viewerBounds({ ...bounds, height: 600 }, 'bottom', 0.1), {
+    ...bounds,
+    height: 600,
+  })
+})

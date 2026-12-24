@@ -259,7 +259,9 @@ function render(s: any) {
       ? 'Stop sharing before offering another window.'
       : active
         ? 'Drag the viewer to the ' + s.side + ' edge to return it.'
-        : 'Drag to the ' + s.side + ' edge to offer a window.',
+        : s.directDrag
+          ? 'Drop a title bar at the ' + s.side + ' edge to share with control.'
+          : 'Drag a title bar to the ' + s.side + ' edge to offer a window.',
   )
   label(
     'edge',

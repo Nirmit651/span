@@ -56,14 +56,9 @@ static id attribute(AXUIElementRef item,CFStringRef name){
     if(AXUIElementCopyAttributeValue(item,name,&result)!=kAXErrorSuccess)return nil;
     return CFBridgingRelease(result);
 }
-bool resizeWindow(Box box,int width,int height){
-    // Match the focused AX window against the selected Quartz window, including its origin.
-    __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
-    AXUIElementRef app=(__bridge AXUIElementRef)application;
-    AXUIElementSetMessagingTimeout(app,0.3f);
-    __attribute__((objc_precise_lifetime)) id focused=attribute(app,kAXFocusedWindowAttribute);
-    if(!focused||CFGetTypeID((__bridge CFTypeRef)focused)!=AXUIElementGetTypeID())return false;
-    AXUIElementRef w=(__bridge AXUIElementRef)focused;
+static bool matches(id item,Box box){
+    if(!item||CFGetTypeID((__bridge CFTypeRef)item)!=AXUIElementGetTypeID())return false;
+    AXUIElementRef w=(__bridge AXUIElementRef)item;
     AXUIElementSetMessagingTimeout(w,0.3f);
     id pos=attribute(w,kAXPositionAttribute),size=attribute(w,kAXSizeAttribute);
     CGPoint p;
@@ -73,6 +68,50 @@ bool resizeWindow(Box box,int width,int height){
        !AXValueGetValue((__bridge AXValueRef)pos,kAXValueTypeCGPoint,&p)||
        !AXValueGetValue((__bridge AXValueRef)size,kAXValueTypeCGSize,&s)||
        fabs(p.x-box.x)>1||fabs(p.y-box.y)>1||fabs(s.width-box.w)>1||fabs(s.height-box.h)>1)return false;
+    return true;
+}
+// AX doesn't expose a public Quartz window ID. Decline ambiguous matches.
+static id selectedWindow(AXUIElementRef app,Box box){
+    AXUIElementSetMessagingTimeout(app,0.25f);
+    NSArray* list=attribute(app,kAXWindowsAttribute);
+    if(![list isKindOfClass:NSArray.class]||list.count>64)return nil;
+    id match=nil;
+    for(id item in list){
+        if(!matches(item,box))continue;
+        if(match)return nil;
+        match=item;
+    }
+    return match;
+}
+bool focusWindow(Box box){
+    if(!AXIsProcessTrusted())return false;
+    __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    AXUIElementRef app=(__bridge AXUIElementRef)application;
+    __attribute__((objc_precise_lifetime)) id item=selectedWindow(app,box);
+    if(!item||AXUIElementPerformAction((__bridge AXUIElementRef)item,kAXRaiseAction)!=kAXErrorSuccess)return false;
+    AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
+    for(int i=0;i<12;i++){
+        if(allowed(last,true))return true;
+        [NSThread sleepForTimeInterval:0.01];
+    }
+    return false;
+}
+bool restoreWindow(Box box,int x,int y){
+    if(!AXIsProcessTrusted())return false;
+    id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    id item=selectedWindow((__bridge AXUIElementRef)application,box);
+    CGPoint pos=CGPointMake(x,y);
+    id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint,&pos));
+    return item&&value&&AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXPositionAttribute,(__bridge CFTypeRef)value)==kAXErrorSuccess;
+}
+bool resizeWindow(Box box,int width,int height){
+    __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    AXUIElementRef app=(__bridge AXUIElementRef)application;
+    AXUIElementSetMessagingTimeout(app,0.3f);
+    __attribute__((objc_precise_lifetime)) id focused=attribute(app,kAXFocusedWindowAttribute);
+    if(!matches(focused,box))return false;
+    AXUIElementRef w=(__bridge AXUIElementRef)focused;
+    CGPoint p=CGPointMake(box.x,box.y);
     CGFloat top=NSMaxY(NSScreen.screens.firstObject.frame);
     for(NSScreen* screen in NSScreen.screens){
         NSRect area=screen.visibleFrame;
@@ -117,9 +156,12 @@ void probe(){
     auto pos=CGEventGetLocation(e);CFRelease(e);
     Pixel p={int(pos.x),int(pos.y)};
     Box box={};
-    auto id=windowAt(p,box);
-    std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState,kCGMouseButtonLeft)
-        <<" "<<id<<" "<<box.x<<" "<<box.y<<std::endl;
+    static bool previous=false;
+    bool down=CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState,kCGMouseButtonLeft);
+    auto id=(down||previous)?windowAt(p,box):0;
+    previous=down;
+    std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<down
+        <<" "<<id<<" "<<box.x<<" "<<box.y<<" "<<box.w<<" "<<box.h<<std::endl;
 }
 int main(){
     std::cout<<(AXIsProcessTrusted()?"available":"permission")<<std::endl;

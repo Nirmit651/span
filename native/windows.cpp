@@ -16,6 +16,14 @@ bool allowed(Pixel p,bool key){
     if(!target)return true;
     return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
 }
+bool focusWindow(Box){
+    return SetForegroundWindow(handle())&&GetForegroundWindow()==handle();
+}
+bool restoreWindow(Box,int x,int y){
+    HWND w=handle();
+    return !IsZoomed(w)&&SetWindowPos(w,nullptr,x,y,0,0,
+        SWP_ASYNCWINDOWPOS|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
+}
 bool resizeWindow(Box box,int width,int height){
     HWND w=handle();
     if(IsZoomed(w)||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME))return false;
@@ -58,7 +66,8 @@ void probe(){
     HWND w=GetAncestor(WindowFromPoint(p),GA_ROOT);
     RECT r={};GetWindowRect(w,&r);
     std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<bool(GetAsyncKeyState(VK_LBUTTON)&0x8000)
-        <<" "<<reinterpret_cast<uintptr_t>(w)<<" "<<r.left<<" "<<r.top<<std::endl;
+        <<" "<<reinterpret_cast<uintptr_t>(w)<<" "<<r.left<<" "<<r.top
+        <<" "<<r.right-r.left<<" "<<r.bottom-r.top<<std::endl;
 }
 int main(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

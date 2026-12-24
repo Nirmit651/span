@@ -8,14 +8,14 @@ test(
   { skip: !existsSync(executable) },
   () => {
     const r = spawnSync(executable, [], {
-      input: 'target 0 0 0 0 0\nmove 0 0 0\nkey 0 1\nresize 800 600\nreset\n',
+      input: 'target 0 0 0 0 0\nmove 0 0 0\nkey 0 1\nresize 800 600\nrestore 50 70\nreset\n',
       encoding: 'utf8',
       timeout: 3000,
     })
     assert.equal(r.status, 0)
     assert.match(
       r.stdout,
-      /^(available|permission)\r?\nblocked\r?\nblocked key\r?\nresizefailed\r?\n$/,
+      /^(available|permission)\r?\nblocked\r?\nblocked key\r?\nresizefailed\r?\nrestorefailed\r?\n$/,
     )
   },
 )

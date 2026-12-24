@@ -14,6 +14,7 @@ import {
   type Rect,
   type Action,
 } from './input.ts'
+import { WindowDrag, type Drop } from './drag.ts'
 import type { Link } from './link.ts'
 import { across, onSeam, validLayout, vertical, type Layout, type Alignment } from './layout.ts'
 
@@ -33,9 +34,10 @@ export class Control {
   pos = { x: 0, y: 0 }
   cooldown = 0
   crossing = 0
-  drag?: { id: number; x: number; y: number; moved: boolean }
+  drag = new WindowDrag()
+  directDrag = false
   warn = (s: string) => {}
-  offer = (id: number) => {}
+  offer = (_drop: Drop) => {}
   fileClipboard = (paths: string[]) => {}
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
@@ -66,13 +68,15 @@ export class Control {
         this.available = false
         this.changed()
       }
+      if (line === 'restorefailed')
+        this.warn('Could not move the original back. Reposition it on this computer.')
       if (line === 'resizefailed')
         this.warn(
           'Resize unavailable. Focus the original and check that it is resizable and not maximized.',
         )
-      if (line === 'blocked' || line === 'blocked key') {
+      if (line === 'blocked' || line === 'blocked key' || line === 'blocked click') {
         if (this.receiving) this.release()
-        else if (line === 'blocked key') this.keyboardBlocked(true)
+        else if (line !== 'blocked') this.keyboardBlocked(true)
         this.warn(inputWarning)
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
@@ -85,17 +89,17 @@ export class Control {
         this.receiving ||
         (this.busy() && !this.viewing()) ||
         Date.now() < this.cooldown ||
-        (!this.allow && !this.shareDrag)
+        (!this.allow && !this.shareDrag && !this.viewing())
       )
         return
-      if (this.shareDrag) this.write('probe')
+      if (this.shareDrag || this.viewing()) this.write('probe')
       else this.cross(screen.getCursorScreenPoint())
-    }, 35)
+    }, 16)
   }
   fail() {
     const advertised = this.allow
     this.available = false
-    this.allow = this.shareDrag = false
+    this.allow = this.shareDrag = this.directDrag = false
     this.release()
     if (advertised) this.link.send('display', null)
     this.changed()
@@ -129,40 +133,38 @@ export class Control {
     const pt = mac ? p : screen.dipToScreenPoint(p)
     this.write('warp ' + Math.round(pt.x) + ' ' + Math.round(pt.y))
   }
-  detect([x, y, down, id, wx, wy]: number[]) {
+  detect([x, y, down, id, wx, wy, width, height]: number[]) {
     if (
       !this.link.online ||
-      !this.shareDrag ||
+      (!this.shareDrag && !this.viewing()) ||
       this.portal ||
       this.receiving ||
       (this.busy() && !this.viewing())
     )
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
-    if (!down) {
-      this.drag = undefined
-      this.cross(p)
-      return
-    }
-    this.crossing = 0
-    if (!id) return
-    if (!this.drag) {
-      this.drag = { id, x: wx, y: wy, moved: false }
-      return
-    }
-    if (id === this.drag.id && Math.hypot(wx - this.drag.x, wy - this.drag.y) > 24)
-      this.drag.moved = true
-    if (
-      this.drag.moved &&
-      this.drag.id === id &&
-      edge(p, this.bounds, this.side) &&
-      (!this.peerDisplay ||
-        onSeam(p, this.bounds, this.peerDisplay, this.side, this.alignment) !== undefined)
-    ) {
-      this.cooldown = Date.now() + 2500
-      this.drag = undefined
-      this.offer(id)
-    }
+    const scale = this.monitor.scaleFactor
+    const drop = this.drag.sample(
+      {
+        point: p,
+        down: !!down,
+        id,
+        origin: { x: wx, y: wy },
+        width,
+        height,
+        scale: mac ? 1 : scale,
+        title: y >= wy && y - wy <= (mac ? 64 : 64 * scale),
+      },
+      this.bounds,
+      this.side,
+      this.peerDisplay,
+      this.alignment,
+    )
+    if (down || drop) this.crossing = 0
+    if (drop) {
+      this.cooldown = Date.now() + 800
+      this.offer(drop)
+    } else if (!down) this.cross(p)
   }
   cross(p: Point) {
     const b = this.bounds
@@ -175,7 +177,7 @@ export class Control {
       this.crossing = 0
       return
     }
-    if (++this.crossing < 4) return
+    if (++this.crossing < 8) return
     this.crossing = 0
     this.pos = entry(opposite[this.side], t)
     const w = (this.portal = panel('portal', {
@@ -289,7 +291,7 @@ export class Control {
       }
       this.changed()
     }
-    this.drag = undefined
+    this.drag.cancel()
     this.cooldown = Date.now() + 1000
   }
 }

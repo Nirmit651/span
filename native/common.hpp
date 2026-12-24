@@ -16,6 +16,8 @@ Pixel last;
 bool bounds(Box&);
 bool allowed(Pixel,bool);
 bool resizeWindow(Box,int,int);
+bool restoreWindow(Box,int,int);
+bool focusWindow(Box);
 bool press(int,bool);
 bool mouse(Pixel,std::string,int,int);
 void probe();
@@ -34,6 +36,15 @@ bool run(std::istringstream& line){
     if(op=="copyfiles"){std::cout<<(copyFiles(line)?"copied":"copyfailed")<<std::endl;return true;}
     if(op=="reset"){releaseAll();return true;}
     if(op=="probe"){probe();return true;}
+    // Only the local drag tracker supplies the saved origin.
+    if(op=="restore"){
+        int x,y;
+        Box current;
+        if(!(line>>x>>y)||!target||!keys.empty()||!buttons.empty()||
+           !bounds(current)||!restoreWindow(current,x,y))
+            std::cout<<"restorefailed"<<std::endl;
+        return true;
+    }
     if(op=="resize"){
         int w,h;
         Box current;
@@ -68,6 +79,11 @@ bool run(std::istringstream& line){
     if(!(line>>x>>y>>a)||!(x>=0&&x<=1&&y>=0&&y<=1))return false;
     if(op=="wheel"){if(!(line>>b))return false;}
     else if((op!="down"&&op!="move"&&op!="up")||a<0||a>2)return false;
+    // Only an explicit primary click can request activation. Never focus on a key or hover.
+    if(target&&op=="down"&&a==0&&!allowed(last,true)){
+        if(!keys.empty()||!buttons.empty()||!focusWindow(box)||!bounds(box)||!allowed(last,true))
+            return false;
+    }
     Pixel p={int(std::round(box.x+x*(box.w-1))),int(std::round(box.y+y*(box.h-1)))};
     if(!allowed(p,false))return false;
     if(op=="up"&&!buttons.count(a))return true;
@@ -81,11 +97,12 @@ void process(const std::string& command){
     std::istringstream line(command);
     static bool keyboardBlocked=false;
     const bool key=command.starts_with("key ");
+    const bool click=command.starts_with("down ");
     if(!run(line)){
         releaseAll();
-        if(key)keyboardBlocked=true;
-        std::cout<<(key?"blocked key":"blocked")<<std::endl;
-    }else if(keyboardBlocked&&key&&!keys.empty()){
+        if(key||click)keyboardBlocked=true;
+        std::cout<<(key?"blocked key":click?"blocked click":"blocked")<<std::endl;
+    }else if(keyboardBlocked&&((key&&!keys.empty())||(click&&buttons.count(0)))){
         keyboardBlocked=false;
         std::cout<<"keyboard ready"<<std::endl;
     }else if(command.starts_with("target "))keyboardBlocked=false;

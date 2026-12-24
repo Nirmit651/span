@@ -431,6 +431,29 @@ $('share').onclick = () => {
   })
   picker.close()
 }
+async function offerImage(file: File) {
+  const current = generation
+  let bytes
+  try {
+    if (file.type === 'image/png' && file.size <= 3900000)
+      bytes = new Uint8Array(await file.arrayBuffer())
+  } catch {}
+  if (!online || generation !== current) return
+  if (!bytes) {
+    label('warning', 'Use a PNG under 3.9 MB or save the image and drag the file.')
+    hide('warning', false)
+    return
+  }
+  await call('png', bytes)
+}
+window.onpaste = (e) => {
+  const files = e.clipboardData?.files
+  if (!online || !modal('filePicker').open || files?.length !== 1 || files[0].type !== 'image/png')
+    return
+  e.preventDefault()
+  modal('filePicker').close()
+  void offerImage(files[0])
+}
 window.ondragover = (e) => e.preventDefault()
 window.ondrop = (e) => {
   e.preventDefault()
@@ -441,7 +464,9 @@ window.ondrop = (e) => {
     e.dataTransfer?.files.length
   ) {
     modal('filePicker').close()
-    drop([...e.dataTransfer.files])
+    const files = [...e.dataTransfer.files]
+    if (files.length === 1 && !window.span.pathsAvailable(files[0])) void offerImage(files[0])
+    else drop(files)
   }
 }
 $('out').ondragstart = (e) => {

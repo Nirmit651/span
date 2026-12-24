@@ -1,3 +1,4 @@
+import { validContent } from './clipboard.ts'
 import { randomUUID } from 'node:crypto'
 import { basename, join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -80,6 +81,7 @@ export class Transfer {
   index = 0
   offset = 0
   fd?: number
+  private png?: Buffer
   timer?: NodeJS.Timeout
   send: (op: string, data: any) => boolean
   update = () => {}
@@ -109,6 +111,7 @@ export class Transfer {
         rmSync(this.root, { recursive: true, force: true })
       } catch {}
     }
+    this.png = undefined
     this.root = this.id = ''
     this.list = []
     this.paths = []
@@ -137,6 +140,24 @@ export class Transfer {
       this.mode = 'send'
       this.id = randomUUID()
       this.emit('offer', list)
+    } catch {
+      this.cancel()
+      this.error()
+    }
+  }
+  // Browser drags and pasted screenshots may have bytes but no filesystem path.
+  offerPng(bytes: Uint8Array) {
+    if (this.mode) return
+    try {
+      if (!(bytes instanceof Uint8Array) || bytes.byteLength > 3900000) throw Error()
+      const png = Buffer.from(bytes)
+      if (!validContent({ kind: 'png', value: png.toString('base64') })) throw Error()
+      this.png = png
+      this.total = png.length
+      this.list = [{ name: 'Span image.png', size: png.length, dir: false }]
+      this.mode = 'send'
+      this.id = randomUUID()
+      this.emit('offer', this.list)
     } catch {
       this.cancel()
       this.error()
@@ -184,7 +205,8 @@ export class Transfer {
           return
         }
         const buf = Buffer.alloc(Math.min(CHUNK, e.size - this.offset))
-        if (!e.dir) {
+        if (this.png) this.png.copy(buf, 0, this.offset, this.offset + buf.length)
+        else if (!e.dir) {
           if (this.fd === undefined) {
             if (realpathSync(path) !== path || lstatSync(path).isSymbolicLink()) throw Error()
             this.fd = openSync(path, 'r')

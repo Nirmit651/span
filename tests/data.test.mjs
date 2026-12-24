@@ -198,3 +198,41 @@ test('edge crossing on each side of a secondary display with negative origin', (
   assert.deepEqual(entry('top', 0.333), { x: 0.333, y: 0 })
   assert.deepEqual(entry('right', 1.1), { x: 1, y: 1 })
 })
+
+test('an in-memory PNG offers metadata first and only becomes a file after acceptance', (t) => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+    'base64',
+  )
+  const messages = []
+  const sender = new Transfer((_, p) => !!messages.push([receiver, p]))
+  const receiver = new Transfer((_, p) => !!messages.push([sender, p]))
+  t.after(() => {
+    sender.cancel(false)
+    receiver.cancel(false)
+  })
+  const flush = () => {
+    while (messages.length) {
+      const [dest, data] = messages.shift()
+      dest.receive(data)
+    }
+  }
+  sender.offerPng(png)
+  assert.deepEqual(messages[0][1].payload, [
+    { name: 'Span image.png', dir: false, size: png.length },
+  ])
+  flush()
+  assert.equal(receiver.root, '')
+  receiver.cancel()
+  flush()
+  assert.equal(sender.mode, undefined)
+  sender.offerPng(png)
+  flush()
+  receiver.accept()
+  flush()
+  assert.equal(receiver.mode, 'ready')
+  assert.deepEqual(readFileSync(receiver.paths[0]), png)
+  receiver.cancel(false)
+  for (const invalid of [Buffer.alloc(3900001), Buffer.from('text'), null]) sender.offerPng(invalid)
+  assert.equal(messages.length, 0)
+})

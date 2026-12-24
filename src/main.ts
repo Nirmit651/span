@@ -587,6 +587,7 @@ async function workspace() {
         video.w.show()
         video.w.focus()
       }
+      if (op === 'png' && !files.mode) files.offerPng(data)
       if (op === 'browse' && !files.mode) {
         const peer = link.peer
         const selection = await dialog

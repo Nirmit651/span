@@ -34,6 +34,7 @@ struct Motion {
     Pixel center={},radius={};
     Position previous={},beforeWarp={};
     int warpPending=0;
+    bool recentered=false;
     bool begin(Id session,Pixel c,Pixel limit){
         id=0;
         if(!session||limit.x<1||limit.y<1||!warp(c))return false;
@@ -41,10 +42,12 @@ struct Motion {
         center=c;
         previous={double(c.x),double(c.y)};
         warpPending=0;
+        recentered=false;
         radius=limit;
         return true;
     }
     bool sample(Id session,Position& delta){
+        recentered=false;
         Position now;
         if(!session||session!=id||!cursor(now))return false;
         // A delayed OS cursor update can repeat the position we just left.
@@ -59,6 +62,7 @@ struct Motion {
         if(std::abs(now.x-center.x)>=radius.x||std::abs(now.y-center.y)>=radius.y){
             Position check;
             if(!warp(center)||!cursor(check))return false;
+            recentered=true;
             beforeWarp=now;
             if(check.x==now.x&&check.y==now.y)warpPending=4;
             previous={double(center.x),double(center.y)};
@@ -107,7 +111,9 @@ bool run(std::istringstream& line){
             Pixel center,radius;
             if(!(line>>center.x>>center.y>>radius.x>>radius.y)||!motion.begin(session,center,radius))return false;
         }else if(!motion.sample(session,delta))return false;
-        std::cout<<"motion "<<session<<" "<<delta.x<<" "<<delta.y<<std::endl;
+        std::cout<<"motion "<<session<<" "<<delta.x<<" "<<delta.y;
+        if(motion.recentered)std::cout<<" 1";
+        std::cout<<std::endl;
         return true;
     }
     if(op=="warp"){

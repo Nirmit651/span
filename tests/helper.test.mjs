@@ -47,7 +47,7 @@ test(
     assert.deepEqual(lines.slice(1, 5), [
       'motion 2 0 0',
       'motion 2 50 0',
-      'motion 2 60 0',
+      'motion 2 60 0 1',
       'motion 2 0 0',
     ])
     assert.match(lines[5], /^probe 200 300 0 /)

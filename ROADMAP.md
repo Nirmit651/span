@@ -84,6 +84,10 @@ In physical testing of `bd5b6d7` the user reported a smoother Mac-to-Windows poi
 
 The `20a3549` receiver preserves a bounded path. Replaying a 500 px radius circle every 800 ms through the same 2,000-packet timestamps reduced maximum simulated radial error from 65.8 px on `bd5b6d7` to 0.6 px. The longest simulated output gap remained 103 ms. Preserving the path alone cannot eliminate pauses. The replay tool's legacy mode simulates missing timestamps, which is different from the timed `bd5b6d7` receiver used for this comparison.
 
+The physical Mac sender on `bd5b6d7` and Windows receiver on `20a3549` still had jitter and incomplete circles. The user thought latency might be lower. Windows counted 1,096 movement intervals, 50 sender pauses of at least 40 ms and 25 arrival delays over 20 ms. The peak excess was 112 ms. These counters cannot distinguish a hand stopping from a stalled sender.
+
+- [ ] Retest sustained circles on the updated Mac sender. Compare post-recenter gaps on Mac with source pauses and arrival delays on Windows during the same crossing. Check the reverse direction separately. Path accuracy in replay is insufficient for acceptance.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

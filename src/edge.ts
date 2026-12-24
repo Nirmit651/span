@@ -40,6 +40,7 @@ export class Control {
   receiving = false
   private pointer?: DesktopPointer
   pointerTiming?: DesktopPointer['timing']
+  recenterTiming?: { samples: number; pauses: number; peak: number; failed?: boolean }
   private tick?: () => void
   private pulseSince = 0
   private nativeTimer = !mac
@@ -50,6 +51,7 @@ export class Control {
     id: number
     source: Rect
     lastMove?: number
+    afterRecenter?: boolean
     stop: () => void
     pendingSince: number
     actions: Action[]
@@ -128,6 +130,7 @@ export class Control {
         this.tick?.()
         this.requestPulse()
       }
+      if (line === 'reassociatefailed' && this.recenterTiming) this.recenterTiming.failed = true
       if (line.startsWith('motion ')) this.motion(line.split(' ').slice(1).map(Number))
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
     })
@@ -257,6 +260,7 @@ export class Control {
       const panel = w.getContentBounds()
       const rect = mac ? panel : screen.dipToScreenRect(w, panel)
       const id = w.id
+      this.recenterTiming = { samples: 0, pauses: 0, peak: 0 }
       this.tracking = {
         id,
         source: mac ? b : screen.dipToScreenRect(null, b),
@@ -314,7 +318,7 @@ export class Control {
     tracking.pendingSince = Date.now()
     this.write('sample ' + tracking.id)
   }
-  private motion([id, dx, dy]: number[]) {
+  private motion([id, dx, dy, recentered]: number[]) {
     const tracking = this.tracking
     if (!tracking || id !== tracking.id || !tracking.pendingSince) return
     tracking.pendingSince = 0
@@ -325,6 +329,15 @@ export class Control {
       if (returning && this.returnPosition() !== undefined) return this.release()
       const now = performance.now()
       const interval = tracking.lastMove === undefined ? 0 : now - tracking.lastMove
+      // Zero-motion polls do not end a pause. Compare with the receiver's
+      // source-pause counters over the same range of intervals.
+      const stats = this.recenterTiming
+      if (stats && tracking.afterRecenter && interval > 0 && interval < 500) {
+        stats.samples++
+        if (interval >= 40) stats.pauses++
+        stats.peak = Math.max(stats.peak, Math.round(interval))
+      }
+      tracking.afterRecenter = recentered === 1
       tracking.lastMove = now
       this.link.send('desktop', { ...move, interval })
     }

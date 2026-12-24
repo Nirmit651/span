@@ -34,12 +34,15 @@ int main(){
     for(int i=1;i<=400;i++){
         physical.x+=2;
         assert(motion.sample(1,delta)&&delta.x==2&&delta.y==0);
+        assert(motion.recentered==(i%80==0));
     }
     assert(warps==6);
     delayed=true;
     physical={660,300};
     assert(motion.sample(1,delta)&&delta.x==160);
+    assert(motion.recentered);
     assert(motion.sample(1,delta)&&!delta.x&&!delta.y);
+    assert(!motion.recentered);
     delayed=false;
     physical={500,300};
     assert(motion.sample(1,delta)&&!delta.x&&!delta.y);

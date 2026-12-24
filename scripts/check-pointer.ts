@@ -127,6 +127,7 @@ app.whenReady().then(async () => {
       else {
         control.forward({ type: 'reset' })
         assert.equal(control.portal, undefined)
+        assert.equal(control.recenterTiming?.samples, 1)
         console.log('Controller forwarded 400 logical pixels in eight moves without a click')
         void finish()
       }

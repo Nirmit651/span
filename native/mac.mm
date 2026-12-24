@@ -226,7 +226,12 @@ bool press(int k,bool down){
     return post(CGEventCreateKeyboardEvent(nullptr,k,down));
 }
 bool warp(Pixel p){
-    return CGWarpMouseCursorPosition(CGPointMake(p.x,p.y))==kCGErrorSuccess;
+    if(CGWarpMouseCursorPosition(CGPointMake(p.x,p.y))!=kCGErrorSuccess)return false;
+    // A warp can briefly stall physical motion. Reaffirm normal tracking only
+    // during a crossing. Never detach the cursor or change global suppression.
+    if(motion.id&&CGAssociateMouseAndMouseCursorPosition(true)!=kCGErrorSuccess)
+        std::cout<<"reassociatefailed"<<std::endl;
+    return true;
 }
 bool cursor(Position& p){
     auto e=CGEventCreate(nullptr);

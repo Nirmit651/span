@@ -297,6 +297,14 @@ function render(s: any) {
 listen((op, s) => {
   if (op === 'state') render(s)
   if (op === 'metrics') {
+    const r = s.recenter
+    hide('recenterTiming', !r?.samples)
+    if (r?.samples)
+      label(
+        'recenterTiming',
+        `After recentering · ${r.pauses} of ${r.samples} intervals reached 40 ms · ${r.peak} ms longest` +
+          (r.failed ? ' · macOS declined cursor reassociation' : ''),
+      )
     const p = s.pointer
     hide('pointerTiming', !p?.samples)
     if (p?.samples)

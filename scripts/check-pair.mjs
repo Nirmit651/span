@@ -7,15 +7,18 @@ import { Transfer } from '../src/files.ts'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
+import { spawn } from 'node:child_process'
 const rl = createInterface({ input: process.stdin, output: process.stdout })
 const link = new Link(await identity())
-const motion = process.argv.includes('--motion')
+const reverse = process.argv.includes('--reverse-motion')
+const motion = reverse || process.argv.includes('--motion')
 const sent = [],
   arrivals = []
-const phases = ['baseline', 'echo', 'paced', 'echo', 'baseline']
-const length = 400
+const phases = reverse ? [1, 2, 3, 2, 1] : ['baseline', 'echo', 'paced', 'echo', 'baseline']
+const length = reverse ? 600 : 400
 const samples = phases.length * length
 let probeTimer
+let clock
 const root = mkdtempSync(join(tmpdir(), 'span-check-'))
 const path = join(root, 'pattern.bin')
 writeFileSync(path, randomBytes(512 * 1024))
@@ -23,6 +26,7 @@ const digest = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
 const files = new Transfer((op, data) => link.send(op, data))
 const cleanup = () => {
   clearInterval(probeTimer)
+  clock?.stdin.end()
   files.cancel(false)
   link.close()
   rl.close()
@@ -51,11 +55,77 @@ function ping() {
   stamp = performance.now()
   link.send('check', round)
 }
+// Drive the Windows sender from the same one-shot timer as desktop control.
+// Never issue a track, sample or input command.
+function reverseProbe() {
+  clock = spawn('dist/input.exe')
+  const failed = () => {
+    if (!link.enabled) return
+    console.error('Windows timer unavailable. Build the input helper first.')
+    process.exitCode = 1
+    finish()
+  }
+  clock.on('error', failed)
+  clock.stdin.on('error', failed)
+  let pulses = 0
+  createInterface({ input: clock.stdout }).on('line', (line) => {
+    if (!link.enabled) return
+    if (line === 'pulse') {
+      const i = sent.length
+      if (++pulses === phases[Math.floor(i / length)]) {
+        pulses = 0
+        const now = performance.now()
+        sent.push(now)
+        link.send('motion-probe', {
+          i,
+          at: now - sent[0],
+          x: i / samples,
+          y: 0.5,
+          type: 'move',
+          button: 0,
+        })
+      }
+    } else if (line !== 'available') return failed()
+    if (sent.length < samples) clock.stdin.write('pulse\n')
+  })
+}
+function reverseReport() {
+  const received = arrivals.map((t) => t - arrivals[0])
+  for (const [index, ticks] of phases.entries()) {
+    const start = index * length
+    const end = start + length - 1
+    const duration = sent[end] - sent[start]
+    const excess = []
+    for (let i = start + 1; i <= end; i++) {
+      excess.push(received[i] - received[i - 1] - (sent[i] - sent[i - 1]))
+    }
+    const late = excess.filter((ms) => ms > 20)
+    console.log(
+      ticks,
+      'ticks, mean send ms',
+      (duration / (length - 1)).toFixed(2),
+      'late/s',
+      ((1000 * late.length) / duration).toFixed(2),
+      'excess over 20 ms summed per second',
+      ((1000 * late.reduce((a, b) => a + b, 0)) / duration).toFixed(1),
+      'peak ms',
+      Math.max(...excess).toFixed(1),
+    )
+  }
+  writeFileSync('dist/check-reverse.json', JSON.stringify({ sent, received }))
+  link.send('motion-done')
+  setTimeout(finish, 500)
+}
 link.onState = () => {
   if (!link.enabled) return
   if (link.online && !connected) {
     connected = true
     if (motion) {
+      if (reverse) {
+        console.log('Connected. Measuring synthetic Windows to Mac packet spacing.')
+        if (!link.mac) reverseProbe()
+        return
+      }
       console.log('Connected. Measuring synthetic Mac to Windows packet spacing.')
       if (link.mac) {
         probeTimer = setInterval(() => {
@@ -119,6 +189,24 @@ files.error = () => {
   finish()
 }
 link.onData = ({ op, data }) => {
+  if (reverse) {
+    if (!link.mac && op === 'motion-done' && sent.length === samples) return finish()
+    if (
+      !link.mac ||
+      op !== 'motion-probe' ||
+      arrivals.length >= samples ||
+      data?.i !== arrivals.length ||
+      !Number.isFinite(data.at) ||
+      data.at < 0 ||
+      data.at > 120000 ||
+      (sent.length && data.at <= sent.at(-1))
+    )
+      return
+    arrivals.push(performance.now())
+    sent.push(data.at)
+    if (arrivals.length === samples) reverseReport()
+    return
+  }
   if (motion) {
     if (
       !link.mac &&

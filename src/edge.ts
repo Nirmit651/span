@@ -41,6 +41,7 @@ export class Control {
   fileClipboard = (paths: string[]) => {}
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
+  parked = false
   busy = () => false
   viewing = () => false
   constructor(link: Link) {
@@ -68,6 +69,12 @@ export class Control {
         this.available = false
         this.changed()
       }
+      if (['parked', 'unparked', 'parkfailed', 'restorefailed'].includes(line)) {
+        this.parked = line === 'parked'
+        this.changed()
+      }
+      if (line === 'parkfailed')
+        this.warn('This window could not move aside. Keep it open while sharing.')
       if (line === 'restorefailed')
         this.warn('Could not move the original back. Reposition it on this computer.')
       if (line === 'resizefailed')
@@ -103,7 +110,11 @@ export class Control {
     this.release()
     if (advertised) this.link.send('display', null)
     this.changed()
-    this.warn('Input helper stopped. Restart Span to restore control.')
+    this.warn(
+      this.parked
+        ? 'Input helper stopped. Drag the original back from the bottom right and restart Span.'
+        : 'Input helper stopped. Restart Span to restore control.',
+    )
   }
   get bounds() {
     return this.monitor.bounds

@@ -195,12 +195,14 @@ export async function smoke(native: boolean) {
   }
   b.onData = (p) => client.signal(p.data)
   let samples = 0,
+    presented = false,
     pulses = 0,
     min = Infinity,
     max = -Infinity
   // The last marker can arrive after the final one-second stats sample.
   function checkPlayback() {
     if (samples < 4 || max - min <= 3 || testingInput || (avTest && pulses < 5)) return
+    if (!presented) return finish(1, 'Missing first displayed frame notification')
     if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
     console.log('Verified movement of the decoded test pattern')
     testingInput = true
@@ -237,6 +239,7 @@ export async function smoke(native: boolean) {
       return
     }
     const local = sender === host.wc ? host : client
+    if (op === 'presented' && sender === client.wc) presented = true
     if (avTest && sender === client.wc && op === 'offset') {
       console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
       return checkPlayback()

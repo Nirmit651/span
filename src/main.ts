@@ -100,6 +100,7 @@ async function workspace() {
   let video: ReturnType<typeof mediaPanel> | undefined
   let shareGeneration = 0
   let arrival: number | undefined
+  let parkOnDisplay = false
   let token = '',
     status = '',
     warn = '',
@@ -171,6 +172,7 @@ async function workspace() {
       clip: localClip,
       input: controlWindow,
       resize: resizeWindow,
+      parked: control.parked,
       screen: permissions(),
       access: control.available,
       active: !!video,
@@ -229,6 +231,7 @@ async function workspace() {
     if (!old) return
     video = undefined
     arrival = undefined
+    parkOnDisplay = false
     control.drag.cancel()
     clearTimeout(deadline)
     clearInterval(watch)
@@ -238,6 +241,7 @@ async function workspace() {
     keyboardBlocked = false
     metrics = {}
     control.write('reset')
+    if (mac && old.sender) control.write('unpark')
     if (!old.w.isDestroyed()) old.w.destroy()
     controlWindow = resizeWindow = remoteInput = false
     state()
@@ -381,6 +385,7 @@ async function workspace() {
       openVideo(randomUUID(), source, request.audio === true)
       if (drop) {
         arrival = drop.along
+        parkOnDisplay = mac && control.available && shortcut
         const size = drop.snapped ? [drop.snapped.width, drop.snapped.height] : []
         control.write(
           ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
@@ -462,6 +467,10 @@ async function workspace() {
       return
     }
     if (!video || data.token !== token) return
+    if (op === 'presented' && video.sender && parkOnDisplay) {
+      parkOnDisplay = false
+      if (control.available && !resizeWindow) control.write('park')
+    }
     if (op === 'access' && !video.sender && typeof d === 'boolean') {
       remoteInput = d
       video.wc.send('update', 'access', d)
@@ -503,6 +512,7 @@ async function workspace() {
     }
     if (
       op === 'signal' ||
+      (op === 'presented' && !video.sender) ||
       (op === 'resize' && !video.sender) ||
       (op === 'input' && canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
     )
@@ -603,7 +613,12 @@ async function workspace() {
         if (!controlWindow) control.write('reset')
         announceControl()
       }
-      if (op === 'resize' && video?.sender)
+      if (op === 'park' && mac && video?.sender && control.available && shortcut) {
+        parkOnDisplay = false
+        if (data === false) control.write('unpark')
+        if (data === true && !control.parked && !resizeWindow) control.write('park')
+      }
+      if (op === 'resize' && video?.sender && !control.parked)
         resizeWindow = data === true && control.available && shortcut
       if (op === 'control') {
         control.allow = !!data && control.available && shortcut
@@ -620,9 +635,13 @@ async function workspace() {
           const choice = await dialog
             .showMessageBox(desk, {
               message: 'What should happen when you drop a window at the paired edge?',
-              detail: canControl
-                ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
-                : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.',
+              detail:
+                (mac && canControl
+                  ? 'Span moves the original to the bottom right until you return it. '
+                  : '') +
+                (canControl
+                  ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
+                  : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.'),
               buttons: canControl
                 ? ['Cancel', 'Ask each time', 'Share and allow control']
                 : ['Cancel', 'Ask each time'],
@@ -661,6 +680,8 @@ async function workspace() {
     wc.send('update', 'metrics', { ...metrics, ...resources() })
   }, 1500)
   const changed = () => {
+    parkOnDisplay = false
+    if (mac && video?.sender) control.write('unpark')
     control.release()
     control.advertise()
     state()

@@ -22,6 +22,21 @@ test(
 
 import { resolve } from 'node:path'
 test(
+  'Mac helper refuses parking without a selected window and tolerates repeated returns',
+  {
+    skip: process.platform !== 'darwin' || !existsSync(executable),
+  },
+  () => {
+    const result = spawnSync(executable, [], {
+      input: 'target 0 0 0 800 600\npark\nunpark\nunpark\nreset\n',
+      encoding: 'utf8',
+      timeout: 3000,
+    })
+    assert.equal(result.status, 0)
+    assert.match(result.stdout, /^(available|permission)\nparkfailed\n$/)
+  },
+)
+test(
   'hosted disposable OS clipboard can exchange file URLs or CF_HDROP',
   { skip: process.env.GITHUB_ACTIONS !== 'true' },
   () => {

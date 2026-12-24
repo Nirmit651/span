@@ -3,6 +3,10 @@
 #include "common.hpp"
 
 static pid_t owner;
+// Retain the exact AX window so a reused Quartz ID cannot redirect a return.
+static id parked;
+static pid_t parkedPid;
+static CGPoint home;
 static NSArray* windows(CGWindowListOption option,CGWindowID id=kCGNullWindowID){
     return CFBridgingRelease(CGWindowListCopyWindowInfo(option,id));
 }
@@ -26,7 +30,10 @@ static bool windowBox(Id id,Box& out,pid_t* pid=nullptr){
     return true;
 }
 bool bounds(Box& out){
-    return windowBox(target,out,&owner)&&owner;
+    pid_t pid;
+    if(!windowBox(target,out,&pid)||!pid||(parked&&pid!=parkedPid))return false;
+    owner=pid;
+    return true;
 }
 // This helper blocks on stdin without running an AppKit event loop. Query live AX focus.
 static bool focusedOwner(){
@@ -78,14 +85,15 @@ bool allowed(Pixel p,bool key){
     if(!AXIsProcessTrusted())return false;
     if(!target)return true;
     Box b;
-    if(!key)return windowAt(p,b)==target;
+    if(!key&&!parked)return windowAt(p,b)==target;
     // AppKit can list a small title-bar surface ahead of the actual key window.
     if(!bounds(b)||!focusedOwner())return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     id selected=selectedWindow(app,b);
     id focused=attribute(app,kAXFocusedWindowAttribute);
-    return selected&&focused&&CFEqual((__bridge CFTypeRef)selected,(__bridge CFTypeRef)focused);
+    return selected&&focused&&(!parked||CFEqual((__bridge CFTypeRef)selected,(__bridge CFTypeRef)parked))&&
+        CFEqual((__bridge CFTypeRef)selected,(__bridge CFTypeRef)focused);
 }
 bool prepareClick(Box box,Pixel){
     if(!AXIsProcessTrusted())return false;
@@ -100,15 +108,53 @@ bool prepareClick(Box box,Pixel){
     }
     return false;
 }
-bool restoreWindow(Box box,int x,int y,int,int){
-    if(!AXIsProcessTrusted())return false;
-    id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
-    id item=selectedWindow((__bridge AXUIElementRef)application,box);
-    CGPoint pos=CGPointMake(x,y);
+static bool position(id item,CGPoint pos){
     id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint,&pos));
     return item&&value&&AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXPositionAttribute,(__bridge CFTypeRef)value)==kAXErrorSuccess;
 }
+bool restoreWindow(Box box,int x,int y,int,int){
+    if(!AXIsProcessTrusted()||parked)return false;
+    id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    return position(selectedWindow((__bridge AXUIElementRef)application,box),CGPointMake(x,y));
+}
+static void unpark(){
+    if(!parked)return;
+    releaseAll();
+    // This AX reference stays bound to the original even when minimized.
+    bool ok=position(parked,home);
+    parked=nil;
+    std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
+}
+static bool park(){
+    Box b;
+    if(!target||parked||!AXIsProcessTrusted()||!buttons.empty()||!keys.empty()||!bounds(b))return false;
+    id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    id w=selectedWindow((__bridge AXUIElementRef)application,b);
+    if(!w||[attribute((__bridge AXUIElementRef)w,CFSTR("AXFullScreen")) boolValue])return false;
+    CGDirectDisplayID displays[32];
+    uint32_t n=0;
+    if(CGGetActiveDisplayList(32,displays,&n)!=kCGErrorSuccess||!n||n==32)return false;
+    CGRect area=CGDisplayBounds(displays[0]);
+    for(uint32_t i=1;i<n;i++){
+        CGRect r=CGDisplayBounds(displays[i]);
+        if(CGRectGetMaxX(r)>CGRectGetMaxX(area))area=r;
+    }
+    // AppKit may constrain part of the title bar to the display. Keep the window
+    // restored so that single-window capture can continue drawing its contents.
+    CGPoint corner=CGPointMake(CGRectGetMaxX(area)-1,CGRectGetMaxY(area)-1);
+    if(!position(w,corner))return false;
+    parked=w;
+    parkedPid=owner;
+    home=CGPointMake(b.x,b.y);
+    Box moved;
+    if(!bounds(moved)||!matches(w,moved)||moved.x<corner.x-80||moved.y<corner.y-160){
+        unpark();
+        return false;
+    }
+    return true;
+}
 bool resizeWindow(Box box,int width,int height){
+    if(parked)return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     AXUIElementSetMessagingTimeout(app,0.3f);
@@ -132,7 +178,19 @@ static CGEventFlags flags;
 bool post(CGEventRef e){
     if(!e)return false;
     CGEventSetFlags(e,flags);
-    CGEventPost(kCGHIDEventTap,e);CFRelease(e);return true;
+    if(parked){
+        // An off-display point sent to the global event tap could be clamped
+        // onto a different local app. Keep all events inside the chosen process.
+        CGEventType type=CGEventGetType(e);
+        if(type!=kCGEventKeyDown&&type!=kCGEventKeyUp&&type!=kCGEventFlagsChanged){
+            CGEventSetIntegerValueField(e,kCGMouseEventWindowUnderMousePointer,target);
+            CGEventSetIntegerValueField(e,kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent,target);
+            if(type==kCGEventLeftMouseDown||type==kCGEventLeftMouseUp)
+                CGEventSetIntegerValueField(e,kCGMouseEventClickState,1);
+        }
+        CGEventPostToPid(parkedPid,e);
+    }else CGEventPost(kCGHIDEventTap,e);
+    CFRelease(e);return true;
 }
 bool press(int k,bool down){
     CGEventFlags mask=k==55?kCGEventFlagMaskCommand:k==56?kCGEventFlagMaskShift:k==58?kCGEventFlagMaskAlternate:k==59?kCGEventFlagMaskControl:0;
@@ -172,12 +230,21 @@ void probe(){
     previous=down;
     if(!down)dragged=0;
 }
-int main(){
+int main(){@autoreleasepool {
     std::cout<<(AXIsProcessTrusted()?"available":"permission")<<std::endl;
     std::string line;
-    while(std::getline(std::cin,line))@autoreleasepool {process(line);}
+    while(std::getline(std::cin,line))@autoreleasepool {
+        if(line=="park"){
+            std::cout<<(park()?"parked":"parkfailed")<<std::endl;
+            continue;
+        }
+        if(line=="unpark"){unpark();continue;}
+        if(line.starts_with("target "))unpark();
+        process(line);
+    }
     releaseAll();
-}
+    unpark();
+}}
 
 void readFiles(){
     auto urls=[NSPasteboard.generalPasteboard readObjectsForClasses:@[[NSURL class]]

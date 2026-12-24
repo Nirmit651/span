@@ -247,11 +247,15 @@ function render(s: any) {
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
   for (const id of ['control', 'drag', 'clip']) field(id).checked = s[id]
+  hide('parkRow', !s.mac || !sending)
   if (sending) {
     field('input').checked = s.input
     field('resize').checked = s.resize
+    field('park').checked = s.parked
+    field('park').disabled = !!access || s.resize
   }
-  field('input').disabled = field('resize').disabled = field('control').disabled = !!access
+  field('input').disabled = field('control').disabled = !!access
+  field('resize').disabled = !!access || (sending && s.parked)
   label('accessHint', access)
   label(
     'dragHint',
@@ -362,7 +366,7 @@ for (const id of ['offerFiles', 'browse'])
   }
 $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip']) $(id).onchange = () => call(id, field(id).checked)
-for (const id of ['input', 'resize'])
+for (const id of ['input', 'resize', 'park'])
   $(id).onchange = () => {
     if (sending) void call(id, field(id).checked)
   }

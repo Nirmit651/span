@@ -22,6 +22,7 @@ function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
   video.requestVideoFrameCallback(measureFrame)
 }
 video.requestVideoFrameCallback(measureFrame)
+video.requestVideoFrameCallback(() => send('presented'))
 const stop = (reason = '') => send('stop', reason)
 document.getElementById('stop')!.onclick = () => stop()
 pc.onconnectionstatechange = () => {

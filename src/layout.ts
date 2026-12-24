@@ -76,21 +76,11 @@ export class EdgeDwell {
 
 // Native deltas and the sending display use the same units (points on Mac,
 // physical pixels on Windows). Conversion to the peer happens only at injection.
-export function desktopStep(
-  pos: Point,
-  dx: number,
-  dy: number,
-  source: Size,
-  side: Side,
-  dest?: Size,
-) {
-  // Don't amplify tiny trackpad corrections on a larger display. Blend back
-  // to proportional travel for a normal swipe without a speed discontinuity.
-  const gain = unit((Math.hypot(dx, dy) - 1) / 5)
-  const step = (d: number, from: number, to = from) =>
-    d * (gain / from + (1 - gain) / Math.max(from, to))
-  const x = pos.x + step(dx, source.width, dest?.width)
-  const y = pos.y + step(dy, source.height, dest?.height)
+export function desktopStep(pos: Point, dx: number, dy: number, source: Size, side: Side) {
+  // The OS already accelerates the cursor. Travel must not depend on how
+  // many samples were combined between reads.
+  const x = pos.x + dx / source.width
+  const y = pos.y + dy / source.height
   const returning =
     (side === 'right' && x < 0) ||
     (side === 'left' && x > 1) ||

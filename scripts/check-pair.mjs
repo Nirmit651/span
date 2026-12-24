@@ -164,7 +164,7 @@ link.onData = ({ op, data }) => {
         )
       }
       writeFileSync(
-        'dist/motion.json',
+        'dist/check-motion.json',
         JSON.stringify({ sent: sent.map((t) => t - sent[0]), received: data }),
       )
       link.send('motion-done')

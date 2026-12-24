@@ -7,19 +7,15 @@ const mac = { width: 1512, height: 982 }
 const pc = { width: 2560, height: 1440 }
 const start = { x: 0, y: 0.5 }
 
-test('small Mac corrections retain fractions and large swipes retain full proportional travel', () => {
-  let p = start
-  for (let i = 1; i <= 16; i++) {
-    p = desktopStep(p, 0.25, 0, mac, 'right', pc).move
-    assert.ok(Math.abs(p.x * pc.width - i / 4) < 1e-10)
+test('a coalesced Mac swipe and fractional return leave no drift on Windows', () => {
+  let p = { x: 0.5, y: 0.5 }
+  for (let i = 0; i < 30; i++) {
+    p = desktopStep(p, 6, -3, mac, 'right').move
+    for (let j = 0; j < 24; j++) p = desktopStep(p, -0.25, 0.125, mac, 'right').move
+    assert.ok(Math.abs(p.x - 0.5) * pc.width < 1e-6)
+    assert.ok(Math.abs(p.y - 0.5) * pc.height < 1e-6)
   }
-  assert.equal(desktopStep(start, 756, 0, mac, 'right', pc).move.x, 0.5)
-  for (const dx of [0.25, 1, 2, 4, 6, 10, 100]) {
-    const forward = desktopStep(start, dx, 0, mac, 'right', pc)
-    const reverse = desktopStep(forward.move, -dx, 0, mac, 'right', pc)
-    assert.equal(reverse.move.x, 0)
-    assert.equal(reverse.returning, false)
-  }
+  assert.equal(desktopStep(start, 756, 0, mac, 'right').move.x, 0.5)
 })
 
 function receiver(t) {
@@ -67,4 +63,32 @@ test('a click flushes once, while disconnect drops in-flight motion', (t) => {
   pointer.cancel()
   t.mock.timers.tick(100)
   assert.deepEqual(pixels, [200, 800])
+})
+
+test('a 96 ms wireless burst is paced at most twice as fast as the sweep', (t) => {
+  const { pixels, pointer } = receiver(t)
+  for (let i = 1; i <= 12; i++) pointer.move({ x: (12 * i) / pc.width, y: 0.5, interval: 8 })
+  assert.equal(pixels.length, 0)
+  t.mock.timers.tick(80)
+  assert.equal(pixels.at(-1), 144)
+  for (let i = 0; i < pixels.length; i++) {
+    const step = pixels[i] - (pixels[i - 1] ?? 0)
+    assert.ok(step > 0 && step <= 12)
+  }
+})
+
+test('timing metadata cannot delay release, replay motion or build an unbounded queue', (t) => {
+  const { pixels, pointer } = receiver(t)
+  for (const interval of [NaN, Infinity, -2, 1e9, 32, '8', {}, null]) {
+    pointer.move({ x: 0.5, y: 0.5, interval })
+    pointer.cancel()
+  }
+  t.mock.timers.tick(100)
+  assert.deepEqual(pixels, [])
+  for (let i = 1; i <= 500; i++) pointer.move({ x: i / 1000, y: 0.5, interval: 8 })
+  t.mock.timers.tick(80)
+  assert.equal(pixels.at(-1), 1280)
+  pointer.move({ x: 0.9, y: 0.5, interval: 16 })
+  pointer.flush()
+  assert.equal(pixels.at(-1), 2304)
 })

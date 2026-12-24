@@ -356,7 +356,6 @@ test('encrypted desktop sweeps in either direction settle before a click and sto
         0,
         source,
         fromMac ? 'right' : 'left',
-        fromMac ? dest : undefined,
       )
       position = { x: move.x, y: move.y }
       assert.ok(sender.send('desktop', move))

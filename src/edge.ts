@@ -48,6 +48,7 @@ export class Control {
   private tracking?: {
     id: number
     source: Rect
+    lastMove?: number
     stop: () => void
     pendingSince: number
     actions: Action[]
@@ -318,17 +319,13 @@ export class Control {
     tracking.pendingSince = 0
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return this.release()
     if (dx || dy) {
-      const { move, returning } = desktopStep(
-        this.pos,
-        dx,
-        dy,
-        tracking.source,
-        this.side,
-        mac ? this.remote : undefined,
-      )
+      const { move, returning } = desktopStep(this.pos, dx, dy, tracking.source, this.side)
       this.pos = { x: move.x, y: move.y }
       if (returning && this.returnPosition() !== undefined) return this.release()
-      this.link.send('desktop', move)
+      const now = performance.now()
+      const interval = tracking.lastMove === undefined ? 0 : now - tracking.lastMove
+      tracking.lastMove = now
+      this.link.send('desktop', { ...move, interval })
     }
     for (const a of tracking.actions) {
       if (this.tracking !== tracking) return

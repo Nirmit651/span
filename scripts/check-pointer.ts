@@ -37,6 +37,29 @@ async function checkReceiver(control: Control) {
   times.sort((a, b) => a - b)
   console.log('40 bursts (ms) p50 / p95 / max', times[19], times[37], times[39])
   commands.length = 0
+  // Replay twelve samples delayed by Wi-Fi. Only timer pulses reach the OS helper.
+  const started = performance.now()
+  await new Promise<void>((resolve) => {
+    control.write = (cmd) => {
+      if (cmd === 'pulse') return write(cmd)
+      commands.push(cmd)
+      if (cmd === 'move 0.875 0.5 0') resolve()
+    }
+    for (let i = 1; i <= 12; i++)
+      control.receive('desktop', { type: 'move', button: 0, x: 0.5 + i / 32, y: 0.5, interval: 8 })
+  })
+  console.log(
+    '96 ms delayed motion, steps / ms',
+    commands.length,
+    Math.round(performance.now() - started),
+  )
+  let previous = 0.5
+  for (const cmd of commands) {
+    const x = Number(cmd.split(' ')[1])
+    assert.ok(x > previous && x - previous <= 1 / 32 + 1e-9)
+    previous = x
+  }
+  commands.length = 0
   const point = { x: 1, y: 0.5, button: 0 }
   control.receive('desktop', { ...point, type: 'move' })
   control.receive('desktop', { ...point, type: 'down' })

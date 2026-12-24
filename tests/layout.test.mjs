@@ -59,3 +59,11 @@ test('desktop entry requires a fresh uninterrupted dwell, even after a drag at t
   d.reset()
   assert.ok(!hover(7).some(Boolean))
 })
+
+test('a remote pointer left at the join cannot take control again on timeout', () => {
+  const d = new EdgeDwell()
+  d.reset(true)
+  for (let tick = 0; tick < 600; tick++) assert.equal(d.sample(true, false), false)
+  assert.equal(d.sample(false, false), false)
+  for (let tick = 1; tick <= 8; tick++) assert.equal(d.sample(true, false), tick === 8)
+})

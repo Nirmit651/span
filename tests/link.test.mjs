@@ -285,3 +285,41 @@ test('both peers exchange new Unicode and PNG copies over TLS without re-sending
     [2, 2],
   )
 })
+
+test('real desktop portal mouse moves reach both native helpers before a click', async (t) => {
+  const sent = []
+  globalThis.window = {
+    span: {
+      send: (channel, event) => {
+        assert.equal(channel, 'portal')
+        sent.push(event)
+      },
+    },
+  }
+  t.after(() => {
+    delete globalThis.window
+  })
+  await import('../ui/portal.ts')
+  for (let i = 0; i < 5; i++) window.onmousemove()
+  window.onmousedown({ type: 'mousedown', button: 0 })
+  window.onmousemove()
+  window.onmouseup({ type: 'mouseup', button: 0 })
+  assert.equal(sent.length, 8)
+  assert.deepEqual(sent[0], { type: 'move', button: 0 })
+  for (const mac of [true, false]) {
+    const native = sent.map((event, i) => command({ ...event, x: i / 10, y: 0.5 }, mac, !mac))
+    assert.deepEqual(native, [
+      'move 0 0.5 0',
+      'move 0.1 0.5 0',
+      'move 0.2 0.5 0',
+      'move 0.3 0.5 0',
+      'move 0.4 0.5 0',
+      'down 0.5 0.5 0',
+      'move 0.6 0.5 0',
+      'up 0.7 0.5 0',
+    ])
+    assert.equal(command({ type: 'move', x: 0.75, y: 0.3 }, mac, !mac), 'move 0.75 0.3 0')
+    for (const type of ['up', 'down'])
+      assert.equal(command({ type, x: 0.5, y: 0.3 }, mac, !mac), undefined)
+  }
+})

@@ -187,6 +187,9 @@ export function command(a: Action, fromMac: boolean, toMac: boolean): string | u
   }
   if (![a.x, a.y].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) return
   const point = ' ' + a.x + ' ' + a.y
+  // Older desktop controllers sent movement without a button. Native helpers
+  // track held buttons themselves. Never infer a missing button on a press.
+  if (a.type === 'move' && a.button === undefined) return 'move' + point + ' 0'
   if (a.type === 'wheel') {
     if ([a.dx, a.dy].every((n) => Number.isFinite(n) && Math.abs(n) <= 4096))
       return 'wheel' + point + ' ' + Math.round(a.dx) + ' ' + Math.round(a.dy)

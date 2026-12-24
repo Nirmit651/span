@@ -304,6 +304,9 @@ export class Control {
     return this.remote ? across(t, this.remote, this.bounds, this.side, this.alignment) : t
   }
   release(notify = true) {
+    // A remote pointer can still be sitting on our seam after the peer returns.
+    // A time delay alone would hand control back without any physical movement.
+    this.crossing.reset(this.receiving)
     const w = this.portal
     this.portal = undefined
     if (w || this.receiving) {
@@ -319,7 +322,6 @@ export class Control {
       this.changed()
     }
     if (this.drag.ready) this.returnHint(false)
-    this.crossing.reset()
     this.drag.cancel()
     this.cooldown = Date.now() + 1000
   }

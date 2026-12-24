@@ -60,15 +60,15 @@ export function diagram(local: Size, remote: Size, side: Side, alignment: Alignm
 // never unexpectedly focus the desktop controller or send an unmatched release.
 export class EdgeDwell {
   private samples = 0
-  private held = false
-  reset() {
+  private waitForExit = false
+  reset(waitForExit = false) {
     this.samples = 0
-    this.held = false
+    this.waitForExit = waitForExit
   }
   sample(atEdge: boolean, down: boolean) {
     if (!atEdge) this.reset()
-    if (down && atEdge) this.held = true
-    if (!atEdge || this.held || ++this.samples < 8) return false
+    if (down && atEdge) this.waitForExit = true
+    if (!atEdge || this.waitForExit || ++this.samples < 8) return false
     this.reset()
     return true
   }

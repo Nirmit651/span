@@ -21,7 +21,8 @@ bool copyFiles(std::istringstream&){return false;}
 Position physical;
 int warps=0;
 bool delayed=false;
-bool warp(Pixel p){
+bool warp(Pixel p,bool recenter){
+    assert(recenter==bool(motion.id));
     if(!delayed)physical={double(p.x),double(p.y)};
     warps++;
     return true;
@@ -43,6 +44,8 @@ int main(){
     assert(motion.recentered);
     assert(motion.sample(1,delta)&&!delta.x&&!delta.y);
     assert(!motion.recentered);
+    physical.x-=3;
+    assert(motion.sample(1,delta)&&!delta.x&&!delta.y);
     delayed=false;
     physical={500,300};
     assert(motion.sample(1,delta)&&!delta.x&&!delta.y);
@@ -55,6 +58,11 @@ int main(){
     assert(!motion.sample(1,delta));
     assert(motion.begin(2,{-1200,200},{160,110}));
     assert(!motion.sample(1,delta));
+    delayed=true;
+    physical.x+=180;
+    assert(motion.sample(2,delta)&&delta.x==180);
+    for(int i=0;i<3;i++)assert(motion.sample(2,delta)&&!delta.x&&!delta.y);
+    assert(!motion.sample(2,delta));
 
     process("target 1 0 0 1440 900");
     process("down 0.5 0.5 0");

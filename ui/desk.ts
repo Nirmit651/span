@@ -302,8 +302,7 @@ listen((op, s) => {
     if (r?.samples)
       label(
         'recenterTiming',
-        `After recentering · ${r.pauses} of ${r.samples} intervals reached 40 ms · ${r.peak} ms longest` +
-          (r.failed ? ' · macOS declined cursor reassociation' : ''),
+        `After recentering · ${r.pauses} of ${r.samples} intervals reached 40 ms · ${r.peak} ms longest`,
       )
     const p = s.pointer
     hide('pointerTiming', !p?.samples)

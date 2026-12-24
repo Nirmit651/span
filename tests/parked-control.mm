@@ -6,6 +6,15 @@
 #include <cassert>
 
 int main(){@autoreleasepool {
+    // Inspect the controller event without moving the user's cursor.
+    CGPoint center=CGPointMake(471,310);
+    auto event=createRecenterEvent(center);
+    assert(event&&CGEventGetType(event)==kCGEventMouseMoved);
+    assert(CGPointEqualToPoint(CGEventGetLocation(event),center));
+    auto source=CGEventCreateSourceFromEvent(event);
+    assert(source&&CGEventSourceGetLocalEventsSuppressionInterval(source)==0);
+    CFRelease(source);
+    CFRelease(event);
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     auto window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,500,320)

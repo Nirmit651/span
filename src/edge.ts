@@ -40,7 +40,7 @@ export class Control {
   receiving = false
   private pointer?: DesktopPointer
   pointerTiming?: DesktopPointer['timing']
-  recenterTiming?: { samples: number; pauses: number; peak: number; failed?: boolean }
+  recenterTiming?: { samples: number; pauses: number; peak: number }
   private tick?: () => void
   private pulseSince = 0
   private nativeTimer = !mac
@@ -130,7 +130,6 @@ export class Control {
         this.tick?.()
         this.requestPulse()
       }
-      if (line === 'reassociatefailed' && this.recenterTiming) this.recenterTiming.failed = true
       if (line.startsWith('motion ')) this.motion(line.split(' ').slice(1).map(Number))
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
     })

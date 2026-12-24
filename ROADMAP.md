@@ -86,7 +86,9 @@ The `20a3549` receiver preserves a bounded path. Replaying a 500 px radius circl
 
 The physical Mac sender on `bd5b6d7` and Windows receiver on `20a3549` still had jitter and incomplete circles. The user thought latency might be lower. Windows counted 1,096 movement intervals, 50 sender pauses of at least 40 ms and 25 arrival delays over 20 ms. The peak excess was 112 ms. These counters cannot distinguish a hand stopping from a stalled sender.
 
-- [ ] Retest sustained circles on the updated Mac sender. Compare post-recenter gaps on Mac with source pauses and arrival delays on Windows during the same crossing. Check the reverse direction separately. Path accuracy in replay is insufficient for acceptance.
+With Mac `d7a1a86` and Windows `20a3549`, all 37 observed Mac recenter intervals reached 40 ms. The longest was 484 ms. Windows counted 46 source pauses in 1,416 intervals, with 31 excess arrival delays and an 89 ms peak excess. Small circles worked, but large ones still broke up. The reverse direction felt a little better with some jitter. The Mac recorded 69 arrival delays over 20 ms in 5,959 intervals, peaking at 106 ms.
+
+- [ ] Retest sustained circles with move-only Quartz resets. Compare post-recenter gaps on Mac with source pauses and arrival delays on Windows during the same crossing. Check the reverse direction separately. Path accuracy in replay is insufficient for acceptance.
 
 ## Physical LAN results
 

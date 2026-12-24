@@ -179,7 +179,7 @@ bool press(int k,bool down){
     if(k>=33&&k<=46)i.ki.dwFlags|=KEYEVENTF_EXTENDEDKEY;
     return SendInput(1,&i,sizeof i)==1;
 }
-bool warp(Pixel p){return SetCursorPos(p.x,p.y)!=FALSE;}
+bool warp(Pixel p,bool){return SetCursorPos(p.x,p.y)!=FALSE;}
 bool cursor(Position& p){
     POINT pos;
     if(!GetCursorPos(&pos))return false;

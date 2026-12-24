@@ -225,12 +225,26 @@ bool press(int k,bool down){
     flags=down?flags|mask:flags&~mask;
     return post(CGEventCreateKeyboardEvent(nullptr,k,down));
 }
-bool warp(Pixel p){
-    if(CGWarpMouseCursorPosition(CGPointMake(p.x,p.y))!=kCGErrorSuccess)return false;
-    // A warp can briefly stall physical motion. Reaffirm normal tracking only
-    // during a crossing. Never detach the cursor or change global suppression.
-    if(motion.id&&CGAssociateMouseAndMouseCursorPosition(true)!=kCGErrorSuccess)
-        std::cout<<"reassociatefailed"<<std::endl;
+static CGEventRef createRecenterEvent(CGPoint point){
+    // Keep hardware motion flowing after each reset inside the focused panel.
+    // Only this source's move events use the zero suppression interval.
+    auto source=CGEventSourceCreate(kCGEventSourceStatePrivate);
+    if(!source)return nullptr;
+    CGEventSourceSetLocalEventsSuppressionInterval(source,0);
+    auto event=CGEventCreateMouseEvent(source,kCGEventMouseMoved,point,kCGMouseButtonLeft);
+    CFRelease(source);
+    if(event)CGEventSetFlags(event,CGEventSourceFlagsState(kCGEventSourceStateHIDSystemState));
+    return event;
+}
+static bool accessAtLaunch;
+bool warp(Pixel p,bool recenter){
+    CGPoint point=CGPointMake(p.x,p.y);
+    // Entry, exit and the unprivileged test fixture use ordinary positioning.
+    if(!recenter||!accessAtLaunch)return CGWarpMouseCursorPosition(point)==kCGErrorSuccess;
+    auto event=createRecenterEvent(point);
+    if(!event)return false;
+    CGEventPost(kCGHIDEventTap,event);
+    CFRelease(event);
     return true;
 }
 bool cursor(Position& p){
@@ -343,7 +357,8 @@ void probe(){
     if(!down)dragged=0;
 }
 int main(){@autoreleasepool {
-    std::cout<<(AXIsProcessTrusted()?"available":"permission")<<std::endl;
+    accessAtLaunch=AXIsProcessTrusted();
+    std::cout<<(accessAtLaunch?"available":"permission")<<std::endl;
     std::string line;
     while(std::getline(std::cin,line))@autoreleasepool {
         if(line=="park"){

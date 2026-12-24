@@ -9,30 +9,39 @@ import { mac } from '../src/media.ts'
 // button can reach the OS. This excludes transport and display latency.
 async function checkReceiver(control: Control) {
   const commands: string[] = []
-  const arrival = performance.now()
-  await new Promise<void>((resolve) => {
-    control.write = (cmd) => {
-      commands.push(cmd)
-      if (cmd === 'move 0.5 0.5 0') resolve()
-    }
-    control.receive('enter', { x: 0, y: 0.5 })
-    for (let n = 1; n <= 8; n++)
-      control.receive('desktop', { type: 'move', button: 0, x: n / 16, y: 0.5 })
-  })
-  console.log('Receiver burst completion (ms)', Math.round(performance.now() - arrival))
-  assert.deepEqual(commands.slice(2), [
-    'move 0.125 0.5 0',
-    'move 0.25 0.5 0',
-    'move 0.375 0.5 0',
-    'move 0.5 0.5 0',
-  ])
+  control.write = () => {}
+  control.receive('enter', { x: 0, y: 0.5 })
+  const times: number[] = []
+  for (let i = 0; i <= 40; i++) {
+    const x = (n: number) => (i % 2 ? 8 - n : n) / 16
+    commands.length = 0
+    const arrival = performance.now()
+    await new Promise<void>((resolve) => {
+      control.write = (cmd) => {
+        commands.push(cmd)
+        if (cmd === 'move ' + x(8) + ' 0.5 0') resolve()
+      }
+      for (let n = 1; n <= 8; n++)
+        control.receive('desktop', { type: 'move', button: 0, x: x(n), y: 0.5 })
+    })
+    const ms = Math.round(performance.now() - arrival)
+    if (i) times.push(ms)
+    else console.log('First burst (ms)', ms)
+    assert.deepEqual(
+      commands,
+      [2, 4, 6, 8].map((n) => 'move ' + x(n) + ' 0.5 0'),
+    )
+  }
+  times.sort((a, b) => a - b)
+  console.log('40 bursts (ms) p50 / p95 / max', times[19], times[37], times[39])
+  commands.length = 0
   const point = { x: 1, y: 0.5, button: 0 }
   control.receive('desktop', { ...point, type: 'move' })
   control.receive('desktop', { ...point, type: 'down' })
   control.receive('desktop', { ...point, type: 'move', x: 0 })
   control.receive('leave', undefined)
   await new Promise((resolve) => setTimeout(resolve, 80))
-  assert.deepEqual(commands.slice(6), ['move 1 0.5 0', 'down 1 0.5 0', 'reset'])
+  assert.deepEqual(commands, ['move 1 0.5 0', 'down 1 0.5 0', 'reset'])
 }
 
 // Closing the controller must not quit Electron before the receiver checks run.

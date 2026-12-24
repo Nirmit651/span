@@ -15,6 +15,7 @@
     "frame": "electron . --span-test --frame-test",
     "native": "electron . --span-test --native-test",
     "drag": "esbuild scripts/check-drag.ts --platform=node --bundle --external:electron --outfile=dist/check-drag.cjs && electron dist/check-drag.cjs",
+    "pointer": "esbuild scripts/check-pointer.ts --platform=node --bundle --external:electron --outfile=dist/check-pointer.cjs && electron dist/check-pointer.cjs --receiver-only",
     "viewer": "esbuild scripts/check-viewer.ts --platform=node --bundle --external:electron --outfile=dist/check-viewer.cjs && electron dist/check-viewer.cjs",
     "format": "prettier --write src ui scripts/*.mjs tests",
     "pair": "node scripts/check-pair.mjs",

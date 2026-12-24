@@ -74,6 +74,8 @@ On [`d28d158`](https://github.com/Nirmit651/span/actions/runs/51510655028), afte
 
 A separate user-performed right-edge drop of the Mac counter with the picker closed produced no confirmation or viewer on `d28d158`. A local diagnostic saw the counter move, then lost the window under the pointer near the edge. Its release was outside the original two-pixel check. The original counter retained its size. The revised recognizer follows the window selected at press and allows bounded release jitter only after edge contact.
 
+On the repeat, the `5cd4f6b` helper and recognizer ran separately on the Mac against the same physical gesture. They rejected the move toward screen center and accepted the right-edge drop with the original window ID, unchanged size and a three-point inward release. The older packaged app remained connected without opening a viewer. This verifies physical gesture recognition in the diagnostic. Verify the capture offer, remote viewer, control and return together in the updated package.
+
 ## Synthetic audio and video
 
 At `7439118`, [both CI jobs](https://github.com/Nirmit651/span/actions/runs/51245122975) detected generated tones and flashes. On Mac loopback the median audio-minus-video offset was +37 ms over five markers. A 200 ms injected delay moved the median to +232 ms. The first baseline marker was +592 ms. This tests software timing only.

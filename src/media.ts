@@ -153,7 +153,8 @@ export async function smoke(native: boolean) {
     app.exit(status)
   }
   let stage = 'preparing the test fixture'
-  setTimeout(() => finish(1, 'Media test timed out while ' + stage), 20000)
+  // Hosted audio clocks can run well below real time. Still require all five markers.
+  setTimeout(() => finish(1, 'Media test timed out while ' + stage), avTest ? 45000 : 20000)
   let source
   if (native) {
     if (!permissions()) return finish(2, 'Screen Recording permission unavailable')
@@ -213,7 +214,11 @@ export async function smoke(native: boolean) {
     max = -Infinity
   // The last marker can arrive after the final one-second stats sample.
   function checkPlayback() {
-    if (samples < 4 || max - min <= 3 || testingInput || (avTest && pulses < 5)) return
+    if (samples < 4 || max - min <= 3 || testingInput) return
+    if (avTest && pulses < 5) {
+      stage = 'matching audio and video markers (' + pulses + '/5)'
+      return
+    }
     if (!presented) return finish(1, 'Missing first displayed frame notification')
     if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
     console.log('Verified movement of the decoded test pattern')

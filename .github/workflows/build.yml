@@ -46,6 +46,13 @@ jobs:
         timeout-minutes: 1
       - run: node node_modules/electron/install.js
         timeout-minutes: 4
+      - name: Move through the desktop controller without clicking
+        timeout-minutes: 1
+        env:
+          SPAN_TEST_RUNNER: ${{ runner.environment }}
+        run: |
+          npx --no-install esbuild scripts/check-pointer.ts --platform=node --bundle --external:electron --outfile=dist/check-pointer.cjs
+          npx --no-install electron dist/check-pointer.cjs
       - name: Verify decoded motion without a multicast DNS listener
         if: runner.os == 'macOS'
         run: node scripts/check-sockets.mjs

@@ -67,6 +67,11 @@ async function checkReceiver(control: Control) {
   control.receive('leave', undefined)
   await new Promise((resolve) => setTimeout(resolve, 80))
   assert.deepEqual(commands, ['move 1 0.5 0', 'down 1 0.5 0', 'reset'])
+  // Settings must still have the timed burst after the user returns locally.
+  assert.equal(control.pointerTiming?.samples, 12)
+  control.receive('enter', { x: 0, y: 0.5 })
+  assert.equal(control.pointerTiming?.samples, 0)
+  control.receive('leave', undefined)
 }
 
 // Closing the controller must not quit Electron before the receiver checks run.

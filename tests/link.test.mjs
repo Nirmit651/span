@@ -358,7 +358,7 @@ test('encrypted desktop sweeps in either direction settle before a click and sto
         fromMac ? 'right' : 'left',
       )
       position = { x: move.x, y: move.y }
-      assert.ok(sender.send('desktop', move))
+      assert.ok(sender.send('desktop', { ...move, interval: 8 }))
     }
     for (let n = 0; n < 96; n++) sweep(source.width / 128)
     await until(() => received === 96 && output.at(-1)?.x === position.x)
@@ -370,6 +370,8 @@ test('encrypted desktop sweeps in either direction settle before a click and sto
     sender.send('leave')
     await until(() => left)
     assert.equal(received, 160)
+    assert.equal(pointer.timing.samples, 159)
+    assert.equal(pointer.timing.pauses, 0)
     assert.deepEqual(output.slice(-3), [position, click, { ...click, type: 'up' }])
     const count = output.length
     await sleep(40)

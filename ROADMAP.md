@@ -93,6 +93,26 @@ With Mac `d7a1a86` and Windows `20a3549`, all 37 observed Mac recenter intervals
 
 In three alternating receiver-only trials on the physical Mac, a synthetic 0.625 point correction with a 24 ms sender interval took 22, 24 and 23 ms to finish on the previous receiver. Limiting this case to two timer ticks took 8, 9 and 8 ms. The check intercepts commands before OS injection. It excludes the network and the actual desktop.
 
+### Windows to Mac stalls
+
+On Mac `36c5bb6` with Windows `20a3549` the user still saw jitter. The Mac counted 45 source pauses and 142 excess arrival delays over 20 ms in 14,920 intervals. Peak excess reached 132 ms. [Both builds passed CI](https://github.com/Nirmit651/span/actions/runs/51666081685), including 57 tests on each runner. The isolated precision change did not close the physical acceptance gate.
+
+The first reverse probe timed out without enough information to identify the cause. With `d7aac37`, both probes confirmed matching codes and completed 2,000 synthetic packets in 16.4 seconds over Wi-Fi. Windows used a native timer. Excess here means the arrival gap minus the corresponding sender gap. This does not measure one-way latency.
+
+| Mean send interval (ms) | Largest send gap (ms) | Excess over 20 ms per 399 intervals | Peak excess (ms) |
+|---:|---:|---:|---:|
+| 4.60 | 5.1 | 5 | 98.1 |
+| 9.09 | 9.8 | 7 | 91.5 |
+| 13.66 | 16.0 | 10 | 88.2 |
+| 9.09 | 10.7 | 7 | 89.6 |
+| 4.58 | 6.7 | 3 | 89.6 |
+
+The 32 excess delays had a median of 85.2 ms. The median time between them was 524.5 ms. Slower sends did not remove the recurring delay. Keep the normal rate. A fixed buffer large enough to cover a typical stall would impose substantial extra delay.
+
+With Span closed on each computer, 128 pings to the local gateway at roughly 127 ms intervals returned without loss. On Mac, 32 replies took over 20 ms, every fourth sample, with an 82.3 ms maximum. On Windows one exceeded 20 ms, with a 24 ms maximum. A second Mac run at 111 ms spacing had 12 of 96 replies over 20 ms and peaked at 87.9 ms. These results show a problem outside the app on the Mac network path. They do not identify the radio, router or software responsible.
+
+In a separate constant-speed simulation using those 2,000 timestamps and a 4.45 ms timer, keeping more motion queued shortened the longest output gap from 92.8 to 72.1 ms but added 14.3 ms to median lag. The experiment was discarded. Both physical desktops now run `36c5bb6` in temporary mode with matching comparison codes. The previous Windows-to-Mac trial used the older Windows sender. A further Wi-Fi comparison should repeat the gateway timing and reverse probe together with the physical trial. Avoid assuming a specific radio feature is responsible.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

@@ -61,6 +61,8 @@ The local `npm run pointer` diagnostic injected simulated packets into the Elect
 
 The first updated Windows run reported an Electron network-service restart. Both checks finished. [Hosted checks for cc29ca6](https://github.com/Nirmit651/span/actions/runs/51534229605) passed on Windows and macOS, including receiver pacing, click order and cancellation. Physical cross-device smoothness remains a separate acceptance gate.
 
+The physical Mac running `5e5b94a` reported Screen Recording and Accessibility available after relaunch. It rediscovered the Windows PC running `cc29ca6`. Both temporary sessions displayed matching codes, connected and enabled keyboard and mouse with clipboard and window dragging off. The independent TLS loopback regression sends 160 motion updates per direction, including a reversal followed by a click and release, without moving an OS cursor.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

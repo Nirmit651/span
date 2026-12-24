@@ -235,8 +235,7 @@ test('a silent peer times out even when this side is sending heartbeats', async 
   assert.equal(a.online, false)
 })
 
-import { ClipboardSync } from '../src/clipboard.ts'
-test('both peers exchange new Unicode and PNG copies over TLS without re-sending them', async (t) => {
+async function pairedPeers(t) {
   const peers = await Promise.all([0, 1].map(async () => new Link(await identity(), true)))
   t.after(() => peers.forEach((peer) => peer.close()))
   const [a, b] = peers
@@ -246,6 +245,12 @@ test('both peers exchange new Unicode and PNG copies over TLS without re-sending
   assert.equal(a.code, b.code)
   for (const peer of peers) peer.confirm(peer.code)
   await until(() => peers.every((peer) => peer.online), peers)
+  return peers
+}
+
+import { ClipboardSync } from '../src/clipboard.ts'
+test('both peers exchange new Unicode and PNG copies over TLS without re-sending them', async (t) => {
+  const peers = await pairedPeers(t)
   const stores = ['local A', 'local B'].map((value) => ({ kind: 'text', value }))
   const writes = [0, 0]
   const sync = peers.map((peer, i) => {
@@ -311,5 +316,64 @@ test('desktop portal leaves movement to the native sampler and still forwards bu
     assert.equal(command({ type: 'move', x: 0.75, y: 0.3 }, mac, !mac), 'move 0.75 0.3 0')
     for (const type of ['up', 'down'])
       assert.equal(command({ type, x: 0.5, y: 0.3 }, mac, !mac), undefined)
+  }
+})
+
+import { desktopStep } from '../src/layout.ts'
+import { DesktopPointer } from '../src/pointer.ts'
+
+test('encrypted desktop sweeps in either direction settle before a click and stop on leave', async (t) => {
+  const [a, b] = await pairedPeers(t)
+  const mac = { width: 1512, height: 982 }
+  const win = { width: 2560, height: 1440 }
+  for (const fromMac of [true, false]) {
+    const [sender, receiver] = fromMac ? [a, b] : [b, a]
+    const [source, dest] = fromMac ? [mac, win] : [win, mac]
+    let position = { x: fromMac ? 0 : 1, y: 0.5 }
+    const output = []
+    const pointer = new DesktopPointer(position, dest, (p) => output.push(p))
+    t.after(() => pointer.cancel())
+    let received = 0
+    let left = false
+    receiver.onData = ({ op, data }) => {
+      if (op === 'leave') {
+        pointer.cancel()
+        left = true
+      } else if (op === 'desktop' && command(data, fromMac, !fromMac)) {
+        if (data.type === 'move') {
+          received++
+          pointer.move(data)
+        } else {
+          pointer.flush()
+          output.push(data)
+        }
+      }
+    }
+    const sweep = (dx) => {
+      const { move } = desktopStep(
+        position,
+        fromMac ? dx : -dx,
+        0,
+        source,
+        fromMac ? 'right' : 'left',
+        fromMac ? dest : undefined,
+      )
+      position = { x: move.x, y: move.y }
+      assert.ok(sender.send('desktop', move))
+    }
+    for (let n = 0; n < 96; n++) sweep(source.width / 128)
+    await until(() => received === 96 && output.at(-1)?.x === position.x)
+    assert.equal(position.x, fromMac ? 0.75 : 0.25)
+    for (let n = 0; n < 64; n++) sweep(-source.width / 128)
+    const click = { type: 'down', button: 0, ...position }
+    sender.send('desktop', click)
+    sender.send('desktop', { ...click, type: 'up' })
+    sender.send('leave')
+    await until(() => left)
+    assert.equal(received, 160)
+    assert.deepEqual(output.slice(-3), [position, click, { ...click, type: 'up' }])
+    const count = output.length
+    await sleep(40)
+    assert.equal(output.length, count)
   }
 })

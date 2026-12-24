@@ -78,6 +78,12 @@ The following values are the largest simulated movement in one 120 Hz frame, in 
 
 [Hosted checks](https://github.com/Nirmit651/span/actions/runs/51660391680) passed on both systems. A 96 ms synthetic burst was spread over 14 outputs. The receiver can still pause while it waits for fresh data. Retest fine aiming, long sweeps, quick reversals, stop latency and clicking after a sweep on the actual machines.
 
+### Preserving turns
+
+In physical testing of `bd5b6d7` the user reported a smoother Mac-to-Windows pointer but intermittent stops and difficulty tracing a large circle. A second trial on the same builds worked with some jitter. Windows-to-Mac remained smoother. A separate Mac window observer collected no usable timing samples, so the effect of recentering remains unverified.
+
+The `20a3549` receiver preserves a bounded path. Replaying a 500 px radius circle every 800 ms through the same 2,000-packet timestamps reduced maximum simulated radial error from 65.8 px on `bd5b6d7` to 0.6 px. The longest simulated output gap remained 103 ms. Preserving the path alone cannot eliminate pauses. The replay tool's legacy mode simulates missing timestamps, which is different from the timed `bd5b6d7` receiver used for this comparison.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

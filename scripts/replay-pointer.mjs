@@ -12,7 +12,7 @@ for (const times of [sent, received]) {
   )
 }
 const screen = { width: 2560, height: 1440 }
-for (const speed of [0.15, 1.5]) {
+for (const speed of [0.15, 1.5, 'circle']) {
   for (const timed of [false, true]) {
     let now = 0,
       next = Infinity,
@@ -21,12 +21,22 @@ for (const speed of [0.15, 1.5]) {
       x = 0,
       last = 0,
       target = 0
-    const jumps = []
+    const jumps = [],
+      errors = []
+    const circle = speed === 'circle'
+    let lastMove = 0,
+      maxGap = 0
     const pointer = new DesktopPointer(
-      { x: 0, y: 0.5 },
+      { x: circle ? 0.5 + 500 / screen.width : 0, y: 0.5 },
       screen,
       (p) => {
         x = p.x * screen.width
+        if (circle) {
+          const radius = Math.hypot(x - screen.width / 2, (p.y - 0.5) * screen.height)
+          errors.push(Math.abs(radius - 500))
+          maxGap = Math.max(maxGap, now - lastMove)
+          lastMove = now
+        }
       },
       (tick) => {
         run = tick
@@ -52,15 +62,31 @@ for (const speed of [0.15, 1.5]) {
     }
     for (let i = 0; i < sent.length; i++) {
       advance(received[i])
-      target = 1280 - Math.abs(((sent[i] * speed) % 2560) - 1280)
+      const angle = (sent[i] * Math.PI) / 400
+      target = circle
+        ? 1280 + 500 * Math.cos(angle)
+        : 1280 - Math.abs(((sent[i] * speed) % 2560) - 1280)
       pointer.move({
         x: target / screen.width,
-        y: 0.5,
+        y: circle ? 0.5 + (500 * Math.sin(angle)) / screen.height : 0.5,
         interval: timed && i ? sent[i] - sent[i - 1] : undefined,
       })
     }
     advance(now + 200)
     assert.ok(Math.abs(x - target) < 1e-6)
+    if (circle) {
+      errors.sort((a, b) => a - b)
+      console.log(
+        '500 px circle',
+        timed ? 'timed' : 'legacy',
+        'radial error px p99/max',
+        errors[Math.floor((errors.length - 1) * 0.99)].toFixed(1),
+        errors.at(-1).toFixed(1),
+        'longest output gap ms',
+        maxGap.toFixed(1),
+      )
+      continue
+    }
     jumps.sort((a, b) => a - b)
     console.log(
       speed * 1000,

@@ -10,7 +10,7 @@ bool prepareClick(Box,Pixel){return false;}
 bool resizeWindow(Box,int,int){return false;}
 bool restoreWindow(Box,int,int,int,int){return false;}
 bool press(int,bool){return true;}
-bool mouse(Pixel,std::string op,int,int){
+bool mouse(Position,std::string op,int,int){
     if(op=="up")completed++;
     if(op=="cancel")cancelled++;
     return true;
@@ -30,6 +30,11 @@ bool warp(Pixel p,bool recenter){
 bool cursor(Position& p){p=physical;return true;}
 
 int main(){
+    process("target 0 -1600 0 1600 1016");
+    process("move 0.5 0.25 0");
+    assert(last.x==-800.5&&last.y==253.75);
+    assert(last.rounded().x==-801&&last.rounded().y==254);
+    process("reset");
     Position delta;
     assert(motion.begin(1,{500,300},{160,110}));
     for(int i=1;i<=400;i++){

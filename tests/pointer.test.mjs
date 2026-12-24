@@ -37,6 +37,20 @@ test('a burst of delayed positions takes a bounded path to the newest destinatio
   assert.equal(pixels.length, 5)
 })
 
+test('a slow one-pixel Windows correction settles on Mac in two ticks without losing precision', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const points = []
+  const pointer = new DesktopPointer(start, mac, (p) => points.push(p.x))
+  for (let i = 1; i <= 40; i++) {
+    pointer.move({ x: i / pc.width, y: 0.5, interval: 24 })
+    t.mock.timers.tick(8)
+    assert.ok(Math.abs(points.at(-2) - (i - 0.5) / pc.width) < 1e-12)
+    assert.equal(points.at(-1), i / pc.width)
+    t.mock.timers.tick(16)
+    assert.equal(points.length, i * 2)
+  }
+})
+
 test('continuous motion advances on schedule, reverses immediately and never overshoots', (t) => {
   const { pixels, move } = receiver(t)
   for (let i = 1; i <= 100; i++) {

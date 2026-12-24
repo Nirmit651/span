@@ -186,7 +186,8 @@ bool cursor(Position& p){
     p={double(pos.x),double(pos.y)};
     return true;
 }
-bool mouse(Pixel p,std::string op,int a,int b){
+bool mouse(Position location,std::string op,int a,int b){
+    Pixel p=location.rounded();
     if(parked.window){
         if(op=="cancel"){parked.pressed=nullptr;return true;}
         return parkedMouse(p,op,a,b);

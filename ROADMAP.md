@@ -88,7 +88,10 @@ The physical Mac sender on `bd5b6d7` and Windows receiver on `20a3549` still had
 
 With Mac `d7a1a86` and Windows `20a3549`, all 37 observed Mac recenter intervals reached 40 ms. The longest was 484 ms. Windows counted 46 source pauses in 1,416 intervals, with 31 excess arrival delays and an 89 ms peak excess. Small circles worked, but large ones still broke up. The reverse direction felt a little better with some jitter. The Mac recorded 69 arrival delays over 20 ms in 5,959 intervals, peaking at 106 ms.
 
-- [ ] Retest sustained circles with move-only Quartz resets. Compare post-recenter gaps on Mac with source pauses and arrival delays on Windows during the same crossing. Check the reverse direction separately. Path accuracy in replay is insufficient for acceptance.
+- [x] With Mac `c10a8e7` and Windows `20a3549`, the user completed large circles and no longer noticed Mac-to-Windows jitter. None of 92 post-reset intervals reached 40 ms. The longest was 13 ms. Windows counted 5 source pauses and 31 arrival delays over 20 ms in 1,443 intervals, peaking at 96 ms of excess. The user could still feel latency.
+- [ ] Check Windows-to-Mac precision. On the same pair, the user still noticed jitter. Mac counted 17 source pauses and 29 excess arrival delays in 2,540 intervals, with a 109 ms peak excess. This is a separate crossing from the Mac sender measurement.
+
+In three alternating receiver-only trials on the physical Mac, a synthetic 0.625 point correction with a 24 ms sender interval took 22, 24 and 23 ms to finish on the previous receiver. Limiting this case to two timer ticks took 8, 9 and 8 ms. The check intercepts commands before OS injection. It excludes the network and the actual desktop.
 
 ## Physical LAN results
 

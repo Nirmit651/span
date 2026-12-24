@@ -20,7 +20,9 @@ On Mac, reaffirming cursor association after a warp still left gaps after every 
 
 Desktop moves carry the elapsed time since the previous movement on the sender. This needs no synchronized clocks. During a burst the receiver follows short line segments between actual samples. Keeping only the most recent point had cut straight through arcs and sometimes erased a whole turn. Intervals outside (0, 32] ms and legacy senders use distance-based steps. At 48 pending samples the receiver combines pairs to bound memory. Each tick compresses any backlog exceeding 96 ms of source time and consumes one to two nominal 4 ms steps. A click, key or wheel event finishes pending travel immediately. Release and disconnect discard it. Window sharing continues to use its direct input path.
 
-This reduces sudden movement after network pauses. Span cannot know where the pointer went during a pause. A long interruption may still cause a freeze followed by catch-up, and clicking during catch-up can visibly advance the cursor to the clicked position.
+An isolated correction of at most one local display unit takes at most two timer ticks. This keeps a single Windows pixel from taking the full slow sampling interval to settle on a Retina display. Mac desktop events retain fractional Quartz coordinates. Windows and window-specific hit testing still use rounded pixels. Click and drag events follow the same mapping as movement.
+
+Span cannot know where the pointer went during a network pause. A long interruption may still cause a freeze followed by catch-up, and clicking during catch-up can visibly advance the cursor to the clicked position.
 
 ## Moving a live window
 

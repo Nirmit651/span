@@ -8,19 +8,22 @@
 
 struct Box { double x,y,w,h; };
 struct Pixel { int x,y; };
-struct Position { double x,y; };
+struct Position {
+    double x,y;
+    Pixel rounded()const{return {int(std::round(x)),int(std::round(y))};}
+};
 using Id = unsigned long long;
 Id target;
 Box desktop;
 std::set<int> keys,buttons;
-Pixel last;
+Position last;
 bool bounds(Box&);
 bool allowed(Pixel,bool);
 bool resizeWindow(Box,int,int);
 bool restoreWindow(Box,int,int,int,int);
 bool prepareClick(Box,Pixel);
 bool press(int,bool);
-bool mouse(Pixel,std::string,int,int);
+bool mouse(Position,std::string,int,int);
 void probe();
 void readFiles();
 bool copyFiles(std::istringstream&);
@@ -100,7 +103,7 @@ bool run(std::istringstream& line){
         int w,h;
         Box current;
         if(!(line>>w>>h)||w<320||w>4096||h<180||h>2160||!target||
-           !keys.empty()||!buttons.empty()||!bounds(current)||!allowed(last,true)||
+           !keys.empty()||!buttons.empty()||!bounds(current)||!allowed(last.rounded(),true)||
            !resizeWindow(current,w,h))
             std::cout<<"resizefailed"<<std::endl;
         return true;
@@ -133,7 +136,7 @@ bool run(std::istringstream& line){
     if(box.w<1||box.h<1)return false;
     if(op=="key"){
         int k,down;
-        if(!(line>>k>>down)||k<0||k>255||!allowed(last,true))return false;
+        if(!(line>>k>>down)||k<0||k>255||!allowed(last.rounded(),true))return false;
         if(!down&&!keys.count(k))return true;
         if(!press(k,down))return false;
         if(down)keys.insert(k);else keys.erase(k);
@@ -143,14 +146,14 @@ bool run(std::istringstream& line){
     if(!(line>>x>>y>>a)||!(x>=0&&x<=1&&y>=0&&y<=1))return false;
     if(op=="wheel"){if(!(line>>b))return false;}
     else if((op!="down"&&op!="move"&&op!="up")||a<0||a>2)return false;
-    auto point=[&](){return Pixel{int(std::round(box.x+x*(box.w-1))),int(std::round(box.y+y*(box.h-1)))};};
+    auto point=[&](){return Position{box.x+x*(box.w-1),box.y+y*(box.h-1)};};
     // Only an explicit primary click can request activation. Never focus on a key or hover.
-    if(target&&op=="down"&&a==0&&!allowed(last,true)){
-        if(!keys.empty()||!buttons.empty()||!prepareClick(box,point())||!bounds(box))
+    if(target&&op=="down"&&a==0&&!allowed(last.rounded(),true)){
+        if(!keys.empty()||!buttons.empty()||!prepareClick(box,point().rounded())||!bounds(box))
             return false;
     }
-    Pixel p=point();
-    if(!allowed(p,false))return false;
+    Position p=point();
+    if(!allowed(p.rounded(),false))return false;
     if(op=="up"&&!buttons.count(a))return true;
     if(!mouse(p,op,a,b))return false;
     last=p;

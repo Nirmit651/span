@@ -41,17 +41,20 @@ export class DesktopPointer {
     }
     this.lastArrival = now
     let ticks: number
+    const distance = Math.hypot(
+      (x - this.current.x) * this.size.width,
+      (y - this.current.y) * this.size.height,
+    )
     if (typeof interval === 'number' && interval > 0 && interval <= 32) {
       this.timed = true
+      // One Windows pixel can be less than a Mac point. Don't spend an
+      // entire slow sampling interval interpolating an isolated correction.
       ticks = interval / 4
+      if (!this.path.length && distance <= 1) ticks = Math.min(ticks, 2)
     } else {
       // Legacy peers and the first move after a pause have no usable timing.
       this.timed = false
       this.remaining = this.path.length = 0
-      const distance = Math.hypot(
-        (x - this.current.x) * this.size.width,
-        (y - this.current.y) * this.size.height,
-      )
       ticks = distance <= 2 ? 0 : distance < 24 ? 2 : distance < 80 ? 3 : 4
     }
     // Compact an unusually large burst without snapping to its last sample.

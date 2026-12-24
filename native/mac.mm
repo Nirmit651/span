@@ -113,7 +113,7 @@ bool prepareClick(Box box,Pixel){
     if(!item||AXUIElementPerformAction((__bridge AXUIElementRef)item,kAXRaiseAction)!=kAXErrorSuccess)return false;
     AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
     for(int i=0;i<12;i++){
-        if(allowed(last,true))return true;
+        if(allowed(last.rounded(),true))return true;
         [NSThread sleepForTimeInterval:0.01];
     }
     return false;
@@ -196,7 +196,7 @@ bool resizeWindow(Box box,int width,int height){
         if(!NSPointInRect(NSMakePoint(p.x+1,top-p.y-1),screen.frame))continue;
         CGSize requested=CGSizeMake(std::min<double>(width,NSMaxX(area)-p.x),
                                     std::min<double>(height,top-NSMinY(area)-p.y));
-        if(requested.width<320||requested.height<180||!allowed(last,true))return false;
+        if(requested.width<320||requested.height<180||!allowed(last.rounded(),true))return false;
         id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGSize,&requested));
         return value&&AXUIElementSetAttributeValue(w,kAXSizeAttribute,(__bridge CFTypeRef)value)==kAXErrorSuccess;
     }
@@ -300,7 +300,8 @@ static id controlAt(Pixel p){
     AXUIElementCopyElementAtPosition(application,p.x,p.y,&hit);
     return validatedControl(CFBridgingRelease(hit),p);
 }
-bool mouse(Pixel p,std::string op,int a,int b){
+bool mouse(Position location,std::string op,int a,int b){
+    Pixel p=location.rounded();
     static id pending;
     if(pending){
         if(op=="move")return true;
@@ -325,7 +326,9 @@ bool mouse(Pixel p,std::string op,int a,int b){
         if(!pending)std::cout<<"nocontrol"<<std::endl;
         return pending!=nil;
     }
-    CGPoint pos=CGPointMake(p.x,p.y);
+    // Keep the checked integral point for windows. A Retina desktop can
+    // display motion between logical points, including the subsequent click.
+    CGPoint pos=target?CGPointMake(p.x,p.y):CGPointMake(location.x,location.y);
     if(op=="wheel"){
         auto e=CGEventCreateScrollWheelEvent(nullptr,kCGScrollEventUnitPixel,2,-b,-a);
         if(e)CGEventSetLocation(e,pos);

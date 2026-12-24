@@ -71,6 +71,20 @@ async function checkReceiver(control: Control) {
   assert.equal(control.pointerTiming?.samples, 12)
   control.receive('enter', { x: 0, y: 0.5 })
   assert.equal(control.pointerTiming?.samples, 0)
+  // Measure just the time from arrival to the final fractional command.
+  const x = 0.625 / control.bounds.width
+  const fineStart = performance.now()
+  commands.length = 0
+  await new Promise<void>((resolve) => {
+    control.write = (cmd) => {
+      if (cmd === 'pulse') return write(cmd)
+      commands.push(cmd)
+      if (cmd === 'move ' + x + ' 0.5 0') resolve()
+    }
+    control.receive('desktop', { type: 'move', x, y: 0.5, button: 0, interval: 24 })
+  })
+  console.log('Fine correction (ms)', Math.round(performance.now() - fineStart))
+  assert.deepEqual(commands, ['move ' + x / 2 + ' 0.5 0', 'move ' + x + ' 0.5 0'])
   control.receive('leave', undefined)
 }
 

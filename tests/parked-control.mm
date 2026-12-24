@@ -7,7 +7,7 @@
 
 int main(){@autoreleasepool {
     // Inspect the controller event without moving the user's cursor.
-    CGPoint center=CGPointMake(471,310);
+    CGPoint center=CGPointMake(471.5,310.25);
     auto event=createRecenterEvent(center);
     assert(event&&CGEventGetType(event)==kCGEventMouseMoved);
     assert(CGPointEqualToPoint(CGEventGetLocation(event),center));
@@ -36,8 +36,8 @@ int main(){@autoreleasepool {
         id app=CFBridgingRelease(AXUIElementCreateApplication(owner));
         parked=selectedWindow((__bridge AXUIElementRef)app,box);
         assert(parked);
-        Pixel point={int(box.x+250),int(box.y+box.h-155)};
-        assert(point.x>right&&controlAt(point));
+        Position point={box.x+250,box.y+box.h-155};
+        assert(point.x>right&&controlAt(point.rounded()));
         assert(mouse(point,"down",0,0));
         buttons.insert(0);
         last=point;

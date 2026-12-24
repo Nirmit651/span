@@ -57,12 +57,11 @@ export class WindowDrag {
           : side === 'bottom'
             ? bounds.y + bounds.height - point.y
             : point.y - bounds.y
-    // A drag can land on the inclusive outer coordinate and bounce inward on release.
-    // Only allow the extra release tolerance after a confirmed edge contact.
+    // Allow a deliberate drop just before the OS tiling preview. Cursor crossing stays narrow.
     const aligned = vertical(side)
       ? point.y >= bounds.y && point.y < bounds.y + bounds.height
       : point.x >= bounds.x && point.x < bounds.x + bounds.width
-    const atEdge = aligned && gap >= 0 && gap <= (this.reached ? 10 : 2)
+    const atEdge = aligned && gap >= 0 && gap <= 24
     const resized = start && (start.width !== p.width || start.height !== p.height)
     // A Windows Snap resize is valid only after observing the same moving title bar at the edge.
     const snapped = windows && resized && !down && this.reached && atEdge

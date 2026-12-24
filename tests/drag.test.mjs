@@ -77,15 +77,16 @@ test('Windows Snap on release preserves a confirmed title drag and its original 
   assert.equal(offer([edge], { ...end, id: 32 }), undefined)
   assert.equal(offer([{ ...edge, width: 850 }]), undefined)
 })
-test('outer edge and release jitter count only after contact on the selected display', () => {
+test('a title bar can drop before OS tiling, only within the selected 24-point strip', () => {
   const sample = (held, end) => {
     const tracker = new WindowDrag()
     return [probe(-500, 400), held, end].map((p) => tracker.sample(p, bounds, 'right')).at(-1)
   }
   assert.ok(sample(probe(0, 400), probe(0, 400, false)))
   assert.ok(sample(probe(-1, 400), probe(-8, 400, false)))
-  assert.equal(sample(probe(-8, 400), probe(-8, 400, false)), undefined)
-  assert.equal(sample(probe(-1, 400), probe(-12, 400, false)), undefined)
+  assert.ok(sample(probe(-8, 400), probe(-8, 400, false)))
+  assert.ok(sample(probe(-24, 400), probe(-24, 400, false)))
+  assert.equal(sample(probe(-1, 400), probe(-25, 400, false)), undefined)
   assert.equal(sample(probe(-1, 400), probe(10, 400, false)), undefined)
   assert.equal(sample(probe(-1, 400), probe(0, 805, false)), undefined)
 })

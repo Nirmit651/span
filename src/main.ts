@@ -621,7 +621,7 @@ async function workspace() {
             .showMessageBox(desk, {
               message: 'What should happen when you drop a window at the paired edge?',
               detail: canControl
-                ? 'Direct sharing lets this computer’s paired device see and control every window you drag across until disconnect. System audio stays off.'
+                ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
                 : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.',
               buttons: canControl
                 ? ['Cancel', 'Ask each time', 'Share and allow control']

@@ -9,12 +9,18 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 const rl = createInterface({ input: process.stdin, output: process.stdout })
 const link = new Link(await identity())
+const motion = process.argv.includes('--motion')
+const sent = [],
+  arrivals = []
+const samples = 750
+let probeTimer
 const root = mkdtempSync(join(tmpdir(), 'span-check-'))
 const path = join(root, 'pattern.bin')
 writeFileSync(path, randomBytes(512 * 1024))
 const digest = (p) => createHash('sha256').update(readFileSync(p)).digest('hex')
 const files = new Transfer((op, data) => link.send(op, data))
 const cleanup = () => {
+  clearInterval(probeTimer)
   files.cancel(false)
   link.close()
   rl.close()
@@ -47,6 +53,18 @@ link.onState = () => {
   if (!link.enabled) return
   if (link.online && !connected) {
     connected = true
+    if (motion) {
+      console.log('Connected. Measuring synthetic Mac to Windows packet spacing.')
+      if (link.mac) {
+        probeTimer = setInterval(() => {
+          const i = sent.length
+          sent.push(performance.now())
+          link.send('motion-probe', { i, x: (i % 100) / 100, y: 0.5, type: 'move', button: 0 })
+          if (sent.length === samples) clearInterval(probeTimer)
+        }, 8)
+      }
+      return
+    }
     receiver = link.id > link.peer.id
     if (process.argv.includes('--reconnect') && !reconnecting) {
       reconnecting = true
@@ -99,6 +117,59 @@ files.error = () => {
   finish()
 }
 link.onData = ({ op, data }) => {
+  if (motion) {
+    if (
+      !link.mac &&
+      op === 'motion-probe' &&
+      arrivals.length < samples &&
+      data?.i === arrivals.length
+    ) {
+      arrivals.push(performance.now())
+      if (arrivals.length === samples)
+        link.send(
+          'motion-result',
+          arrivals.map((t) => t - arrivals[0]),
+        )
+    }
+    if (
+      link.mac &&
+      op === 'motion-result' &&
+      sent.length === samples &&
+      Array.isArray(data) &&
+      data.length === samples &&
+      data.every((n, i) => Number.isFinite(n) && n >= 0 && n <= 120000 && (!i || n >= data[i - 1]))
+    ) {
+      for (const [name, times] of [
+        ['Sent', sent],
+        ['Received', data],
+      ]) {
+        const gaps = times
+          .slice(1)
+          .map((t, i) => t - times[i])
+          .sort((a, b) => a - b)
+        console.log(
+          name,
+          'gap ms p50/p95/p99/max',
+          [0.5, 0.95, 0.99, 1].map((q) => gaps[Math.floor((gaps.length - 1) * q)].toFixed(1)),
+          'under 1ms',
+          gaps.filter((n) => n < 1).length,
+          'over 20ms',
+          gaps.filter((n) => n > 20).length,
+        )
+      }
+      writeFileSync(
+        'dist/motion.json',
+        JSON.stringify({ sent: sent.map((t) => t - sent[0]), received: data }),
+      )
+      link.send('motion-done')
+      setTimeout(finish, 500)
+    }
+    if (!link.mac && op === 'motion-done') {
+      console.log('Measured', arrivals.length, 'synthetic packets')
+      finish()
+    }
+    return
+  }
   if (op === 'check' && receiver) link.send('echo', data)
   if (op === 'echo' && !receiver && data === round) {
     rtts.push(performance.now() - stamp)

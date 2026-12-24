@@ -203,20 +203,16 @@ export function usesMediaPort(sdp: string, port: number) {
 // TLS peer's IPv4 address, including when paired with an older mDNS client.
 export function directSDP(sdp: string, ip = '0.0.0.0') {
   return sdp
-    .split('\r\n')
+    .split(/\r\n|\r|\n/)
     .map((line) => {
-      if (line.startsWith('a=remote-candidates:')) return null
+      if (/^a=remote-candidates:/i.test(line)) return null
       if (/^(o=|c=|a=rtcp:)/.test(line))
         return line.replace(/IN IP[46] \S+$/, 'IN IP4 ' + (line.startsWith('o=') ? '0.0.0.0' : ip))
-      if (!line.startsWith('a=candidate:')) return line
-      const fields = line.split(' ')
-      if (
-        fields[2]?.toLowerCase() !== 'udp' ||
-        fields[6] !== 'typ' ||
-        fields[7] !== 'host' ||
-        fields[4].includes(':')
-      )
+      if (!/^a=candidate:/i.test(line)) return line
+      if (!/^a=candidate:[a-z0-9+/]+ [12] udp [0-9]+ [^\s]+ [0-9]{1,5} typ host(?: |$)/i.test(line))
         return null
+      const fields = line.split(' ')
+      if (fields[4].includes(':')) return null
       fields[4] = ip
       return fields.slice(0, 8).join(' ')
     })

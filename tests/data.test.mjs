@@ -27,6 +27,8 @@ test('outgoing signaling omits addresses, mDNS names, related addresses and inte
     'a=ice-ufrag:example',
   ].join('\r\n')
   const safe = directSDP(desc)
+  assert.equal(directSDP(desc.replaceAll('\r\n', '\n')), safe)
+  assert.equal(directSDP('a=candidate:1 1 udp 32 name.local 47622x typ host'), '')
   assert.doesNotMatch(safe, /10\.0\.|192\.168\.|fd00:|\.local|network-id/)
   assert.match(safe, /a=ice-ufrag:example/)
   assert.match(directSDP(safe, '192.168.1.9'), /udp 99 192\.168\.1\.9 47622 typ host/)

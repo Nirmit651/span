@@ -1,7 +1,7 @@
 import { lanTest } from './lan-test.ts'
 import { viewerBounds, type Drop } from './drag.ts'
 import { alignments } from './layout.ts'
-import { canForwardInput, directSDP, sides, resizeCommand } from './input.ts'
+import { canForwardInput, directSDP, sides, resizeCommand, usesMediaPort } from './input.ts'
 import {
   app,
   BrowserWindow,
@@ -28,7 +28,7 @@ import {
   mac,
   resources,
 } from './media.ts'
-import { Link, identity, interfaces } from './link.ts'
+import { Link, identity, interfaces, PORT } from './link.ts'
 import { Control, inputWarning } from './edge.ts'
 import { Transfer } from './files.ts'
 import { ClipboardSync } from './clipboard.ts'
@@ -463,7 +463,13 @@ async function workspace() {
     if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
     const d = data.value
     if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
+      if (d.type !== 'offer' && d.type !== 'answer') return
       d.sdp = directSDP(d.sdp, link.peer!.ip)
+      if (!usesMediaPort(d.sdp, PORT + (d.type === 'offer' ? 1 : 2))) {
+        link.send('stop', { token: data.token })
+        if (video && data.token === token) finish(false)
+        return warning('Unexpected media port. Update both devices and check UDP 47622 and 47623.')
+      }
       if (d.type === 'offer') {
         if (video || control.receiving || control.portal)
           return link.send('stop', { token: data.token })

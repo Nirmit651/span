@@ -194,6 +194,11 @@ export function command(a: Action, fromMac: boolean, toMac: boolean): string | u
     return a.type + point + ' ' + a.button
 }
 
+export function usesMediaPort(sdp: string, port: number) {
+  const candidates = [...sdp.matchAll(/^a=candidate:\S+ \d+ udp \d+ \S+ (\d+) typ host/gim)]
+  return candidates.length > 0 && candidates.every((m) => Number(m[1]) === port)
+}
+
 // ICE's mDNS names often fail on LANs with multicast isolation. We already
 // know the authenticated IPv4 endpoint. Keep only direct UDP candidates.
 export function directSDP(sdp: string, ip: string) {

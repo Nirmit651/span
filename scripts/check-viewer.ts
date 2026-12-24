@@ -2,14 +2,15 @@
 import { app, ipcMain } from 'electron'
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
-import { Link, identity } from '../src/link.ts'
-import { command, directSDP } from '../src/input.ts'
+import { Link, PORT, identity } from '../src/link.ts'
+import { command, directSDP, usesMediaPort } from '../src/input.ts'
 import { capturePolicy, mac, mediaPanel, panel } from '../src/media.ts'
 
 app
   .whenReady()
   .then(async () => {
     const ip = process.argv.at(-1)
+    const portsOnly = process.argv.includes('--ports')
     if (!mac || !ip || !/^\d+(\.\d+){3}$/.test(ip))
       throw Error('Run on Mac with the Windows LAN address')
     capturePolicy()
@@ -42,9 +43,17 @@ app
         ready = true
         start()
       }
-      if (op === 'signal') link.send('signal', { token, value: data })
+      if (op === 'signal') {
+        if (!usesMediaPort(data.sdp, PORT + 1)) return finishPortError()
+        console.log('Verified sender UDP', PORT + 1)
+        link.send('signal', { token, value: data })
+      }
       if (op === 'stop') end(1)
     })
+    function finishPortError() {
+      console.error('Missing or unexpected UDP host port')
+      end(1)
+    }
     link.onError = (message) => {
       console.error(message)
       end(1)
@@ -73,6 +82,7 @@ app
     const expected = [55, 0, 56, 1, 35, 0, 45, 21, 19] // Cmd+A, Shift+S, p, a, n, 4, 2
     const held = new Set<number>()
     let index = 0,
+      answered = false,
       pressed = false,
       clicked = false
     link.onData = ({ op, data }) => {
@@ -84,11 +94,22 @@ app
         typeof d.sdp === 'string' &&
         d.sdp.length < 100000
       ) {
+        if (answered || !usesMediaPort(d.sdp, PORT + 2)) return finishPortError()
+        answered = true
+        console.log('Verified viewer UDP', PORT + 2)
         tx.signal({ type: 'answer', sdp: directSDP(d.sdp, ip) })
+        if (portsOnly) return
         link.send('access', { token, value: true })
         console.log('Click the picture, then press Ctrl+A and type Span42 with individual keys.')
       }
       if (op === 'stop') return end(1)
+      if (portsOnly) {
+        if (answered && op === 'presented') {
+          console.log('PASS: Windows viewer acknowledged its first displayed frame. View only.')
+          end(0)
+        }
+        return
+      }
       if (op !== 'input') return
       const cmd = command(d, false, true)
       if (!cmd) return

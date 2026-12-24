@@ -2,10 +2,18 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Transfer, validate } from '../src/files.ts'
 import { ClipboardSync, sensitive, validContent } from '../src/clipboard.ts'
-import { directSDP } from '../src/input.ts'
+import { directSDP, usesMediaPort } from '../src/input.ts'
 import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+test('media diagnostics require a UDP host and reject mixed ports', () => {
+  const host = 'a=candidate:1 1 udp 123 test.local 47622 typ host generation 0\r\n'
+  assert.ok(usesMediaPort(host + host, 47622))
+  assert.ok(!usesMediaPort(host + host.replace('47622', '47623'), 47622))
+  assert.ok(!usesMediaPort(host.replace('udp', 'tcp'), 47622))
+  assert.ok(!usesMediaPort('', 47622))
+})
+
 test('candidate routing only keeps direct IPv4 UDP hosts', () => {
   const s =
     'a=candidate:1 1 udp 55 abc.local 111 typ host\r\na=candidate:2 1 tcp 55 abc.local 123 typ host\r\n'

@@ -1,6 +1,13 @@
 import { Link, PORT, identity } from './link.ts'
 import { spawn } from 'node:child_process'
-import { command, directSDP, resizeCommand, isEditShortcut, keyboardCode } from './input.ts'
+import {
+  command,
+  directSDP,
+  resizeCommand,
+  isEditShortcut,
+  keyboardCode,
+  usesMediaPort,
+} from './input.ts'
 import { networkInterfaces } from 'node:os'
 import {
   app,
@@ -256,11 +263,8 @@ export async function smoke(native: boolean) {
       if (local === client) local.wc.send('update', 'verifyPattern')
     }
     if (op === 'signal') {
-      const ports = [
-        ...String(data.sdp).matchAll(/^a=candidate:\S+ \d+ udp \d+ \S+ (\d+) typ host/gim),
-      ]
-      if (!ports.length || ports.some((m) => Number(m[1]) !== local.port))
-        return finish(1, 'Unexpected UDP media ports ' + ports.map((m) => m[1]).join(','))
+      if (!usesMediaPort(data.sdp, local.port))
+        return finish(1, 'No usable candidate on expected UDP port ' + local.port)
       console.log('Verified UDP port', local.port)
       stage = local.sender ? 'gathering viewer candidates' : 'waiting for decoded movement'
       const ip = Object.values(networkInterfaces())

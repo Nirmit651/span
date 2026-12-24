@@ -14,6 +14,7 @@
     "package": "npm run build && node scripts/package.mjs",
     "frame": "electron . --span-test --frame-test",
     "native": "electron . --span-test --native-test",
+    "drag": "esbuild scripts/check-drag.ts --platform=node --bundle --external:electron --outfile=dist/check-drag.cjs && electron dist/check-drag.cjs",
     "format": "prettier --write src ui scripts/*.mjs tests",
     "pair": "node scripts/check-pair.mjs",
     "lan": "node scripts/build.mjs --media-only && electron . --span-test --lan-test",

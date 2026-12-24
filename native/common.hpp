@@ -17,7 +17,7 @@ bool bounds(Box&);
 bool allowed(Pixel,bool);
 bool resizeWindow(Box,int,int);
 bool restoreWindow(Box,int,int);
-bool focusWindow(Box);
+bool prepareClick(Box,Pixel);
 bool press(int,bool);
 bool mouse(Pixel,std::string,int,int);
 void probe();
@@ -79,12 +79,13 @@ bool run(std::istringstream& line){
     if(!(line>>x>>y>>a)||!(x>=0&&x<=1&&y>=0&&y<=1))return false;
     if(op=="wheel"){if(!(line>>b))return false;}
     else if((op!="down"&&op!="move"&&op!="up")||a<0||a>2)return false;
+    auto point=[&](){return Pixel{int(std::round(box.x+x*(box.w-1))),int(std::round(box.y+y*(box.h-1)))};};
     // Only an explicit primary click can request activation. Never focus on a key or hover.
     if(target&&op=="down"&&a==0&&!allowed(last,true)){
-        if(!keys.empty()||!buttons.empty()||!focusWindow(box)||!bounds(box)||!allowed(last,true))
+        if(!keys.empty()||!buttons.empty()||!prepareClick(box,point())||!bounds(box))
             return false;
     }
-    Pixel p={int(std::round(box.x+x*(box.w-1))),int(std::round(box.y+y*(box.h-1)))};
+    Pixel p=point();
     if(!allowed(p,false))return false;
     if(op=="up"&&!buttons.count(a))return true;
     if(!mouse(p,op,a,b))return false;

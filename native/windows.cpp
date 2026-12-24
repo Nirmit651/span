@@ -16,13 +16,16 @@ bool allowed(Pixel p,bool key){
     if(!target)return true;
     return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
 }
-bool focusWindow(Box){
-    HWND w=handle();
-    if(!SetForegroundWindow(w))return false;
-    // Activation can be queued on another UI thread. Bound the wait if that app hangs.
-    DWORD_PTR result=0;
-    return SendMessageTimeoutW(w,WM_NULL,0,0,SMTO_ABORTIFHUNG|SMTO_BLOCK,150,&result)
-        &&GetForegroundWindow()==w;
+bool prepareClick(Box,Pixel p){
+    // Expose the approved window without taking focus. Let Windows activate it on the click.
+    if(allowed(p,false))return true;
+    if(!SetWindowPos(handle(),HWND_TOP,0,0,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
+        SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER))return false;
+    for(int i=0;i<25;i++){
+        if(allowed(p,false))return true;
+        Sleep(5);
+    }
+    return false;
 }
 bool restoreWindow(Box,int x,int y){
     HWND w=handle();

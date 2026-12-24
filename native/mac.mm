@@ -83,7 +83,7 @@ static id selectedWindow(AXUIElementRef app,Box box){
     }
     return match;
 }
-bool focusWindow(Box box){
+bool prepareClick(Box box,Pixel){
     if(!AXIsProcessTrusted())return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;

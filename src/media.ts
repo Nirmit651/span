@@ -162,6 +162,10 @@ export async function smoke(native: boolean) {
   const helper = verifyInput ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
   helper?.on('error', () => finish(1, 'Could not start input helper'))
   helper?.stdout.on('data', (chunk) => {
+    if (chunk.toString().includes('permission'))
+      finish(2, 'Accessibility unavailable for the test helper')
+    if (chunk.toString().includes('blocked click')) finish(1, 'Click rejected on test window')
+    if (chunk.toString().includes('blocked key')) finish(1, 'Key rejected on test window')
     if (chunk.toString().includes('blocked')) finish(1, 'Input rejected on test window')
     if (chunk.toString().includes('resizefailed')) finish(1, 'Resize rejected on test window')
   })
@@ -207,6 +211,8 @@ export async function smoke(native: boolean) {
       if (!testingInput || !helper) return
       if (op === 'field') {
         // In frame mode the viewer covers the fixture. Only the primary click can raise it.
+        if (frame && (!client.w.isFocused() || fixture.isFocused()))
+          return finish(1, 'Could not put the test viewer in front')
         b.send('input', { ...data, type: 'down', button: 0 })
         setTimeout(() => b.send('input', { ...data, type: 'up', button: 0 }), 200)
       }

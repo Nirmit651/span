@@ -1,5 +1,6 @@
 import { Link, PORT, identity } from './link.ts'
 import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import {
   command,
   directSDP,
@@ -149,6 +150,15 @@ export function mediaPanel(
 export async function smoke(native: boolean) {
   if (avTest && (native || process.argv.includes('--frame-test')))
     throw Error('Use --av-test by itself')
+  const checkParking = process.argv.includes('--park-test')
+  if (
+    checkParking &&
+    (mac ||
+      !native ||
+      process.argv.includes('--check-input') ||
+      process.argv.includes('--frame-test'))
+  )
+    throw Error('Use --park-test with Windows --native-test alone')
   const fixture = panel('fixture', { width: 800, height: 540, show: true })
   const fixtureContents = fixture.webContents
   let finished = false
@@ -161,7 +171,10 @@ export async function smoke(native: boolean) {
   }
   let stage = 'preparing the test fixture'
   // Hosted audio clocks can run well below real time. Still require all five markers.
-  setTimeout(() => finish(1, 'Media test timed out while ' + stage), avTest ? 45000 : 20000)
+  setTimeout(
+    () => finish(1, 'Media test timed out while ' + stage),
+    avTest || checkParking ? 45000 : 20000,
+  )
   let source
   if (native) {
     if (!permissions()) return finish(2, 'Screen Recording permission unavailable')
@@ -190,16 +203,37 @@ export async function smoke(native: boolean) {
     client = mediaPanel()
   const verifyInput = (native || frame) && process.argv.includes('--check-input')
   let testingInput = false
-  const helper = verifyInput ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
+  let placement: 'initial' | 'moving' | 'parked' | 'returning' = 'initial'
+  const original = fixture.getBounds()
+  const helper =
+    verifyInput || checkParking ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
   helper?.on('error', () => finish(1, 'Could not start input helper'))
-  helper?.stdout.on('data', (chunk) => {
-    if (chunk.toString().includes('permission'))
-      finish(2, 'Accessibility unavailable for the test helper')
-    if (chunk.toString().includes('blocked click')) finish(1, 'Click rejected on test window')
-    if (chunk.toString().includes('blocked key')) finish(1, 'Key rejected on test window')
-    if (chunk.toString().includes('blocked')) finish(1, 'Input rejected on test window')
-    if (chunk.toString().includes('resizefailed')) finish(1, 'Resize rejected on test window')
-  })
+  if (helper)
+    createInterface({ input: helper.stdout }).on('line', (line) => {
+      if (line === 'available') return
+      if (line === 'permission') return finish(2, 'Accessibility unavailable for the test helper')
+      if (checkParking && line === 'parked' && placement === 'moving') {
+        const current = fixture.getBounds()
+        if (current.x <= original.x || current.y <= original.y)
+          return finish(1, 'Fixture did not move aside')
+        // Discard frames buffered before the move. Require fresh decoded motion at the new position.
+        stage = 'checking motion while parked'
+        setTimeout(() => {
+          samples = 0
+          min = Infinity
+          max = -Infinity
+          placement = 'parked'
+        }, 1000)
+        return
+      }
+      if (checkParking && line === 'unparked' && placement === 'returning') {
+        const restored = fixture.getBounds()
+        if (Math.abs(restored.x - original.x) > 2 || Math.abs(restored.y - original.y) > 2)
+          return finish(1, 'Original did not return')
+        return finish(0, 'Verified decoded movement while parked and restored original')
+      }
+      if (line !== 'keyboard ready') finish(1, 'Test helper rejected action: ' + line)
+    })
   a.onData = (p) => {
     if (p.op === 'signal') return host.signal(p.data)
     const activation = frame && p.op === 'input' && p.data.type === 'down' && client.w.isFocused()
@@ -227,6 +261,20 @@ export async function smoke(native: boolean) {
       return
     }
     if (!presented) return finish(1, 'Missing first displayed frame notification')
+    if (checkParking && helper) {
+      if (placement === 'initial') {
+        placement = 'moving'
+        stage = 'moving Windows fixture aside'
+        helper.stdin.write(
+          'target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\npark\n',
+        )
+      } else if (placement === 'parked') {
+        placement = 'returning'
+        stage = 'checking Windows restoration'
+        helper.stdin.write('unpark\n')
+      }
+      return
+    }
     if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
     console.log('Verified movement of the decoded test pattern')
     testingInput = true
@@ -288,6 +336,7 @@ export async function smoke(native: boolean) {
     if (op === 'stop') finish(1, data || 'Stopped')
     if (op === 'metrics') {
       console.log(JSON.stringify({ sender: local.sender, ...data }))
+      if (placement === 'moving' || placement === 'returning') return
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)

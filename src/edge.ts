@@ -5,7 +5,6 @@ import { createInterface } from 'node:readline'
 import { mac, panel } from './media.ts'
 import {
   command,
-  unit,
   entry,
   opposite,
   edge,
@@ -17,6 +16,7 @@ import {
 import { WindowDrag, type Drop } from './drag.ts'
 import type { Link } from './link.ts'
 import {
+  desktopStep,
   EdgeDwell,
   across,
   onSeam,
@@ -40,6 +40,13 @@ export class Control {
   remote?: Rect
   portal?: BrowserWindow
   pos = { x: 0, y: 0 }
+  private tracking?: {
+    id: number
+    source: Rect
+    timer: NodeJS.Timeout
+    pendingSince: number
+    actions: Action[]
+  }
   cooldown = 0
   crossing = new EdgeDwell()
   drag = new WindowDrag()
@@ -97,12 +104,13 @@ export class Control {
       if (line === 'unconfirmed')
         this.clickError = 'macOS did not confirm the click. Check the result before clicking again.'
       if (line === 'blocked' || line === 'blocked key' || line === 'blocked click') {
-        if (this.receiving) this.release()
+        if (this.receiving || this.portal) this.release()
         else if (line !== 'blocked') this.keyboardBlocked(true)
         this.warn(this.clickError || inputWarning)
         this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
+      if (line.startsWith('motion ')) this.motion(line.split(' ').slice(1).map(Number))
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
     })
     setInterval(() => {
@@ -221,41 +229,77 @@ export class Control {
       if (this.portal !== w) return
       w.show()
       w.focus()
-      this.warp(this.center())
+      if (this.portal !== w) return
+      const panel = w.getContentBounds()
+      const rect = mac ? panel : screen.dipToScreenRect(w, panel)
+      const id = w.id
+      this.tracking = {
+        id,
+        source: mac ? b : screen.dipToScreenRect(null, b),
+        timer: setInterval(() => this.sample(), 8),
+        pendingSince: Date.now(),
+        actions: [],
+      }
       this.link.send('enter', this.pos)
+      if (this.portal === w)
+        this.write(
+          [
+            'track',
+            id,
+            Math.round(rect.x + rect.width / 2),
+            Math.round(rect.y + rect.height / 2),
+            Math.floor(rect.width / 3),
+            Math.floor(rect.height / 3),
+          ].join(' '),
+        )
     })
-    w.on('blur', () => this.release())
-    w.on('closed', () => {
+    const stop = () => {
       if (this.portal === w) this.release()
-    })
-    w.webContents.on('render-process-gone', () => this.release())
+    }
+    w.on('blur', stop)
+    w.on('closed', stop)
+    w.webContents.on('render-process-gone', stop)
     this.changed()
   }
-  center() {
-    const b = this.portal!.getContentBounds()
-    return { x: Math.round(b.x + b.width / 2), y: Math.round(b.y + b.height / 2) }
+  private sample() {
+    const tracking = this.tracking
+    if (!tracking) return
+    // One outstanding read bounds latency when the helper or main thread stalls.
+    if (tracking.pendingSince) {
+      if (Date.now() - tracking.pendingSince > 500) {
+        this.release()
+        this.warn('Pointer tracking stopped responding. Control returned to this computer.')
+      }
+      return
+    }
+    tracking.pendingSince = Date.now()
+    this.write('sample ' + tracking.id)
+  }
+  private motion([id, dx, dy]: number[]) {
+    const tracking = this.tracking
+    if (!tracking || id !== tracking.id || !tracking.pendingSince) return
+    tracking.pendingSince = 0
+    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) return this.release()
+    if (dx || dy) {
+      const { move, returning } = desktopStep(this.pos, dx, dy, tracking.source, this.side)
+      this.pos = { x: move.x, y: move.y }
+      if (returning && this.returnPosition() !== undefined) return this.release()
+      this.link.send('desktop', move)
+    }
+    for (const a of tracking.actions) {
+      if (this.tracking !== tracking) return
+      this.link.send('desktop', a.type === 'key' ? a : { ...a, ...this.pos })
+    }
+    tracking.actions.length = 0
   }
   forward(a: Action) {
     if (!this.portal || !this.remote) return
     if (a.type === 'reset') return this.release()
-    if (a.type === 'move') {
-      const c = this.center(),
-        p = screen.getCursorScreenPoint()
-      const dx = p.x - c.x,
-        dy = p.y - c.y
-      if (!dx && !dy) return
-      this.warp(c)
-      const x = this.pos.x + dx / this.remote.width,
-        y = this.pos.y + dy / this.remote.height
-      const returning =
-        (this.side === 'right' && x < 0) ||
-        (this.side === 'left' && x > 1) ||
-        (this.side === 'top' && y > 1) ||
-        (this.side === 'bottom' && y < 0)
-      this.pos = { x: unit(x), y: unit(y) }
-      if (returning && this.returnPosition() !== undefined) return this.release()
-    }
-    this.link.send('desktop', a.type === 'key' ? a : { ...a, ...this.pos })
+    const tracking = this.tracking
+    if (!tracking || a.type === 'move') return
+    if (tracking.actions.length >= 64) return this.release()
+    tracking.actions.push(a)
+    this.sample()
   }
   advertise() {
     const { width, height } = this.bounds
@@ -307,6 +351,8 @@ export class Control {
     // A remote pointer can still be sitting on our seam after the peer returns.
     // A time delay alone would hand control back without any physical movement.
     this.crossing.reset(this.receiving)
+    clearInterval(this.tracking?.timer)
+    this.tracking = undefined
     const w = this.portal
     this.portal = undefined
     if (w || this.receiving) {

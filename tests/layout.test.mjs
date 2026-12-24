@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { diagram, across, onSeam, validLayout, alignments, placement } from '../src/layout.ts'
-import { sides, opposite } from '../src/input.ts'
+import { sides, opposite, command } from '../src/input.ts'
 const big = { width: 1600, height: 1200, x: -1600, y: -300 }
 const small = { width: 800, height: 600 }
 
@@ -66,4 +66,30 @@ test('a remote pointer left at the join cannot take control again on timeout', (
   for (let tick = 0; tick < 600; tick++) assert.equal(d.sample(true, false), false)
   assert.equal(d.sample(false, false), false)
   for (let tick = 1; tick <= 8; tick++) assert.equal(d.sample(true, false), tick === 8)
+})
+
+import { desktopStep } from '../src/layout.ts'
+test('a half-screen swipe travels half the remote desktop without a button event', () => {
+  for (const [width, height] of [
+    [1512, 982],
+    [2560, 1440],
+    [3840, 2160],
+  ]) {
+    for (const side of sides) {
+      const x = side === 'left' ? 1 : 0,
+        y = side === 'top' ? 1 : 0
+      let point = { x, y }
+      const dx = ((x ? -1 : 1) * width) / 200,
+        dy = ((y ? -1 : 1) * height) / 200
+      for (let i = 0; i < 100; i++) {
+        const step = desktopStep(point, dx, dy, { width, height }, side)
+        assert.equal(step.returning, false)
+        assert.equal(step.move.button, 0)
+        for (const mac of [true, false]) assert.match(command(step.move, mac, !mac), /^move /)
+        point = step.move
+      }
+      assert.ok(Math.abs(point.x - 0.5) < 1e-10 && Math.abs(point.y - 0.5) < 1e-10)
+      assert.ok(desktopStep(point, -dx * 102, -dy * 102, { width, height }, side).returning)
+    }
+  }
 })

@@ -1,4 +1,4 @@
-import { sides, type Point, type Rect, type Side } from './input.ts'
+import { unit, sides, type Point, type Rect, type Side } from './input.ts'
 
 export const alignments = ['full', 'start', 'center', 'end'] as const
 export type Alignment = (typeof alignments)[number]
@@ -72,4 +72,17 @@ export class EdgeDwell {
     this.reset()
     return true
   }
+}
+
+// Native deltas and the sending display use the same units (points on Mac,
+// physical pixels on Windows). Conversion to the peer happens only at injection.
+export function desktopStep(pos: Point, dx: number, dy: number, source: Size, side: Side) {
+  const x = pos.x + dx / source.width
+  const y = pos.y + dy / source.height
+  const returning =
+    (side === 'right' && x < 0) ||
+    (side === 'left' && x > 1) ||
+    (side === 'top' && y > 1) ||
+    (side === 'bottom' && y < 0)
+  return { move: { type: 'move' as const, button: 0, x: unit(x), y: unit(y) }, returning }
 }

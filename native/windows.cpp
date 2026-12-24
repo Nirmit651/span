@@ -179,7 +179,13 @@ bool press(int k,bool down){
     if(k>=33&&k<=46)i.ki.dwFlags|=KEYEVENTF_EXTENDEDKEY;
     return SendInput(1,&i,sizeof i)==1;
 }
-void warp(Pixel p){SetCursorPos(p.x,p.y);}
+bool warp(Pixel p){return SetCursorPos(p.x,p.y)!=FALSE;}
+bool cursor(Pixel& p){
+    POINT pos;
+    if(!GetCursorPos(&pos))return false;
+    p={int(pos.x),int(pos.y)};
+    return true;
+}
 bool mouse(Pixel p,std::string op,int a,int b){
     if(parked.window){
         if(op=="cancel"){parked.pressed=nullptr;return true;}

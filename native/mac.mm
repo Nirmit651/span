@@ -225,7 +225,17 @@ bool press(int k,bool down){
     flags=down?flags|mask:flags&~mask;
     return post(CGEventCreateKeyboardEvent(nullptr,k,down));
 }
-void warp(Pixel p){CGWarpMouseCursorPosition(CGPointMake(p.x,p.y));}
+bool warp(Pixel p){
+    return CGWarpMouseCursorPosition(CGPointMake(p.x,p.y))==kCGErrorSuccess;
+}
+bool cursor(Pixel& p){
+    auto e=CGEventCreate(nullptr);
+    if(!e)return false;
+    auto pos=CGEventGetLocation(e);
+    CFRelease(e);
+    p={int(pos.x),int(pos.y)};
+    return true;
+}
 // Some apps cannot hit-test a pointer outside all displays. Only inspect
 // geometry and roles inside the selected window, never control contents.
 static id childAt(AXUIElementRef parent,Pixel p,int depth,int& budget){
@@ -311,9 +321,8 @@ bool mouse(Pixel p,std::string op,int a,int b){
     return post(CGEventCreateMouseEvent(nullptr,type,pos,button));
 }
 void probe(){
-    auto e=CGEventCreate(nullptr);if(!e)return;
-    auto pos=CGEventGetLocation(e);CFRelease(e);
-    Pixel p={int(pos.x),int(pos.y)};
+    Pixel p;
+    if(!cursor(p))return;
     Box box={};
     static Id dragged=0;
     bool down=CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState,kCGMouseButtonLeft);

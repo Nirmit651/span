@@ -22,6 +22,39 @@ test(
 
 import { resolve } from 'node:path'
 test(
+  'hosted Windows tracks native motion across a recenter and injects a hover without clicking',
+  { skip: process.env.GITHUB_ACTIONS !== 'true' || process.platform !== 'win32' },
+  () => {
+    const result = spawnSync(executable, [], {
+      input: [
+        'track 2 300 300 100 100',
+        'warp 350 300',
+        'sample 2',
+        'warp 410 300',
+        'sample 2',
+        'sample 2',
+        'target 0 0 0 801 601',
+        'move 0.25 0.5 0',
+        'probe',
+        'reset',
+        '',
+      ].join('\n'),
+      encoding: 'utf8',
+      timeout: 3000,
+    })
+    assert.equal(result.status, 0, result.stderr)
+    const lines = result.stdout.trim().split(/\r?\n/)
+    assert.deepEqual(lines.slice(1, 5), [
+      'motion 2 0 0',
+      'motion 2 50 0',
+      'motion 2 60 0',
+      'motion 2 0 0',
+    ])
+    assert.match(lines[5], /^probe 200 300 0 /)
+  },
+)
+
+test(
   'Native helper refuses parking without a selected window and tolerates repeated returns',
   {
     skip: !existsSync(executable),

@@ -23,8 +23,36 @@ bool mouse(Pixel,std::string,int,int);
 void probe();
 void readFiles();
 bool copyFiles(std::istringstream&);
-void warp(Pixel);
+bool warp(Pixel);
+bool cursor(Pixel&);
+
+// The controller polls only during an approved crossing. Stay inside the focused
+// panel, preserving system acceleration. A recenter is never counted as travel.
+struct Motion {
+    Id id=0;
+    Pixel center={},radius={},previous={};
+    bool begin(Id session,Pixel c,Pixel limit){
+        id=0;
+        if(!session||limit.x<1||limit.y<1||!warp(c))return false;
+        id=session;
+        center=previous=c;
+        radius=limit;
+        return true;
+    }
+    bool sample(Id session,Pixel& delta){
+        Pixel now;
+        if(!session||session!=id||!cursor(now))return false;
+        delta={now.x-previous.x,now.y-previous.y};
+        previous=now;
+        if(std::abs(now.x-center.x)>=radius.x||std::abs(now.y-center.y)>=radius.y){
+            if(!warp(center))return false;
+            previous=center;
+        }
+        return true;
+    }
+} motion;
 void releaseAll(){
+    motion.id=0;
     for(int k : keys) press(k,false);
     // Forced button release must never commit a pending accessibility action.
     for(int b : buttons) mouse(last,"cancel",b,0);
@@ -56,10 +84,21 @@ bool run(std::istringstream& line){
             std::cout<<"resizefailed"<<std::endl;
         return true;
     }
+    if(op=="track"||op=="sample"){
+        Id session;
+        Pixel delta={};
+        if(!(line>>session))return false;
+        if(op=="track"){
+            Pixel center,radius;
+            if(!(line>>center.x>>center.y>>radius.x>>radius.y)||!motion.begin(session,center,radius))return false;
+        }else if(!motion.sample(session,delta))return false;
+        std::cout<<"motion "<<session<<" "<<delta.x<<" "<<delta.y<<std::endl;
+        return true;
+    }
     if(op=="warp"){
         Pixel p;
         if(!(line>>p.x>>p.y))return false;
-        warp(p);return true;
+        return warp(p);
     }
     if(op=="target"){
         releaseAll();

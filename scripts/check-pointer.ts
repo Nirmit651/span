@@ -35,10 +35,8 @@ async function checkReceiver(control: Control) {
   assert.deepEqual(commands.slice(6), ['move 1 0.5 0', 'down 1 0.5 0', 'reset'])
 }
 
-// Exercise the system pointer only on disposable hosted desktops. No network.
-if (process.env.GITHUB_ACTIONS !== 'true' || process.env.SPAN_TEST_RUNNER !== 'github-hosted')
-  throw new Error('Requires a disposable GitHub-hosted runner')
-
+// Closing the controller must not quit Electron before the receiver checks run.
+app.on('window-all-closed', () => {})
 process.on('uncaughtException', (error) => {
   console.error(error)
   app.exit(1)
@@ -48,6 +46,27 @@ app.whenReady().then(async () => {
   const control = new Control(link)
   const b = control.bounds
   control.allow = true
+  const finish = () =>
+    checkReceiver(control).then(
+      () => {
+        console.log('Verified receiver pacing, click order and cancellation')
+        app.exit(0)
+      },
+      (error) => {
+        console.error(error)
+        app.exit(1)
+      },
+    )
+  setTimeout(() => {
+    console.error('Pointer check timed out')
+    app.exit(1)
+  }, 10000)
+  if (process.argv.includes('--receiver-only')) return finish()
+  // Exercise the system pointer only on disposable hosted desktops. No network.
+  if (process.env.GITHUB_ACTIONS !== 'true' || process.env.SPAN_TEST_RUNNER !== 'github-hosted') {
+    console.error('Local runs require --receiver-only')
+    return app.exit(2)
+  }
   control.remote = { x: 0, y: 0, width: mac ? 2560 : 1512, height: mac ? 1440 : 982 }
   const steps = [40, 80, 120, 200]
   let moves = 0
@@ -70,13 +89,7 @@ app.whenReady().then(async () => {
         control.forward({ type: 'reset' })
         assert.equal(control.portal, undefined)
         console.log('Controller forwarded 400 logical pixels in eight moves without a click')
-        void checkReceiver(control).then(
-          () => app.exit(0),
-          (error) => {
-            console.error(error)
-            app.exit(1)
-          },
-        )
+        void finish()
       }
     }
     return true
@@ -84,10 +97,6 @@ app.whenReady().then(async () => {
   control.warn = (message) => {
     throw new Error(message)
   }
-  setTimeout(() => {
-    console.error('Controller stalled after', moves, 'moves')
-    app.exit(1)
-  }, 10000)
   const edge = { x: mac ? b.x + b.width - 1 : b.x, y: b.y + Math.floor(b.height / 2) }
   for (let i = 0; i < 8; i++) control.cross(edge, false)
 })

@@ -45,6 +45,8 @@ The next physical test with different builds on each end still required several 
 
 On both physical computers, `abb26c5` launched, paired with matching codes and enabled keyboard and mouse control. The Mac confirmed both grants. In the [hosted controller check](https://github.com/Nirmit651/span/actions/runs/51531133912), macOS and Windows each forwarded eight consecutive pointer movements totaling 400 logical pixels before a click. The check opens the actual controller, drives each native helper and validates the serialized packets against the opposite platform's command mapper. It substitutes a local packet sink for the LAN. The separate Windows native test read back the destination after hover. Neither measures physical mouse latency or macOS cursor visibility.
 
+In the physical retest of `abb26c5`, the user confirmed smoother short movements in both directions but reported jumps on long swipes and occasional jumps during fine Mac-to-Windows adjustments. The next test should include a full-width sweep, reversal mid-swipe, precision aiming at a small target and a click immediately after movement on both computers.
+
 ## Physical LAN results
 
 At `af2eafa` the two computers discovered each other, matched both displayed codes and reconnected using the same in-memory pins. For 50 TLS round trips, p50 was 10.9 ms and p95 was 20.7 ms. An earlier Windows-initiated connection saw an unexpected Mac certificate and was rejected. The cause is unknown. Pairing now prefers Mac-initiated TLS in both UI directions. A UDP request carries no trust. No changes to firewall, system trust or security software were needed.

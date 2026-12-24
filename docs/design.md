@@ -8,6 +8,14 @@ The main process owns trust, capture selection, settings and the native child pr
 
 The helper receives line commands over child stdin. EOF, explicit reset, input denial, focus loss at the viewer and transport loss release tracked keys and buttons. Platform functions use physical coordinates on Windows and Quartz display points on macOS. The client removes letterboxing before mapping. For desktop mode a focused panel routes ordinary events and recenters the pointer. It avoids a permanent keyboard hook. System shortcuts, extremely fast motion outside the panel and simultaneous physical users can interrupt it. A helper crash itself can strand an injected key. A separate recovery process or a platform input redesign requires further testing.
 
+## Moving a live window
+
+The source watches for a primary press within the top 64 logical pixels of a window. While held, the pointer and that same window must move together at least 24 logical pixels toward the selected edge. Changing window ID or size cancels detection. Release must land in the configured display overlap. Polling can miss very short gestures, and a custom toolbar can look like a title bar. The explicit per-drop option is useful when testing unfamiliar windows.
+
+The sender resolves the selected capture source again after any prompt and rejects a changed title or stale pairing. Only the position along the edge goes to the peer. The saved origin stays in the local helper protocol. The viewer opens within the selected work area. Returning a window ends that stream. Desktop cursor crossing is independent and stays paused while a stream is open.
+
+Only an authorized primary press may bring the selected window forward. The Mac helper looks for a unique Accessibility window matching the Quartz owner and frame. Windows uses [SetWindowPos](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setwindowpos) with `SWP_NOACTIVATE` to expose a covered window and leaves activation to the click. Both helpers recheck the point against the selected window before sending a click and check foreground ownership before keyboard input. OS refusal, an overlay or a focus race can still block interaction. These checks cannot guarantee input isolation.
+
 ## Source inspection
 
 No reference implementation or proprietary artwork is bundled. Licenses refer to the inspected snapshot. Review all dependencies and notices again before copying any code.

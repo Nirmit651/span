@@ -19,6 +19,7 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] Interact with one playing, muted Windows Chrome window from macOS and confirm continued playback on Windows after return.
 - [x] Observe simultaneous 1080p synthetic streams with audio markers on the physical pair and report timing separately from real application playback.
 - [x] In a Mac settings preview with simulated displays, drag the peer tile to each side, switch to portrait and center the edges. A missed release was fixed by tracking the drag across the window.
+- [x] On hosted Windows, verify that an approved click can activate a covered fixture and deliver a native keystroke over local TLS.
 
 ## Physical LAN results
 
@@ -52,6 +53,14 @@ With both packaged apps at `3271bad`, macOS reported Screen Recording and Access
 **Keyboard test failed.** Ctrl+A and individual keys did not produce the expected edit. The Mac sometimes reported blocked input while the viewer showed control enabled. Windows Computer Use supplied a key value without a physical code in the local test pattern. The fallback in [deb5d72](https://github.com/Nirmit651/span/actions/runs/51275273529) passed automated checks, but that Windows viewer paired with the original Mac package still failed on the counter and a disposable TextEdit file. A later button click also failed. Focus changed during some attempts. A physical keyboard remains untested.
 
 The revised helper checks the focused application through [macOS Accessibility](https://developer.apple.com/documentation/applicationservices/1462095-axuielementcreatesystemwide) and still checks the selected window ID. A rejected key now has a distinct status for the viewer. The prior foreground check was inconclusive in a separate process. Repeat on both updated builds before attributing the failure to focus or claiming recovery.
+
+## Window dragging and activation
+
+At [`10d1b71`](https://github.com/Nirmit651/span/actions/runs/51495273899) both hosted builds passed. Tests cover four edges, scaling, partial overlaps, cancellation, resizing during a drag and placement in the destination work area. A session grant can authorize subsequent drops with input. A primary click can request focus. Hover and typing cannot. The original stays open and Span requests its pre-drag position. Verify this on both physical machines before treating it as seamless transfer.
+
+On the Mac, the rebuilt app reported missing Screen Recording and Accessibility. Its app-owned frame showed motion but the native resize step was rejected. Computer Use incremented the standalone counter, yet a native poll counted zero primary-button samples in 1,477 probes during a click and drag trial. The counter frame stayed in place. Repeat with a physical mouse or trackpad using `npm run drag -- right`. The updated Mac and Windows builds still need paired tests.
+
+The [first covered-window test](https://github.com/Nirmit651/span/actions/runs/51495637202) failed after a successful resize. [Waiting for foreground activation](https://github.com/Nirmit651/span/actions/runs/51495983156) still failed. At [`24c71bb`](https://github.com/Nirmit651/span/actions/runs/51496264967) both hosted builds passed. On Windows, exposing the original without activation, validating the target at the click point and letting the click activate the window succeeded. The test asserted that the viewer had focus first. It verified a click and an X on the test field. The input commands came from the local test harness over TLS. Physical keyboard input, an external application and a cross-device drag remain separate checks.
 
 ## Synthetic audio and video
 

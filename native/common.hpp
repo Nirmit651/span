@@ -16,7 +16,7 @@ Pixel last;
 bool bounds(Box&);
 bool allowed(Pixel,bool);
 bool resizeWindow(Box,int,int);
-bool restoreWindow(Box,int,int);
+bool restoreWindow(Box,int,int,int,int);
 bool prepareClick(Box,Pixel);
 bool press(int,bool);
 bool mouse(Pixel,std::string,int,int);
@@ -38,10 +38,11 @@ bool run(std::istringstream& line){
     if(op=="probe"){probe();return true;}
     // Only the local drag tracker supplies the saved origin.
     if(op=="restore"){
-        int x,y;
+        int x,y,w=0,h=0;
         Box current;
         if(!(line>>x>>y)||!target||!keys.empty()||!buttons.empty()||
-           !bounds(current)||!restoreWindow(current,x,y))
+           (!line.eof()&&(!(line>>w>>h)||w<1||h<1||w>32768||h>32768))||
+           !bounds(current)||!restoreWindow(current,x,y,w,h))
             std::cout<<"restorefailed"<<std::endl;
         return true;
     }

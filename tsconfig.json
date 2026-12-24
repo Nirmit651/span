@@ -4,5 +4,5 @@
     "allowImportingTsExtensions": true, "strict": true, "noEmit": true,
     "types": ["node"], "skipLibCheck": true
   },
-  "include": ["src", "ui", "scripts/check-drag.ts"]
+  "include": ["src", "ui", "scripts/check-drag.ts", "scripts/check-viewer.ts"]
 }

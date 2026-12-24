@@ -28,7 +28,7 @@ const res = join(staging, mac ? 'Contents/Resources' : 'resources')
 const app = join(res, 'app')
 mkdirSync(app, { recursive: true })
 for (const f of readdirSync('dist')) {
-  if (!f.endsWith('.obj') && f !== 'check-drag.cjs') cpSync(join('dist', f), join(app, 'dist', f))
+  if (!f.endsWith('.obj') && !f.startsWith('check-')) cpSync(join('dist', f), join(app, 'dist', f))
 }
 const { name, productName, version, main } = pkg
 writeFileSync(join(app, 'package.json'), JSON.stringify({ name, productName, version, main }))

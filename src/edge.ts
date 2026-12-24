@@ -159,6 +159,7 @@ export class Control {
       this.side,
       this.peerDisplay,
       this.alignment,
+      !mac,
     )
     if (down || drop) this.crossing = 0
     if (drop) {

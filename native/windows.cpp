@@ -27,10 +27,10 @@ bool prepareClick(Box,Pixel p){
     }
     return false;
 }
-bool restoreWindow(Box,int x,int y){
+bool restoreWindow(Box,int x,int y,int width,int height){
     HWND w=handle();
-    return !IsZoomed(w)&&SetWindowPos(w,nullptr,x,y,0,0,
-        SWP_ASYNCWINDOWPOS|SWP_NOSIZE|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
+    return !IsZoomed(w)&&SetWindowPos(w,nullptr,x,y,width,height,
+        SWP_ASYNCWINDOWPOS|(width?0:SWP_NOSIZE)|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
 }
 bool resizeWindow(Box box,int width,int height){
     HWND w=handle();
@@ -71,9 +71,17 @@ bool mouse(Pixel p,std::string op,int a,int b){
 }
 void probe(){
     POINT p={};GetCursorPos(&p);
+    const bool down=bool(GetAsyncKeyState(VK_LBUTTON)&0x8000);
+    static HWND moving=nullptr;
     HWND w=GetAncestor(WindowFromPoint(p),GA_ROOT);
+    // Snap previews can obscure the dragged title bar. Follow the active move loop.
+    GUITHREADINFO gui={sizeof(GUITHREADINFO)};
+    if(down&&GetGUIThreadInfo(0,&gui)&&gui.hwndMoveSize)
+        moving=GetAncestor(gui.hwndMoveSize,GA_ROOT);
+    if(moving&&moving==GetForegroundWindow())w=moving;
+    if(!down)moving=nullptr;
     RECT r={};GetWindowRect(w,&r);
-    std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<bool(GetAsyncKeyState(VK_LBUTTON)&0x8000)
+    std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<down
         <<" "<<reinterpret_cast<uintptr_t>(w)<<" "<<r.left<<" "<<r.top
         <<" "<<r.right-r.left<<" "<<r.bottom-r.top<<std::endl;
 }

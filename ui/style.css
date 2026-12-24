@@ -568,7 +568,7 @@ dialog label select {
 #filter,
 #windows,
 #share,
-#stop {
+dialog #stop {
   width: 100%;
 }
 #windows {
@@ -581,7 +581,7 @@ option {
   border-radius: 6px;
 }
 #share,
-#stop {
+dialog #stop {
   margin-top: 20px;
 }
 #accessHint:not(:empty) {
@@ -617,6 +617,8 @@ option {
   padding: 7px 14px;
   background: #162127;
   gap: 12px;
+  app-region: drag;
+  user-select: none;
 }
 .media header span {
   flex: 1;
@@ -627,6 +629,8 @@ option {
   color: #e3edee;
 }
 .media button {
+  app-region: no-drag;
+  flex-shrink: 0;
   color: white;
   background: #283d44;
   font-size: 13px;

@@ -11,18 +11,25 @@ export type Probe = {
   width: number
   height: number
 }
-export type Drop = { id: number; origin: Point; along: number }
+export type Drop = {
+  id: number
+  origin: Point
+  along: number
+  snapped?: { width: number; height: number }
+}
 
 // A file drag, a stationary window, or a drag pulled back from the edge must stay local.
 export class WindowDrag {
   private start?: Probe
   private moved = false
   private pressed = false
+  private reached = false
 
   cancel() {
     this.start = undefined
     this.moved = false
     this.pressed = false
+    this.reached = false
   }
 
   sample(
@@ -31,6 +38,7 @@ export class WindowDrag {
     side: Side,
     remote?: Layout,
     alignment: Layout['alignment'] = 'full',
+    windows = false,
   ): Drop | undefined {
     const { point, origin, down, id } = p
     if (!this.pressed) {
@@ -41,13 +49,10 @@ export class WindowDrag {
       return
     }
     const start = this.start
-    if (
-      !start ||
-      start.id !== id ||
-      start.width !== p.width ||
-      start.height !== p.height ||
-      start.scale !== p.scale
-    ) {
+    const resized = start && (start.width !== p.width || start.height !== p.height)
+    // A Windows Snap resize is valid only after observing the same moving title bar at the edge.
+    const snapped = windows && resized && !down && this.reached && edge(point, bounds, side)
+    if (!start || start.id !== id || (resized && !snapped) || start.scale !== p.scale) {
       this.start = undefined
       if (!down) this.cancel()
       return
@@ -62,13 +67,18 @@ export class WindowDrag {
       Math.hypot(point.x - start.point.x - dx, point.y - start.point.y - dy) < 20
     )
       this.moved = true
-    if (down) return
-    const eligible = this.moved && travel >= 24 && edge(point, bounds, side)
+    if (down) {
+      this.reached = this.moved && travel >= 24 && edge(point, bounds, side)
+      return
+    }
+    const eligible = snapped || (this.moved && travel >= 24 && edge(point, bounds, side))
     this.cancel()
     if (!eligible) return
     const along = onSeam(point, bounds, remote ?? bounds, side, alignment)
     if (along === undefined) return
-    return { id, origin: start.origin, along }
+    const drop: Drop = { id, origin: start.origin, along }
+    if (snapped) drop.snapped = { width: start.width, height: start.height }
+    return drop
   }
 }
 

@@ -55,6 +55,28 @@ test('file drags, clicks, resizes, snap, switching windows and cancelled drags s
     }
   }
 })
+test('Windows Snap on release preserves a confirmed title drag and its original size', () => {
+  const start = probe(-500, 400)
+  const end = { ...probe(-1000, 400, false), width: 740, height: 1200, origin: start.origin }
+  const offer = (middle, last = end) => {
+    const tracker = new WindowDrag()
+    return [start, ...middle, last]
+      .map((p) => tracker.sample(p, bounds, 'left', remote, 'full', true))
+      .at(-1)
+  }
+  const edge = probe(-1000, 400)
+  assert.deepEqual(offer([edge]), {
+    id: 31,
+    along: 0.5,
+    origin: start.origin,
+    snapped: { width: 750, height: 450 },
+  })
+  assert.equal(offer([]), undefined)
+  assert.equal(offer([probe(-950, 400)]), undefined)
+  assert.equal(offer([edge, probe(-950, 400)]), undefined)
+  assert.equal(offer([edge], { ...end, id: 32 }), undefined)
+  assert.equal(offer([{ ...edge, width: 850 }]), undefined)
+})
 test('only release along the configured overlap can offer a window', () => {
   const tracker = new WindowDrag()
   function offer(y) {

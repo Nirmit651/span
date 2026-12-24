@@ -381,7 +381,10 @@ async function workspace() {
       openVideo(randomUUID(), source, request.audio === true)
       if (drop) {
         arrival = drop.along
-        control.write('restore ' + Math.round(drop.origin.x) + ' ' + Math.round(drop.origin.y))
+        const size = drop.snapped ? [drop.snapped.width, drop.snapped.height] : []
+        control.write(
+          ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
+        )
       }
       controlWindow = request.input === true && control.available && shortcut
       resizeWindow = request.resize === true && control.available && shortcut

@@ -38,19 +38,6 @@ static bool focusedOwner(){
     CFRelease(app);
     return match;
 }
-bool allowed(Pixel p,bool key){
-    if(!AXIsProcessTrusted())return false;
-    if(!target)return true;
-    Box b;
-    if(key){
-        if(!focusedOwner())return false;
-        for(NSDictionary* row in windows(kCGWindowListOptionOnScreenOnly|kCGWindowListExcludeDesktopElements))
-            if([row[@"kCGWindowLayer"] intValue]==0 && [row[@"kCGWindowOwnerPID"] intValue]==owner)
-                return [row[@"kCGWindowNumber"] unsignedIntValue]==target;
-        return false;
-    }
-    return windowAt(p,b)==target;
-}
 static id attribute(AXUIElementRef item,CFStringRef name){
     CFTypeRef result=nullptr;
     if(AXUIElementCopyAttributeValue(item,name,&result)!=kAXErrorSuccess)return nil;
@@ -83,6 +70,19 @@ static id selectedWindow(AXUIElementRef app,Box box){
     }
     return match;
 }
+bool allowed(Pixel p,bool key){
+    if(!AXIsProcessTrusted())return false;
+    if(!target)return true;
+    Box b;
+    if(!key)return windowAt(p,b)==target;
+    // AppKit can list a small title-bar surface ahead of the actual key window.
+    if(!bounds(b)||!focusedOwner())return false;
+    __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    AXUIElementRef app=(__bridge AXUIElementRef)application;
+    id selected=selectedWindow(app,b);
+    id focused=attribute(app,kAXFocusedWindowAttribute);
+    return selected&&focused&&CFEqual((__bridge CFTypeRef)selected,(__bridge CFTypeRef)focused);
+}
 bool prepareClick(Box box,Pixel){
     if(!AXIsProcessTrusted())return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
@@ -96,7 +96,7 @@ bool prepareClick(Box box,Pixel){
     }
     return false;
 }
-bool restoreWindow(Box box,int x,int y){
+bool restoreWindow(Box box,int x,int y,int,int){
     if(!AXIsProcessTrusted())return false;
     id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     id item=selectedWindow((__bridge AXUIElementRef)application,box);

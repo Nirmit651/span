@@ -145,7 +145,8 @@ export async function smoke(native: boolean) {
     ipcMain.removeAllListeners('send')
     app.exit(status)
   }
-  setTimeout(() => finish(1, 'Timed out waiting for the media test to complete'), 20000)
+  let stage = 'preparing the test fixture'
+  setTimeout(() => finish(1, 'Media test timed out while ' + stage), 20000)
   let source
   if (native) {
     if (!permissions()) return finish(2, 'Screen Recording permission unavailable')
@@ -154,8 +155,11 @@ export async function smoke(native: boolean) {
     if (!source) return finish(2, 'Fixture unavailable for capture')
   }
   const frame = process.argv.includes('--frame-test')
+  stage = 'creating local TLS identities'
   const a = new Link(await identity(), true),
     b = new Link(await identity(), true)
+  stage = 'pairing local TLS peers'
+  a.onError = b.onError = (reason) => finish(1, 'Local TLS test failed. ' + reason)
   const port = await b.start()
   await a.start()
   a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
@@ -166,6 +170,7 @@ export async function smoke(native: boolean) {
     }
     await new Promise((r) => setTimeout(r, 10))
   }
+  stage = 'starting the WebRTC sender'
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
     client = mediaPanel()
   const verifyInput = (native || frame) && process.argv.includes('--check-input')
@@ -206,6 +211,7 @@ export async function smoke(native: boolean) {
     if (!helper) return finish(0, 'Verified movement of the decoded test pattern')
     console.log('Verified movement of the decoded test pattern')
     testingInput = true
+    stage = 'verifying native input'
     helper.stdin.write('target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\n')
     fixture.show()
     fixture.focus()
@@ -245,6 +251,7 @@ export async function smoke(native: boolean) {
       return checkPlayback()
     }
     if (op === 'ready') {
+      if (local.sender) stage = 'gathering sender candidates'
       local.start()
       if (local === client) local.wc.send('update', 'verifyPattern')
     }
@@ -255,6 +262,7 @@ export async function smoke(native: boolean) {
       if (!ports.length || ports.some((m) => Number(m[1]) !== local.port))
         return finish(1, 'Unexpected UDP media ports ' + ports.map((m) => m[1]).join(','))
       console.log('Verified UDP port', local.port)
+      stage = local.sender ? 'gathering viewer candidates' : 'waiting for decoded movement'
       const ip = Object.values(networkInterfaces())
         .flat()
         .find((n) => n && !n.internal && n.family === 'IPv4')?.address

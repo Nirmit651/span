@@ -14,7 +14,7 @@ import {
   type Action,
 } from './input.ts'
 import { WindowDrag, type Drop } from './drag.ts'
-import { DesktopPointer } from './pointer.ts'
+import { DesktopPointer, everyTick } from './pointer.ts'
 import type { Link } from './link.ts'
 import {
   desktopStep,
@@ -39,13 +39,16 @@ export class Control {
   shareDrag = false
   receiving = false
   private pointer?: DesktopPointer
+  private tick?: () => void
+  private pulseSince = 0
+  private nativeTimer = !mac
   remote?: Rect
   portal?: BrowserWindow
   pos = { x: 0, y: 0 }
   private tracking?: {
     id: number
     source: Rect
-    timer: NodeJS.Timeout
+    stop: () => void
     pendingSince: number
     actions: Action[]
   }
@@ -112,10 +115,27 @@ export class Control {
         this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
+      if (line === 'pulse' || line === 'pulsefailed') {
+        this.pulseSince = 0
+        if (line === 'pulsefailed') {
+          this.nativeTimer = false
+          this.release()
+          this.warn('Fast pointer timing unavailable. Cross again to use standard timing.')
+          return
+        }
+        this.tick?.()
+        this.requestPulse()
+      }
       if (line.startsWith('motion ')) this.motion(line.split(' ').slice(1).map(Number))
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
     })
     setInterval(() => {
+      if (this.pulseSince && performance.now() - this.pulseSince > 500) {
+        this.pulseSince = 0
+        this.nativeTimer = false
+        this.release()
+        this.warn('Pointer timing stalled. Control returned to this computer.')
+      }
       if (
         !this.link.online ||
         this.portal ||
@@ -238,7 +258,7 @@ export class Control {
       this.tracking = {
         id,
         source: mac ? b : screen.dipToScreenRect(null, b),
-        timer: setInterval(() => this.sample(), 4),
+        stop: this.schedule(() => this.sample()),
         pendingSince: Date.now(),
         actions: [],
       }
@@ -262,6 +282,21 @@ export class Control {
     w.on('closed', stop)
     w.webContents.on('render-process-gone', stop)
     this.changed()
+  }
+  // Windows JS intervals can round 4 ms up to 16 ms. Ask the helper for
+  // one tick at a time, shared by the mutually exclusive send/receive paths.
+  private requestPulse() {
+    if (!this.tick || this.pulseSince) return
+    this.pulseSince = performance.now()
+    this.write('pulse')
+  }
+  private schedule = (run: () => void) => {
+    if (!this.nativeTimer) return everyTick(run)
+    this.tick = run
+    this.requestPulse()
+    return () => {
+      if (this.tick === run) this.tick = undefined
+    }
   }
   private sample() {
     const tracking = this.tracking
@@ -347,8 +382,11 @@ export class Control {
         return this.link.send('leave')
       this.receiving = true
       this.pointer?.cancel()
-      this.pointer = new DesktopPointer(data, this.bounds, ({ x, y }) =>
-        this.input({ type: 'move', button: 0, x, y }),
+      this.pointer = new DesktopPointer(
+        data,
+        this.bounds,
+        ({ x, y }) => this.input({ type: 'move', button: 0, x, y }),
+        this.schedule,
       )
       this.target(0)
       this.input({ type: 'move', button: 0, x: data.x, y: data.y })
@@ -371,7 +409,7 @@ export class Control {
     // A remote pointer can still be sitting on our seam after the peer returns.
     // A time delay alone would hand control back without any physical movement.
     this.crossing.reset(this.receiving)
-    clearInterval(this.tracking?.timer)
+    this.tracking?.stop()
     this.tracking = undefined
     this.pointer?.cancel()
     this.pointer = undefined

@@ -235,9 +235,22 @@ void probe(){
 int main(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const HRESULT ole=OleInitialize(nullptr);
+    // Private one-shot timer. No change to the system timer period. Wait only
+    // when the desktop controller requests a tick, never while disconnected.
+    HANDLE timer=nullptr;
     std::cout<<"available"<<std::endl;
     std::string line;
     while(std::getline(std::cin,line)){
+        if(line=="pulse"){
+            // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, absent in older SDK headers.
+            if(!timer)timer=CreateWaitableTimerExW(nullptr,nullptr,0x2,TIMER_MODIFY_STATE|SYNCHRONIZE);
+            LARGE_INTEGER delay;
+            delay.QuadPart=-40000; // 4 ms in relative 100 ns units
+            bool ok=timer&&SetWaitableTimer(timer,&delay,0,nullptr,nullptr,FALSE)
+                &&WaitForSingleObject(timer,50)==WAIT_OBJECT_0;
+            std::cout<<(ok?"pulse":"pulsefailed")<<std::endl;
+            continue;
+        }
         if(line=="park"){std::cout<<(park()?"parked":"parkfailed")<<std::endl;continue;}
         if(line=="unpark"){unpark();continue;}
         if(line.starts_with("target "))unpark();
@@ -245,6 +258,7 @@ int main(){
     }
     releaseAll();
     unpark();
+    if(timer)CloseHandle(timer);
     if(SUCCEEDED(ole))OleUninitialize();
 }
 

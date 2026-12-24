@@ -9,6 +9,7 @@ import { mac } from '../src/media.ts'
 // button can reach the OS. This excludes transport and display latency.
 async function checkReceiver(control: Control) {
   const commands: string[] = []
+  const write = control.write.bind(control)
   control.write = () => {}
   control.receive('enter', { x: 0, y: 0.5 })
   const times: number[] = []
@@ -18,6 +19,7 @@ async function checkReceiver(control: Control) {
     const arrival = performance.now()
     await new Promise<void>((resolve) => {
       control.write = (cmd) => {
+        if (cmd === 'pulse') return write(cmd)
         commands.push(cmd)
         if (cmd === 'move ' + x(8) + ' 0.5 0') resolve()
       }

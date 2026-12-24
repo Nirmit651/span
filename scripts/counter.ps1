@@ -65,6 +65,10 @@ if ($CheckParking) {
   try {
     Expect-Line 'available'
     $initialBounds = $form.Bounds
+    $middle = $button.PointToScreen([System.Drawing.Point]::new(($button.Width / 2), ($button.Height / 2)))
+    $x = ($middle.X - $form.Left) / $form.Width
+    $y = ($middle.Y - $form.Top) / $form.Height
+    $point = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F5} {1:F5} 0', $x, $y)
     $pipe = $helper.StandardInput
     $pipe.WriteLine("target $($form.Handle.ToInt64()) 0 0 0 0")
     $pipe.WriteLine('park')
@@ -72,15 +76,15 @@ if ($CheckParking) {
     if ($form.Left -lt ($area.Right - 110) -or $form.Top -lt ($area.Bottom - 110)) {
       throw 'The original did not move aside'
     }
-    # The button spans 20..180 by 110..170 in client coordinates.
-    $pipe.WriteLine('down 0.14 0.48 0')
+    $pipe.WriteLine("down $point")
     $pipe.WriteLine('reset')
-    $pipe.WriteLine('up 0.14 0.48 0')
-    $pipe.WriteLine('down 0.14 0.48 0')
-    $pipe.WriteLine('up 0.14 0.48 0')
+    $pipe.WriteLine("up $point")
+    $pipe.WriteLine("down $point")
+    $pipe.WriteLine("up $point")
+    Wait-ForForm { $count.Text -eq '1' } 'click while the original is still parked'
     $pipe.WriteLine('unpark')
     Expect-Line 'unparked'
-    Wait-ForForm { $form.Bounds -eq $initialBounds -and $count.Text -eq '1' } "restore and click, count $($count.Text)"
+    Wait-ForForm { $form.Bounds -eq $initialBounds } 'restore after click'
     $pipe.WriteLine('park')
     Expect-Line 'parked'
     $pipe.Close()

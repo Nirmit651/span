@@ -24,7 +24,16 @@ A check records only the stated verification. Physical acceptance requires both 
 At `4eb3890` the user reported successful Mac-to-Windows sharing and cross-device typing after the drag change. Minimizing the Mac original interrupted its viewer. The network change in [eb706e5](https://github.com/Nirmit651/span/actions/runs/51515667071) passed both hosted runners and the Mac media test. The initial Windows PC smoke runs timed out before reporting media ports. The [974777d diagnostic](https://github.com/Nirmit651/span/actions/runs/51516247760) reported a certificate mismatch in the PC's loopback test. Mac-initiated LAN pairing with that same Windows build succeeded. A fresh authenticated view-only trial using `npm run viewer -- --ports WINDOWS_LAN_IPV4` verified the Mac sender's UDP 47622 and Windows receiver's UDP 47623 host candidates. The real Windows viewer acknowledged presentation of the first Mac test frame and the diagnostic exited with code 0. The source was the diagnostic's own WebFrame. This does not establish the cause or resolution of firewall alerts. No Norton rule was changed.
 
 - [x] With the Mac original moved aside, observe Windows clicks and typing on a standalone AppKit counter, and confirm that **Return window** restores the starting position and unsaved edits.
-- [ ] Repeat drag-out, off-screen interaction and physical drag-back in one uninterrupted trial with ordinary applications on each platform. Windows sources still occupy their original desktop.
+- [ ] Repeat drag-out, off-screen interaction and physical drag-back in one uninterrupted trial with ordinary applications on each platform. Windows source placement is manual until it passes repeated end-to-end tests.
+
+## Firewall and return checks
+
+- [x] Reproduce the extra Mac UDP 5353 listener in an isolated stream. Decode a moving pattern without 5353 after the change. [Hosted checks for the installed build](https://github.com/Nirmit651/span/actions/runs/51524926789) passed on both systems.
+- [x] Pair the two updated temporary sessions at `b67f350` and share a standalone Mac counter to Windows. The Mac app had UDP 47621 and 47622 open and no 5353 during the sample. Sender diagnostics showed 3024 × 1736, H.264 VideoToolbox, 57 fps, 10 ms RTT and 0 drops at one instant. This does not measure sustained performance or prove absence of future Norton alerts.
+- [x] On the physical Windows viewer, the user saw **Release to return** and released the viewer. The Mac reported idle and connected, the same field and count were intact, and only UDP 47621 remained open. This trial used the picker with control off.
+- [x] On hosted Windows, check moving the disposable WinForms counter aside, cancelling a click, clicking once, returning and restoring after the helper input pipe closes. The physical PC passed on retry at `80da096` after a timeout on the combined click and restore check.
+- [ ] Verify repeated physical PC runs, including the stricter test that requires the click before return. Verify the live Windows source with the Mac viewer and check foreground loss.
+- [x] Send Unicode text and PNG samples in both directions through the clipboard synchronizer over a confirmed TLS connection using in-memory clipboards. The separate OS clipboard tests run on disposable hosted machines.
 
 ## Physical LAN results
 

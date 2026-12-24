@@ -234,3 +234,54 @@ test('a silent peer times out even when this side is sending heartbeats', async 
   await sleep(8000)
   assert.equal(a.online, false)
 })
+
+import { ClipboardSync } from '../src/clipboard.ts'
+test('both peers exchange new Unicode and PNG copies over TLS without re-sending them', async (t) => {
+  const peers = await Promise.all([0, 1].map(async () => new Link(await identity(), true)))
+  t.after(() => peers.forEach((peer) => peer.close()))
+  const [a, b] = peers
+  const [, port] = await Promise.all(peers.map((peer) => peer.start()))
+  a.connect({ ip: '127.0.0.1', id: b.id, mac: false }, port)
+  await until(() => a.code && b.code, peers)
+  assert.equal(a.code, b.code)
+  for (const peer of peers) peer.confirm(peer.code)
+  await until(() => peers.every((peer) => peer.online), peers)
+  const stores = ['local A', 'local B'].map((value) => ({ kind: 'text', value }))
+  const writes = [0, 0]
+  const sync = peers.map((peer, i) => {
+    const clip = new ClipboardSync(
+      async () => stores[i],
+      async (content) => {
+        stores[i] = content
+        writes[i]++
+      },
+      (data) => peer.send('clip', data),
+    )
+    peer.onData = ({ op, data }) => {
+      if (op === 'clip') void clip.run(data)
+    }
+    return clip
+  })
+  const poll = () => Promise.all(sync.map((c) => c.run()))
+  await poll()
+  assert.deepEqual(writes, [0, 0])
+  const png =
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  for (const i of [0, 1]) {
+    for (const content of [
+      { kind: 'text', value: 'Span 東京 • ' + i },
+      { kind: 'png', value: png },
+    ]) {
+      stores[i] = content
+      await sync[i].run()
+      await until(() => stores[1 - i].value === content.value && !sync[1 - i].running, peers)
+      assert.deepEqual(stores[1 - i], content)
+      await poll()
+    }
+  }
+  assert.deepEqual(writes, [2, 2])
+  assert.deepEqual(
+    sync.map((c) => c.counter),
+    [2, 2],
+  )
+})

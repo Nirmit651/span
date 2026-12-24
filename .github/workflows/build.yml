@@ -54,3 +54,10 @@ jobs:
       - name: Stream the packaged app's own test frame
         if: runner.os == 'macOS'
         run: out/Span.app/Contents/MacOS/Electron --span-test --frame-test
+      - name: Click and type into a Windows fixture covered by the viewer
+        if: runner.os == 'Windows'
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $job = Start-Process -FilePath .\out\Span\Span.exe -ArgumentList '--span-test','--frame-test','--check-input' -Wait -PassThru -NoNewWindow
+          exit $job.ExitCode

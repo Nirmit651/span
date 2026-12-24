@@ -39,6 +39,7 @@ export class Control {
   shareDrag = false
   receiving = false
   private pointer?: DesktopPointer
+  pointerTiming?: DesktopPointer['timing']
   private tick?: () => void
   private pulseSince = 0
   private nativeTimer = !mac
@@ -385,6 +386,7 @@ export class Control {
         ({ x, y }) => this.input({ type: 'move', button: 0, x, y }),
         this.schedule,
       )
+      this.pointerTiming = this.pointer.timing
       this.target(0)
       this.input({ type: 'move', button: 0, x: data.x, y: data.y })
       this.changed()

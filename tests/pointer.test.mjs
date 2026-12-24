@@ -92,3 +92,64 @@ test('timing metadata cannot delay release, replay motion or build an unbounded 
   pointer.flush()
   assert.equal(pixels.at(-1), 2304)
 })
+
+test('a closed loop delivered in bursts keeps its arcs even when its endpoints coincide', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const ring = (angle) => ({
+    x: 0.5 + (500 * Math.cos(angle)) / pc.width,
+    y: 0.5 + (500 * Math.sin(angle)) / pc.height,
+  })
+  const positions = []
+  const pointer = new DesktopPointer(ring(0), pc, (p) => positions.push(p))
+  for (let i = 1; i <= 96; i++) {
+    pointer.move({ ...ring((i * Math.PI) / 48), interval: 8 })
+    if (i % 12 === 0) t.mock.timers.tick(96)
+  }
+  for (const p of positions) {
+    const radius = Math.hypot((p.x - 0.5) * pc.width, (p.y - 0.5) * pc.height)
+    assert.ok(Math.abs(radius - 500) < 1)
+  }
+  assert.deepEqual(positions.at(-1), ring(2 * Math.PI))
+  const count = positions.length
+  for (let i = 1; i <= 24; i++) pointer.move({ ...ring((i * Math.PI) / 12), interval: 4 })
+  t.mock.timers.tick(80)
+  assert.ok(positions.slice(count).some((p) => p.x < 0.33))
+  assert.deepEqual(positions.at(-1), ring(2 * Math.PI))
+})
+
+test('a timed turn is preserved, but a click or release immediately ends interpolation', (t) => {
+  const { pixels, pointer } = receiver(t)
+  for (const x of [0.1, 0.2, 0.3, 0.2, 0.1]) pointer.move({ x, y: 0.5, interval: 8 })
+  t.mock.timers.tick(40)
+  assert.ok(Math.max(...pixels) > pc.width * 0.24)
+  assert.equal(pixels.at(-1), 256)
+  for (const x of [0.2, 0.4, 0.6]) pointer.move({ x, y: 0.5, interval: 8 })
+  pointer.flush()
+  assert.equal(pixels.at(-1), 1536)
+  pointer.move({ x: 0.9, y: 0.5, interval: 8 })
+  const before = pixels.length
+  pointer.cancel()
+  t.mock.timers.tick(100)
+  assert.equal(pixels.length, before)
+})
+
+test('receiver timing distinguishes sender pauses from excess arrival delay', () => {
+  const pointer = new DesktopPointer(
+    start,
+    pc,
+    () => {},
+    () => () => {},
+  )
+  for (const [when, interval] of [
+    [0, 0],
+    [10, 10],
+    [110, 10],
+    [110, 8],
+    [200, 90],
+    [1200, 1000],
+  ]) {
+    pointer.move({ ...start, interval }, when)
+  }
+  assert.deepEqual(pointer.timing, { samples: 4, pauses: 1, gaps: 1, peak: 90 })
+  pointer.cancel()
+})

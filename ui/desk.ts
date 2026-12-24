@@ -296,7 +296,14 @@ function render(s: any) {
 }
 listen((op, s) => {
   if (op === 'state') render(s)
-  if (op === 'metrics')
+  if (op === 'metrics') {
+    const p = s.pointer
+    hide('pointerTiming', !p?.samples)
+    if (p?.samples)
+      label(
+        'pointerTiming',
+        `Pointer · ${p.samples} intervals · ${p.pauses} source pauses · ${p.gaps} arrival delays over 20 ms · ${p.peak} ms peak delay`,
+      )
     label(
       'diagnostics',
       s.cpu +
@@ -324,6 +331,7 @@ listen((op, s) => {
             (s.audioPackets !== undefined ? ' · ' + s.audioPackets + ' audio packets' : '')
           : ''),
     )
+  }
   if (op === 'transfer') {
     hide('transfer', !s)
     hide('sendFiles', !!s)

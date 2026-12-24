@@ -5,68 +5,106 @@ export function everyTick(run: () => void) {
   return () => clearInterval(timer)
 }
 
-// A burst of absolute updates must not become a backlog. Only the most recent
-// destination survives. Never extrapolate past it or animate clicks and keys.
+type Segment = Point & { ticks: number }
+
+// A delayed arc must follow the samples around it, even if its endpoints coincide.
 export class DesktopPointer {
+  readonly timing = { samples: 0, gaps: 0, peak: 0, pauses: 0 }
+  private lastArrival?: number
   private current: Point
-  private destination: Point
   private size: Rect
   private emit: (p: Point) => void
   private stop?: () => void
   private schedule: typeof everyTick
-  private steps = 0
+  private path: Segment[] = []
+  private remaining = 0
   private timed = false
   constructor(start: Point, size: Rect, emit: (p: Point) => void, schedule = everyTick) {
-    this.current = this.destination = start
+    this.current = { x: start.x, y: start.y }
     this.size = size
     this.emit = emit
     this.schedule = schedule
   }
-  move({ x, y, interval }: Point & { interval?: number }) {
-    const reversing =
-      (x - this.current.x) * (this.destination.x - this.current.x) +
-        (y - this.current.y) * (this.destination.y - this.current.y) <
-      0
-    this.destination = { x, y }
-    const distance = Math.hypot(
-      (x - this.current.x) * this.size.width,
-      (y - this.current.y) * this.size.height,
-    )
-    this.timed = typeof interval === 'number' && interval > 0 && interval <= 32 && !reversing
-    if (this.timed && interval !== undefined) {
-      // Preserve elapsed source time across packet bursts, never a queue of positions.
-      this.steps = Math.min(24, this.steps + interval / 4)
-    } else {
-      if (distance <= 2) return this.flush()
-      this.steps = distance < 24 ? 2 : distance < 80 ? 3 : 4
+  move({ x, y, interval }: Point & { interval?: number }, now = performance.now()) {
+    // Compare gaps, not absolute clocks. Keep only counts and the worst excess.
+    if (
+      this.lastArrival !== undefined &&
+      typeof interval === 'number' &&
+      interval > 0 &&
+      interval < 500
+    ) {
+      const excess = now - this.lastArrival - interval
+      this.timing.samples++
+      if (interval >= 40) this.timing.pauses++
+      if (excess > 20) this.timing.gaps++
+      this.timing.peak = Math.max(this.timing.peak, Math.round(excess))
     }
-    // Keep the existing tick schedule on retarget, even during a busy swipe.
+    this.lastArrival = now
+    let ticks: number
+    if (typeof interval === 'number' && interval > 0 && interval <= 32) {
+      this.timed = true
+      ticks = interval / 4
+    } else {
+      // Legacy peers and the first move after a pause have no usable timing.
+      this.timed = false
+      this.remaining = this.path.length = 0
+      const distance = Math.hypot(
+        (x - this.current.x) * this.size.width,
+        (y - this.current.y) * this.size.height,
+      )
+      ticks = distance <= 2 ? 0 : distance < 24 ? 2 : distance < 80 ? 3 : 4
+    }
+    // Compact an unusually large burst without snapping to its last sample.
+    if (this.path.length === 48) {
+      for (let i = 0; i < 24; i++) {
+        const point = this.path[i * 2 + 1]
+        point.ticks += this.path[i * 2].ticks
+        this.path[i] = point
+      }
+      this.path.length = 24
+    }
+    this.path.push({ x, y, ticks })
+    this.remaining += ticks
+    if (!ticks) return this.flush()
     this.stop ??= this.schedule(() => this.tick())
   }
   private tick() {
-    // Catch up gradually, up to twice normal speed after a wireless stall.
-    const advance = this.timed ? Math.min(2, 1 + Math.max(0, this.steps - 2) / 6) : 1
-    // Don't schedule a whole extra tick for less than a millisecond of travel.
-    if (this.steps <= advance + 0.25) return this.flush()
+    // Drain a burst within the same time budget as 96 ms of source movement.
+    const rate = this.timed ? Math.min(2, 1 + Math.max(0, this.remaining - 2) / 6) : 1
+    if (this.remaining > 24) {
+      for (const point of this.path) point.ticks *= 24 / this.remaining
+      this.remaining = 24
+    }
+    let advance = rate
+    if (this.remaining <= advance + 0.25) return this.flush()
+    this.remaining -= advance
+    while (this.path[0].ticks <= advance) {
+      const { x, y, ticks } = this.path.shift()!
+      this.current = { x, y }
+      advance -= ticks
+    }
+    const segment = this.path[0]
+    const fraction = advance / segment.ticks
+    segment.ticks -= advance
     const { x, y } = this.current
     this.current = {
-      x: x + ((this.destination.x - x) * advance) / this.steps,
-      y: y + ((this.destination.y - y) * advance) / this.steps,
+      x: x + (segment.x - x) * fraction,
+      y: y + (segment.y - y) * fraction,
     }
-    this.steps -= advance
     this.emit(this.current)
   }
   flush() {
-    this.stop?.()
-    this.stop = undefined
-    this.steps = 0
-    if (this.current !== this.destination) {
-      this.current = this.destination
+    const end = this.path.at(-1)
+    this.cancel()
+    if (end) {
+      this.current = { x: end.x, y: end.y }
       this.emit(this.current)
     }
   }
   cancel() {
-    this.destination = this.current
-    this.flush()
+    this.stop?.()
+    this.stop = undefined
+    this.path.length = 0
+    this.remaining = 0
   }
 }

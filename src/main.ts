@@ -261,6 +261,7 @@ async function workspace() {
     state()
   }
   function reset() {
+    control.pointerTiming = undefined
     control.peerDisplay = undefined
     control.remote = undefined
     localClip = remoteClip = false
@@ -692,7 +693,7 @@ async function workspace() {
   })
   setInterval(() => {
     if (wc.isDestroyed()) return
-    wc.send('update', 'metrics', { ...metrics, ...resources() })
+    wc.send('update', 'metrics', { ...metrics, ...resources(), pointer: control.pointerTiming })
   }, 1500)
   const changed = (restore = true) => {
     if (restore) {

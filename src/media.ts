@@ -186,17 +186,21 @@ export async function smoke(native: boolean) {
   stage = 'creating local TLS identities'
   const a = new Link(await identity(), true),
     b = new Link(await identity(), true)
-  stage = 'pairing local TLS peers'
-  a.onError = b.onError = (reason) => finish(1, 'Local TLS test failed. ' + reason)
-  const port = await b.start()
-  await a.start()
-  a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
-  while (!a.online || !b.online) {
-    if (a.code && a.code === b.code) {
-      a.confirm(a.code)
-      b.confirm(b.code)
+  // The isolated placement probe has no peer, control messages or TLS listener.
+  // Use existing TLS smoke tests separately to verify the transport.
+  if (!checkParking) {
+    stage = 'pairing local TLS peers'
+    a.onError = b.onError = (reason) => finish(1, 'Local TLS test failed. ' + reason)
+    const port = await b.start()
+    await a.start()
+    a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
+    while (!a.online || !b.online) {
+      if (a.code && a.code === b.code) {
+        a.confirm(a.code)
+        b.confirm(b.code)
+      }
+      await new Promise((r) => setTimeout(r, 10))
     }
-    await new Promise((r) => setTimeout(r, 10))
   }
   stage = 'starting the WebRTC sender'
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
@@ -331,11 +335,14 @@ export async function smoke(native: boolean) {
         .flat()
         .find((n) => n && !n.internal && n.family === 'IPv4')?.address
       if (ip) data.sdp = directSDP(data.sdp, ip)
-      ;(local === host ? a : b).send('signal', data)
+      if (checkParking) (local === host ? client : host).signal(data)
+      else (local === host ? a : b).send('signal', data)
     }
     if (op === 'stop') finish(1, data || 'Stopped')
     if (op === 'metrics') {
-      console.log(JSON.stringify({ sender: local.sender, ...data }))
+      console.log(
+        JSON.stringify({ sender: local.sender, ...(checkParking ? { placement } : {}), ...data }),
+      )
       if (placement === 'moving' || placement === 'returning') return
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)

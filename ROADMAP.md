@@ -111,7 +111,9 @@ The 32 excess delays had a median of 85.2 ms. The median time between them was 5
 
 With Span closed on each computer, 128 pings to the local gateway at roughly 127 ms intervals returned without loss. On Mac, 32 replies took over 20 ms, every fourth sample, with an 82.3 ms maximum. On Windows one exceeded 20 ms, with a 24 ms maximum. A second Mac run at 111 ms spacing had 12 of 96 replies over 20 ms and peaked at 87.9 ms. These results show a problem outside the app on the Mac network path. They do not identify the radio, router or software responsible.
 
-In a separate constant-speed simulation using those 2,000 timestamps and a 4.45 ms timer, keeping more motion queued shortened the longest output gap from 92.8 to 72.1 ms but added 14.3 ms to median lag. The experiment was discarded. Both physical desktops now run `36c5bb6` in temporary mode with matching comparison codes. The previous Windows-to-Mac trial used the older Windows sender. A further Wi-Fi comparison should repeat the gateway timing and reverse probe together with the physical trial. Avoid assuming a specific radio feature is responsible.
+In a separate constant-speed simulation using those 2,000 timestamps and a 4.45 ms timer, keeping more motion queued shortened the longest output gap from 92.8 to 72.1 ms but added 14.3 ms to median lag. The experiment was discarded.
+
+Both physical desktops then ran `36c5bb6` in temporary mode with matching comparison codes. During the Windows-to-Mac sweep none of 1,070 post-reset intervals reached 40 ms. The longest was 6 ms. The Mac measured 52 source pauses and 209 excess arrival delays over 20 ms in 15,466 intervals. Peak excess reached 234 ms. The user returned with Esc. This trial rules out long post-reset stalls on the Windows sender for this run. Smooth Windows-to-Mac movement remains open. Keep Wi-Fi enabled and repeat the gateway, reverse probe and physical checks under comparable conditions for future changes.
 
 ## Physical LAN results
 

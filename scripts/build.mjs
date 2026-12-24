@@ -57,6 +57,10 @@ if (process.platform === 'darwin') {
         '-luser32',
         '-ldwmapi',
         '-lshell32',
+        '-lole32',
+        '-loleacc',
+        '-loleaut32',
+        '-luuid',
       ],
       { stdio: 'inherit' },
     )

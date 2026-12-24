@@ -3,6 +3,8 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <dwmapi.h>
+#include <ole2.h>
+#include <oleacc.h>
 #include "common.hpp"
 
 HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
@@ -56,6 +58,23 @@ bool park(){
     return false;
 }
 
+// WinForms checks WindowFromPoint on mouse-up. Invoke only the verified push button,
+// never the default action of an arbitrary off-screen element.
+bool invokeButton(HWND w){
+    IAccessible* element=nullptr;
+    if(FAILED(AccessibleObjectFromWindow(w,OBJID_CLIENT,IID_IAccessible,
+        reinterpret_cast<void**>(&element)))||!element)return false;
+    VARIANT self={},role={};
+    self.vt=VT_I4;
+    self.lVal=CHILDID_SELF;
+    bool ok=element->get_accRole(self,&role)==S_OK&&role.vt==VT_I4&&
+        role.lVal==ROLE_SYSTEM_PUSHBUTTON&&parked.valid()&&GetAncestor(w,GA_ROOT)==handle()&&
+        IsWindowEnabled(w)&&element->accDoDefaultAction(self)==S_OK;
+    VariantClear(&role);
+    element->Release();
+    return ok;
+}
+
 // Hit test only inside the approved client. An off-display click must never warp the
 // system cursor onto another application or fall back to desktop-wide SendInput.
 bool parkedMouse(Pixel p,const std::string& op,int a,int b){
@@ -89,6 +108,16 @@ bool parkedMouse(Pixel p,const std::string& op,int a,int b){
     }
     if(op!="up"||parked.pressed!=w)return false;
     parked.pressed=nullptr;
+    if(a==0&&w!=handle()){
+        wchar_t name[256]={};
+        GetClassNameW(w,name,256);
+        std::wstring cls=name;
+        if(cls==L"Button"||cls.starts_with(L"WindowsForms10.BUTTON.")){
+            const auto style=GetWindowLongPtrW(w,GWL_STYLE)&BS_TYPEMASK;
+            if(style==BS_PUSHBUTTON||style==BS_DEFPUSHBUTTON||style==BS_OWNERDRAW)
+                return invokeButton(w);
+        }
+    }
     const UINT downs[]={WM_LBUTTONDOWN,WM_MBUTTONDOWN,WM_RBUTTONDOWN};
     const UINT flags[]={MK_LBUTTON,MK_MBUTTON,MK_RBUTTON};
     return PostMessageW(w,downs[a],flags[a],xy)&&PostMessageW(w,downs[a]+1,0,xy);
@@ -102,11 +131,17 @@ bool bounds(Box& box){
 }
 bool allowed(Pixel p,bool key){
     if(!target)return true;
-    if(parked.window)return parked.valid()&&GetForegroundWindow()==handle();
+    if(parked.window)return parked.valid()&&(!key||GetForegroundWindow()==handle());
     return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
 }
 bool prepareClick(Box,Pixel p){
-    if(parked.window)return parked.valid()&&SetForegroundWindow(handle())&&GetForegroundWindow()==handle();
+    if(parked.window){
+        if(!parked.valid())return false;
+        // The OS may decline activation. Pointer messages are still scoped to this
+        // HWND, while keyboard injection always requires foreground ownership.
+        SetForegroundWindow(handle());
+        return parked.valid();
+    }
     // Expose the approved window without taking focus. Let Windows activate it on the click.
     if(allowed(p,false))return true;
     if(!SetWindowPos(handle(),HWND_TOP,0,0,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
@@ -193,6 +228,7 @@ void probe(){
 }
 int main(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const HRESULT ole=OleInitialize(nullptr);
     std::cout<<"available"<<std::endl;
     std::string line;
     while(std::getline(std::cin,line)){
@@ -203,6 +239,7 @@ int main(){
     }
     releaseAll();
     unpark();
+    if(SUCCEEDED(ole))OleUninitialize();
 }
 
 #include <shlobj.h>

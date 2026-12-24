@@ -3,7 +3,7 @@ import { observePulses, pulseSource } from './av.ts'
 const { send, listen } = window.span
 const video = document.querySelector('video')!
 const stats = document.getElementById('stats')!
-const pc = new RTCPeerConnection({ iceServers: [] })
+const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
 let stream: MediaStream | undefined,
   sender = false,
   started = false

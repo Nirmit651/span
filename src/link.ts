@@ -149,7 +149,7 @@ export class Link {
       const udp = (this.udp = dgram.createSocket('udp4'))
       udp.on('error', () => this.onError('LAN discovery failed. Check Local Network access.'))
       udp.on('message', (bytes, r) => {
-        if (!this.enabled || !this.local(r.address)) return
+        if (!this.discovering || !this.local(r.address)) return
         if (bytes.length > 150 && r.port === PORT) {
           const p = invitedPeer(bytes, r.address, this.id, this.peers)
           if (p && shouldDial(this, p) && Date.now() >= this.nextInvite) {
@@ -178,7 +178,7 @@ export class Link {
       if (this.sock) this.write({ op: 'ping' })
       if (this.code && now > this.pairingUntil) this.disconnect()
       if (this.requested) this.sendInvite(this.requested)
-      if (this.udp)
+      if (this.udp && this.discovering)
         for (const n of interfaces())
           this.udp.send(
             'SPAN1 ' + (this.mac ? 'mac' : 'win') + ' ' + this.id,
@@ -188,6 +188,9 @@ export class Link {
           )
     }, 1500)
     return this.port
+  }
+  get discovering() {
+    return this.enabled && !this.sock
   }
   private sendInvite(p: Peer) {
     this.udp?.send(invite(this.id, p.id), PORT, p.ip, () => {})

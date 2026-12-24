@@ -1,4 +1,4 @@
-import { Link, identity } from './link.ts'
+import { Link, PORT, identity } from './link.ts'
 import { spawn } from 'node:child_process'
 import { command, directSDP, resizeCommand, isEditShortcut, keyboardCode } from './input.ts'
 import { networkInterfaces } from 'node:os'
@@ -23,7 +23,11 @@ export function resources() {
 }
 export const permissions = () =>
   !mac || systemPreferences.getMediaAccessStatus('screen') === 'granted'
-export function panel(file: string, options: Electron.BrowserWindowConstructorOptions) {
+export function panel(
+  file: string,
+  options: Electron.BrowserWindowConstructorOptions,
+  mediaPort?: number,
+) {
   const w = new BrowserWindow({
     ...options,
     webPreferences: {
@@ -47,6 +51,7 @@ export function panel(file: string, options: Electron.BrowserWindowConstructorOp
       )
     })
   }
+  if (mediaPort) w.webContents.setWebRTCUDPPortRange({ min: mediaPort, max: mediaPort })
   void w.loadFile(join(__dirname, file + '.html'))
   return w
 }
@@ -85,17 +90,23 @@ export function mediaPanel(
   position?: Electron.Rectangle,
 ) {
   const sender = !!source || synthetic
-  const w = panel('media', {
-    show: !sender,
-    // Let the activation click reach the picture on macOS. Input still requires a grant.
-    acceptFirstMouse: !sender,
-    width: 1024,
-    height: 630,
-    ...position,
-    minWidth: 460,
-    minHeight: 260,
-    backgroundColor: '#101519',
-  })
+  // Separate fixed ports also let a single host run the sender/receiver diagnostics.
+  const port = PORT + (sender ? 1 : 2)
+  const w = panel(
+    'media',
+    {
+      show: !sender,
+      // Let the activation click reach the picture on macOS. Input still requires a grant.
+      acceptFirstMouse: !sender,
+      width: 1024,
+      height: 630,
+      ...position,
+      minWidth: 460,
+      minHeight: 260,
+      backgroundColor: '#101519',
+    },
+    port,
+  )
   const wc = w.webContents
   if (source) captures.set(wc, { source, audio })
   let ready = false
@@ -118,7 +129,7 @@ export function mediaPanel(
     if (queued) signal(queued)
   }
   w.on('closed', () => captures.delete(wc))
-  return { w, wc, start, signal, sender }
+  return { w, wc, start, signal, sender, port }
 }
 
 export async function smoke(native: boolean) {
@@ -235,6 +246,12 @@ export async function smoke(native: boolean) {
       if (local === client) local.wc.send('update', 'verifyPattern')
     }
     if (op === 'signal') {
+      const ports = [
+        ...String(data.sdp).matchAll(/^a=candidate:\S+ \d+ udp \d+ \S+ (\d+) typ host/gim),
+      ]
+      if (!ports.length || ports.some((m) => Number(m[1]) !== local.port))
+        return finish(1, 'Unexpected UDP media ports ' + ports.map((m) => m[1]).join(','))
+      console.log('Verified UDP port', local.port)
       const ip = Object.values(networkInterfaces())
         .flat()
         .find((n) => n && !n.internal && n.family === 'IPv4')?.address

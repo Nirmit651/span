@@ -188,6 +188,7 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   })
   const [, port, wrong] = await Promise.all([a.start(), b.start(), c.start()])
   const beacon = parseBeacon(Buffer.from('SPAN1 mac ' + b.id), '127.0.0.1')
+  assert.ok(a.discovering && b.discovering)
   a.connect(beacon, port)
   await until(() => a.code && b.code, [a, b])
   assert.equal(a.code, b.code)
@@ -196,6 +197,7 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   assert.equal(a.send('clipboard', 'blocked'), false)
   b.confirm(b.code)
   await until(() => a.online && b.online)
+  assert.ok(!a.discovering && !b.discovering)
   let got
   b.onData = (p) => (got = p)
   a.send('unicode', '💻')
@@ -203,6 +205,7 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   assert.equal(got.data, '💻')
   b.disconnect()
   await until(() => !a.online)
+  assert.ok(a.discovering && b.discovering)
   let rejection = ''
   a.onError = (message) => {
     rejection = message

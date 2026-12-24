@@ -247,7 +247,7 @@ function render(s: any) {
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
   for (const id of ['control', 'drag', 'clip']) field(id).checked = s[id]
-  hide('parkRow', !s.mac || !sending)
+  hide('parkRow', !sending)
   if (sending) {
     field('input').checked = s.input
     field('resize').checked = s.resize

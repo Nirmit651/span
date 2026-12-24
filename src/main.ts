@@ -246,7 +246,7 @@ async function workspace() {
     keyboardBlocked = false
     metrics = {}
     control.write('reset')
-    if (mac && old.sender) control.write('unpark')
+    if (old.sender) control.write('unpark')
     if (!old.w.isDestroyed()) old.w.destroy()
     controlWindow = resizeWindow = remoteInput = false
     state()
@@ -621,7 +621,7 @@ async function workspace() {
         if (!controlWindow) control.write('reset')
         announceControl()
       }
-      if (op === 'park' && mac && video?.sender && control.available && shortcut) {
+      if (op === 'park' && video?.sender && control.available && shortcut) {
         parkOnDisplay = false
         if (data === false) control.write('unpark')
         if (data === true && !control.parked && !resizeWindow) control.write('park')
@@ -690,7 +690,7 @@ async function workspace() {
   const changed = (restore = true) => {
     if (restore) {
       parkOnDisplay = false
-      if (mac && video?.sender) control.write('unpark')
+      if (video?.sender) control.write('unpark')
     }
     control.release()
     control.advertise()

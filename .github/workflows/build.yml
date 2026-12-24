@@ -30,6 +30,10 @@ jobs:
         if: runner.os == 'Windows'
         run: pwsh -NoProfile -STA -File scripts/counter.ps1 -Check
         timeout-minutes: 1
+      - name: Check Windows input and return after moving aside
+        if: runner.os == 'Windows'
+        run: pwsh -NoProfile -STA -File scripts/counter.ps1 -CheckParking
+        timeout-minutes: 1
       - name: Check the native macOS counter
         if: runner.os == 'macOS'
         run: xcrun swift scripts/counter.swift --check

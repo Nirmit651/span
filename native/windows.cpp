@@ -6,7 +6,95 @@
 #include "common.hpp"
 
 HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
+struct Parking {
+    HWND window;
+    DWORD thread,pid;
+    RECT home;
+    HWND pressed;
+    bool valid() const {
+        DWORD owner=0;
+        return window&&window==handle()&&thread&&
+            GetWindowThreadProcessId(window,&owner)==thread&&pid==owner;
+    }
+} parked={};
+
+bool moveTo(HWND w,int x,int y){
+    if(!SetWindowPos(w,nullptr,x,y,0,0,SWP_ASYNCWINDOWPOS|SWP_NOSIZE|
+        SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOACTIVATE))return false;
+    for(int i=0;i<40;i++){
+        RECT r;
+        if(!GetWindowRect(w,&r))return false;
+        if(std::abs(r.left-x)<=2&&std::abs(r.top-y)<=2)return true;
+        Sleep(5);
+    }
+    return false;
+}
+void unpark(){
+    if(!parked.window)return;
+    releaseAll();
+    bool ok=parked.valid()&&moveTo(parked.window,parked.home.left,parked.home.top);
+    parked={};
+    std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
+}
+bool park(){
+    HWND w=handle();
+    if(!w||parked.window||!buttons.empty()||!keys.empty()||IsIconic(w)||IsZoomed(w)||
+       !IsWindowVisible(w)||GetAncestor(w,GA_ROOT)!=w||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION))
+        return false;
+    MONITORINFO m={sizeof(MONITORINFO)};
+    if(!GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&m))return false;
+    // Avoid placing most of the window on a second display or changing its DPI.
+    if(m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
+        return false;
+    Parking saved={w};
+    saved.thread=GetWindowThreadProcessId(w,&saved.pid);
+    if(!saved.valid()||!GetWindowRect(w,&saved.home))return false;
+    const int inset=MulDiv(36,GetDpiForWindow(w),96);
+    parked=saved;
+    if(moveTo(w,m.rcWork.right-inset,m.rcWork.bottom-inset))return true;
+    unpark();
+    return false;
+}
+
+// Hit test only inside the approved client. An off-display click must never warp the
+// system cursor onto another application or fall back to desktop-wide SendInput.
+bool parkedMouse(Pixel p,const std::string& op,int a,int b){
+    if(!parked.valid())return false;
+    HWND w=handle();
+    POINT local={};
+    for(int depth=0;depth<16;depth++){
+        DWORD pid=0;
+        RECT client;
+        local={p.x,p.y};
+        if(!GetWindowThreadProcessId(w,&pid)||pid!=parked.pid||!IsWindowEnabled(w)||
+           !ScreenToClient(w,&local)||!GetClientRect(w,&client)||!PtInRect(&client,local))return false;
+        HWND child=ChildWindowFromPointEx(w,local,CWP_SKIPINVISIBLE|CWP_SKIPTRANSPARENT);
+        if(!child)return false;
+        if(child==w)break;
+        if(depth==15)return false;
+        w=child;
+    }
+    if(GetAncestor(w,GA_ROOT)!=handle()||local.x>32767||local.y>32767)return false;
+    const LPARAM xy=MAKELPARAM(local.x,local.y);
+    if(op=="wheel"){
+        if(p.x < -32768||p.x>32767||p.y < -32768||p.y>32767)return false;
+        return PostMessageW(w,b?WM_MOUSEWHEEL:WM_MOUSEHWHEEL,MAKEWPARAM(0,b?-b:a),MAKELPARAM(p.x,p.y));
+    }
+    // Commit a simple click only after release over the same child. Cancel drops both halves.
+    if(op=="move")return true;
+    if(op=="down"){
+        if(!buttons.empty())return false;
+        parked.pressed=w;
+        return true;
+    }
+    if(op!="up"||parked.pressed!=w)return false;
+    parked.pressed=nullptr;
+    const UINT downs[]={WM_LBUTTONDOWN,WM_MBUTTONDOWN,WM_RBUTTONDOWN};
+    const UINT flags[]={MK_LBUTTON,MK_MBUTTON,MK_RBUTTON};
+    return PostMessageW(w,downs[a],flags[a],xy)&&PostMessageW(w,downs[a]+1,0,xy);
+}
 bool bounds(Box& box){
+    if(parked.window&&!parked.valid())return false;
     RECT r;
     if(!IsWindowVisible(handle())||IsIconic(handle()))return false;
     if(FAILED(DwmGetWindowAttribute(handle(),DWMWA_EXTENDED_FRAME_BOUNDS,&r,sizeof r))&&!GetWindowRect(handle(),&r))return false;
@@ -14,9 +102,11 @@ bool bounds(Box& box){
 }
 bool allowed(Pixel p,bool key){
     if(!target)return true;
+    if(parked.window)return parked.valid()&&GetForegroundWindow()==handle();
     return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
 }
 bool prepareClick(Box,Pixel p){
+    if(parked.window)return parked.valid()&&SetForegroundWindow(handle())&&GetForegroundWindow()==handle();
     // Expose the approved window without taking focus. Let Windows activate it on the click.
     if(allowed(p,false))return true;
     if(!SetWindowPos(handle(),HWND_TOP,0,0,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
@@ -29,12 +119,12 @@ bool prepareClick(Box,Pixel p){
 }
 bool restoreWindow(Box,int x,int y,int width,int height){
     HWND w=handle();
-    return !IsZoomed(w)&&SetWindowPos(w,nullptr,x,y,width,height,
+    return !parked.window&&!IsZoomed(w)&&SetWindowPos(w,nullptr,x,y,width,height,
         SWP_ASYNCWINDOWPOS|(width?0:SWP_NOSIZE)|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
 }
 bool resizeWindow(Box box,int width,int height){
     HWND w=handle();
-    if(IsZoomed(w)||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME))return false;
+    if(parked.window||IsZoomed(w)||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME))return false;
     MONITORINFO monitor={sizeof(MONITORINFO)};
     RECT outer;
     UINT dpi=GetDpiForWindow(w);
@@ -56,6 +146,10 @@ bool press(int k,bool down){
 }
 void warp(Pixel p){SetCursorPos(p.x,p.y);}
 bool mouse(Pixel p,std::string op,int a,int b){
+    if(parked.window){
+        if(op=="cancel"){parked.pressed=nullptr;return true;}
+        return parkedMouse(p,op,a,b);
+    }
     if(!SetCursorPos(p.x,p.y))return false;
     if(op=="move")return true;
     INPUT i={};i.type=INPUT_MOUSE;
@@ -101,8 +195,14 @@ int main(){
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     std::cout<<"available"<<std::endl;
     std::string line;
-    while(std::getline(std::cin,line))process(line);
+    while(std::getline(std::cin,line)){
+        if(line=="park"){std::cout<<(park()?"parked":"parkfailed")<<std::endl;continue;}
+        if(line=="unpark"){unpark();continue;}
+        if(line.starts_with("target "))unpark();
+        process(line);
+    }
     releaseAll();
+    unpark();
 }
 
 #include <shlobj.h>

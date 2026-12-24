@@ -1,4 +1,4 @@
-param([switch]$Check)
+param([switch]$Check, [switch]$CheckParking)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 [System.Windows.Forms.Application]::EnableVisualStyles()
@@ -34,7 +34,65 @@ $drop.Add_DragDrop({
   $drop.Text = "Received $($files.Count) entries"
 })
 $form.Controls.AddRange(@($field,$button,$count,$drop))
-if ($Check) {
+if ($CheckParking) {
+  # Use only this disposable form. Do not inject keystrokes or move the desktop cursor.
+  $form.StartPosition = 'Manual'
+  $area = ([System.Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.Right } -Descending | Select-Object -First 1).WorkingArea
+  $form.Location = [System.Drawing.Point]::new(($area.Left + 32), ($area.Top + 30))
+  $form.Show()
+  $form.Activate()
+  $helper = [System.Diagnostics.Process]::new()
+  $helper.StartInfo.FileName = (Resolve-Path "$PSScriptRoot/../dist/input.exe").Path
+  $helper.StartInfo.UseShellExecute = $false
+  $helper.StartInfo.RedirectStandardInput = $true
+  $helper.StartInfo.RedirectStandardOutput = $true
+  $helper.StartInfo.CreateNoWindow = $true
+  [void]$helper.Start()
+  function Wait-ForForm([scriptblock]$condition, [string]$label) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+      [System.Windows.Forms.Application]::DoEvents()
+      if (& $condition) { return }
+      Start-Sleep -Milliseconds 10
+    } while ($timer.ElapsedMilliseconds -lt 2500)
+    throw "Timed out during $label"
+  }
+  function Expect-Line([string]$expected) {
+    $line = $helper.StandardOutput.ReadLineAsync()
+    Wait-ForForm { $line.IsCompleted } $expected
+    if ($line.Result -ne $expected) { throw "Expected $expected, got $($line.Result)" }
+  }
+  try {
+    Expect-Line 'available'
+    $home = $form.Bounds
+    $pipe = $helper.StandardInput
+    $pipe.WriteLine("target $($form.Handle.ToInt64()) 0 0 0 0")
+    $pipe.WriteLine('park')
+    Expect-Line 'parked'
+    if ($form.Left -lt ($area.Right - 110) -or $form.Top -lt ($area.Bottom - 110)) {
+      throw 'The original did not move aside'
+    }
+    # The button spans 20..180 by 110..170 in client coordinates.
+    $pipe.WriteLine('down 0.14 0.48 0')
+    $pipe.WriteLine('reset')
+    $pipe.WriteLine('up 0.14 0.48 0')
+    $pipe.WriteLine('down 0.14 0.48 0')
+    $pipe.WriteLine('up 0.14 0.48 0')
+    $pipe.WriteLine('unpark')
+    Expect-Line 'unparked'
+    Wait-ForForm { $form.Bounds -eq $home -and $count.Text -eq '1' } "restore and click, count $($count.Text)"
+    $pipe.WriteLine('park')
+    Expect-Line 'parked'
+    $pipe.Close()
+    Wait-ForForm { $helper.HasExited -and $form.Bounds -eq $home } 'restoring on EOF'
+    if ($count.Text -ne '1') { throw 'Unexpected extra clicks' }
+    Write-Output 'Verified parked Windows click, cancelled click, normal return and EOF recovery'
+  } finally {
+    $helper.StandardInput.Close()
+    $form.Close()
+    $helper.Dispose()
+  }
+} elseif ($Check) {
   $form.Show()
   $button.PerformClick()
   if ($count.Text -ne '1' -or -not $field.ShortcutsEnabled) { throw 'Invalid test surface' }

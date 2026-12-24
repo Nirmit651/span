@@ -116,13 +116,7 @@ async function workspace() {
     remoteClip = false
   let deadline: NodeJS.Timeout | undefined
   let watch: NodeJS.Timeout | undefined
-  const bitmap = Buffer.alloc(16 * 16 * 4)
-  for (let y = 1; y < 15; y++)
-    for (let x = 1; x < 15; x++)
-      if (x === 1 || y === 1 || x === 14 || y === 14 || x === 7 || x === 8)
-        bitmap.set([119, 184, 56, 255], (y * 16 + x) * 4)
-  const icon = nativeImage.createFromBitmap(bitmap, { width: 16, height: 16 })
-  if (mac) icon.setTemplateImage(true)
+  const icon = nativeImage.createFromPath(join(__dirname, 'span.png')).resize({ width: 18 })
   const tray = new Tray(icon)
   tray.setToolTip('Span')
   tray.setContextMenu(
@@ -654,7 +648,7 @@ async function workspace() {
               message: 'What should happen when you drop a window at the paired edge?',
               detail:
                 (mac && canControl
-                  ? 'Span moves the original to the bottom right until you return it. '
+                  ? 'Span moves the original aside. Clicking web content can bring it back into view. '
                   : '') +
                 (canControl
                   ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'

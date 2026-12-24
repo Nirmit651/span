@@ -109,13 +109,15 @@ export class Control {
         )
       if (line === 'nocontrol')
         this.clickError =
-          'No supported control here. In Sharing controls, turn off moving the original to the corner.'
+          'Try a plain click or turn off Move the original aside in Sharing controls.'
       if (line === 'unconfirmed')
         this.clickError = 'macOS did not confirm the click. Check the result before clicking again.'
       if (line === 'blocked' || line === 'blocked key' || line === 'blocked click') {
-        if (this.receiving || this.portal) this.release()
+        const desktop = !!(this.receiving || this.portal)
+        if (desktop) this.release()
         else if (line !== 'blocked') this.keyboardBlocked(true)
-        this.warn(this.clickError || inputWarning)
+        if (desktop) this.warn('Desktop control stopped. Check input permissions and cross again.')
+        else if (line !== 'blocked' || this.clickError) this.warn(this.clickError || inputWarning)
         this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
@@ -444,4 +446,4 @@ export class Control {
   }
 }
 export const inputWarning =
-  'Input blocked. Bring the original window forward and check permissions.'
+  'Click inside the viewer to focus the shared window. If blocked, return it and check permissions.'

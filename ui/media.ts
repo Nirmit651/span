@@ -129,7 +129,7 @@ listen(async (op, data) => {
     }
     if (op === 'keyboardBlocked' && controlEnabled) {
       document.getElementById('access')!.textContent = data
-        ? 'Input blocked · Focus the original window'
+        ? 'Click to refocus or return window'
         : 'Control enabled'
     }
     if (op === 'measureVideo' && !sender)

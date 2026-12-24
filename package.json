@@ -30,6 +30,7 @@
     "electron": "45.8.2",
     "esbuild": "0.28.2",
     "prettier": "3.10.1",
+    "resedit": "3.1.1",
     "typescript": "7.1.2"
   },
   "type": "module"

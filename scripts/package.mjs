@@ -6,6 +6,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs'
 import { join, basename } from 'node:path'
@@ -41,6 +42,16 @@ for (const [path, info] of Object.entries(require('../package-lock.json').packag
 }
 writeFileSync(join(res, 'Third-party notices.txt'), notices.join('\n\n'))
 if (mac) {
+  const icons = join(staging, 'Span.iconset')
+  mkdirSync(icons)
+  for (const size of [16, 32, 128, 256, 512]) {
+    for (const scale of [1, 2]) {
+      const file = join(icons, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`)
+      execFileSync('sips', ['-Z', String(size * scale), 'assets/mac.png', '--out', file])
+    }
+  }
+  execFileSync('iconutil', ['-c', 'icns', icons, '-o', join(res, 'electron.icns')])
+  rmSync(icons, { recursive: true })
   for (const file of ['LICENSE', 'LICENSES.chromium.html'])
     cpSync(join(runtime, file), join(res, file))
   const plist = join(staging, 'Contents/Info.plist')
@@ -67,7 +78,27 @@ if (mac) {
   }
   sign(staging)
   execFileSync('codesign', ['--verify', '--deep', '--strict', staging])
-} else renameSync(join(staging, 'electron.exe'), join(staging, 'Span.exe'))
+} else {
+  const { Data, Resource, NtExecutable, NtExecutableResource } = await import('resedit')
+  const exe = join(staging, 'electron.exe')
+  const binary = NtExecutable.from(readFileSync(exe))
+  const resources = NtExecutableResource.from(binary)
+  const groups = Resource.IconGroupEntry.fromEntries(resources.entries)
+  if (!groups.length) throw Error('Missing Windows application icon group')
+  const icons = [16, 24, 32, 48, 64, 128, 256].map((n) =>
+    Data.RawIconItem.from(readFileSync(`assets/span-${n}.png`), n, n, 32),
+  )
+  for (const group of groups)
+    Resource.IconGroupEntry.replaceIconsForResource(resources.entries, group.id, group.lang, icons)
+  resources.outputResource(binary)
+  const span = join(staging, 'Span.exe')
+  writeFileSync(span, Buffer.from(binary.generate()))
+  const saved = NtExecutableResource.from(NtExecutable.from(readFileSync(span)))
+  const [group] = Resource.IconGroupEntry.fromEntries(saved.entries)
+  if (group.getIconItemsFromEntries(saved.entries).length !== icons.length)
+    throw Error('Incomplete Windows app icon')
+  rmSync(exe)
+}
 if (existsSync(out)) renameSync(out, out + '.previous-' + Date.now())
 renameSync(staging, out)
 console.log('Development bundle:', out)

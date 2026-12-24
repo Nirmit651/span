@@ -105,18 +105,37 @@ bool allowed(Pixel p,bool key){
     return selected&&focused&&(!parked||CFEqual((__bridge CFTypeRef)selected,(__bridge CFTypeRef)parked))&&
         CFEqual((__bridge CFTypeRef)selected,(__bridge CFTypeRef)focused);
 }
-bool prepareClick(Box box,Pixel){
-    if(!AXIsProcessTrusted())return false;
+static bool unpark(const Pixel* click=nullptr);
+static id controlAt(Pixel);
+static bool focusWindow(Box box,id expected){
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     __attribute__((objc_precise_lifetime)) id item=selectedWindow(app,box);
-    if(!item||AXUIElementPerformAction((__bridge AXUIElementRef)item,kAXRaiseAction)!=kAXErrorSuccess)return false;
+    if(!item||(expected&&!CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)expected)))return false;
+    if(allowed(last.rounded(),true))return true;
+    AXUIElementPerformAction((__bridge AXUIElementRef)item,kAXRaiseAction);
+    AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXMainAttribute,kCFBooleanTrue);
     AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
     for(int i=0;i<12;i++){
         if(allowed(last.rounded(),true))return true;
         [NSThread sleepForTimeInterval:0.01];
     }
     return false;
+}
+bool prepareClick(Box box,Pixel point){
+    if(!AXIsProcessTrusted())return false;
+    if(!parked)return focusWindow(box,nil);
+    if(owner!=parkedPid||!matches(parked,box))return false;
+    // Keep native controls tucked away. Web content and custom surfaces need
+    // a real on-display hit test. Decide before dispatching either mouse event.
+    if(controlAt(point)&&focusWindow(box,parked))return true;
+    id original=parked;
+    Box visible;
+    Pixel offset={int(point.x-box.x),int(point.y-box.y)};
+    if(!unpark(&offset)||!bounds(visible)||owner!=parkedPid||
+       fabs(visible.w-box.w)>1||fabs(visible.h-box.h)>1)return false;
+    // The caller remaps the normalized point and checks the topmost window.
+    return focusWindow(visible,original);
 }
 static void position(id item,CGPoint pos){
     id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint,&pos));
@@ -141,18 +160,44 @@ static bool moveBack(id item,CGPoint pos){
     position(item,pos);
     return settled(item,pos,false);
 }
+// Keep enough of the title bar reachable even if a display disappeared or
+// macOS left the window at the edge after a drop.
+static bool reachable(Box b,const Pixel* click=nullptr){
+    CGDirectDisplayID displays[32];
+    uint32_t n=0;
+    if(CGGetActiveDisplayList(32,displays,&n)!=kCGErrorSuccess)return false;
+    CGRect title=CGRectMake(b.x,b.y,b.w,MIN(32,b.h));
+    for(uint32_t i=0;i<n;i++){
+        CGRect screen=CGDisplayBounds(displays[i]);
+        CGRect part=CGRectIntersection(title,screen);
+        if(part.size.width>=MIN(120,b.w)&&part.size.height>=MIN(16,b.h)&&
+           (!click||CGRectContainsPoint(screen,CGPointMake(b.x+click->x,b.y+click->y))))return true;
+    }
+    return false;
+}
 bool restoreWindow(Box box,int x,int y,int,int){
     if(!AXIsProcessTrusted()||parked)return false;
     id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     return moveBack(selectedWindow((__bridge AXUIElementRef)application,box),CGPointMake(x,y));
 }
-static void unpark(){
-    if(!parked)return;
+static bool unpark(const Pixel* click){
+    if(!parked)return true;
     releaseAll();
     // This AX reference stays bound to the original even when minimized.
+    AXUIElementRef item=(__bridge AXUIElementRef)parked;
+    if([attribute(item,kAXMinimizedAttribute) boolValue])
+        AXUIElementSetAttributeValue(item,kAXMinimizedAttribute,kCFBooleanFalse);
     bool ok=moveBack(parked,home);
+    Box b;
+    if(bounds(b)&&matches(parked,b)&&!reachable(b,click)){
+        CGRect area=CGDisplayBounds(CGMainDisplayID());
+        CGPoint center=CGPointMake(area.origin.x+MAX(0,(area.size.width-b.w)/2),
+                                   area.origin.y+MAX(48,(area.size.height-b.h)/2));
+        ok=moveBack(parked,center);
+    }
     parked=nil;
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
+    return ok;
 }
 static bool park(){
     Box b;
@@ -340,7 +385,9 @@ bool mouse(Position location,std::string op,int a,int b){
         (i==0?(op=="down"?kCGEventLeftMouseDown:op=="up"?kCGEventLeftMouseUp:kCGEventLeftMouseDragged):
         i==2?(op=="down"?kCGEventRightMouseDown:op=="up"?kCGEventRightMouseUp:kCGEventRightMouseDragged):
         (op=="down"?kCGEventOtherMouseDown:op=="up"?kCGEventOtherMouseUp:kCGEventOtherMouseDragged));
-    return post(CGEventCreateMouseEvent(nullptr,type,pos,button));
+    auto event=CGEventCreateMouseEvent(nullptr,type,pos,button);
+    if(event&&(op=="down"||op=="up"))CGEventSetIntegerValueField(event,kCGMouseEventClickState,1);
+    return post(event);
 }
 void probe(){
     Position pos;

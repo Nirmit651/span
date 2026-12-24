@@ -406,7 +406,7 @@ function filterChoices() {
   label(
     'pickerHint',
     matches.length
-      ? 'Keep the original visible and in focus for remote input.'
+      ? 'Keep the original open. Click in the viewer to focus it.'
       : choices.length
         ? 'No matching windows.'
         : 'No windows available. Check screen capture permissions.',

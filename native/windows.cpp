@@ -135,6 +135,7 @@ bool allowed(Pixel p,bool key){
     return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
 }
 bool prepareClick(Box,Pixel p){
+    if(allowed(last.rounded(),true))return true;
     if(parked.window){
         if(!parked.valid())return false;
         // The OS may decline activation. Pointer messages are still scoped to this

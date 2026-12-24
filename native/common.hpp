@@ -148,9 +148,10 @@ bool run(std::istringstream& line){
     else if((op!="down"&&op!="move"&&op!="up")||a<0||a>2)return false;
     auto point=[&](){return Position{box.x+x*(box.w-1),box.y+y*(box.h-1)};};
     // Only an explicit primary click can request activation. Never focus on a key or hover.
-    if(target&&op=="down"&&a==0&&!allowed(last.rounded(),true)){
-        if(!keys.empty()||!buttons.empty()||!prepareClick(box,point().rounded())||!bounds(box))
-            return false;
+    if(target&&op=="down"&&a==0){
+        if(!keys.empty()||!buttons.empty()){
+            if(!allowed(last.rounded(),true))return false;
+        }else if(!prepareClick(box,point().rounded())||!bounds(box))return false;
     }
     Position p=point();
     if(!allowed(p.rounded(),false))return false;

@@ -2,6 +2,7 @@ import { build } from 'esbuild'
 import { execFileSync } from 'node:child_process'
 import { cpSync, mkdirSync } from 'node:fs'
 mkdirSync('dist', { recursive: true })
+cpSync('assets/span-256.png', 'dist/span.png')
 for (const file of ['main', 'preload', 'desk', 'media', 'portal']) {
   const browser = file === 'desk' || file === 'media' || file === 'portal'
   await build({

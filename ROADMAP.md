@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Browser and clipboard feedback
+
+- [x] The user observed live YouTube video in the Windows viewer from Mac. Space worked. Clicking the video was blocked while the Mac window was moved aside. Audio stayed on the Mac.
+- [ ] Verify the new Mac recovery path on a real browser from Windows. After switching to a different Mac app, a single primary click in the viewer should pause the video once and a second should resume. The original may reappear. Repeat after returning and sharing again.
+- [x] The user confirmed shared clipboard and successful image copying. The direction and coverage of other file types were not reported.
+- [ ] Direct cross-edge file dragging failed in the user trial. The current workflow still requires accepting the transfer and starting a second drag. Keep single-gesture native drag and app-specific audio routing open.
+
 ## Completed checks
 
 - [x] Review the reference implementations, licensing and supported capture and drag APIs. R-ShareMouse review was limited to available indexed source.

@@ -44,6 +44,7 @@ export function panel(
   mediaPort?: number,
 ) {
   const w = new BrowserWindow({
+    ...(!mac ? { icon: join(__dirname, 'span.png') } : {}),
     ...options,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),
@@ -151,14 +152,10 @@ export async function smoke(native: boolean) {
   if (avTest && (native || process.argv.includes('--frame-test')))
     throw Error('Use --av-test by itself')
   const checkParking = process.argv.includes('--park-test')
-  if (
-    checkParking &&
-    (mac ||
-      !native ||
-      process.argv.includes('--check-input') ||
-      process.argv.includes('--frame-test'))
-  )
-    throw Error('Use --park-test with Windows --native-test alone')
+  const frame = process.argv.includes('--frame-test')
+  const input = process.argv.includes('--check-input')
+  if (checkParking && (mac ? native || !frame || !input : !native || frame || input))
+    throw Error('Use --park-test with Mac --frame-test --check-input or Windows --native-test')
   const fixture = panel('fixture', { width: 800, height: 540, show: true })
   const fixtureContents = fixture.webContents
   let finished = false
@@ -182,7 +179,6 @@ export async function smoke(native: boolean) {
     source = (await sources()).find((s) => s.id.split(':')[1] === id)
     if (!source) return finish(2, 'Fixture unavailable for capture')
   }
-  const frame = process.argv.includes('--frame-test')
   stage = 'creating local TLS identities'
   const a = new Link(await identity(), true),
     b = new Link(await identity(), true)
@@ -205,7 +201,9 @@ export async function smoke(native: boolean) {
   stage = 'starting the WebRTC sender'
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
     client = mediaPanel()
-  const verifyInput = (native || frame) && process.argv.includes('--check-input')
+  const verifyInput = (native || frame) && input
+  let restoredForClick = false
+  let clicks = 0
   let testingInput = false
   let placement: 'initial' | 'moving' | 'parked' | 'returning' = 'initial'
   const original = fixture.getBounds()
@@ -234,6 +232,10 @@ export async function smoke(native: boolean) {
         const restored = fixture.getBounds()
         if (Math.abs(restored.x - original.x) > 2 || Math.abs(restored.y - original.y) > 2)
           return finish(1, 'Original did not return')
+        if (mac) {
+          restoredForClick = true
+          return
+        }
         return finish(0, 'Verified decoded movement while parked and restored original')
       }
       if (line !== 'keyboard ready') finish(1, 'Test helper rejected action: ' + line)
@@ -268,14 +270,23 @@ export async function smoke(native: boolean) {
     if (checkParking && helper) {
       if (placement === 'initial') {
         placement = 'moving'
-        stage = 'moving Windows fixture aside'
+        stage = 'moving the fixture aside'
         helper.stdin.write(
           'target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\npark\n',
         )
       } else if (placement === 'parked') {
         placement = 'returning'
-        stage = 'checking Windows restoration'
-        helper.stdin.write('unpark\n')
+        stage = 'checking restoration'
+        if (!mac) helper.stdin.write('unpark\n')
+        else {
+          stage = 'clicking a parked Chromium surface'
+          fixtureContents.send('update', 'test-surface')
+          client.w.focus()
+          setTimeout(() => {
+            if (!client.w.isFocused() || fixture.isFocused()) return finish(1, 'Viewer lost focus')
+            helper.stdin.write('down 0.5 0.5 0\nup 0.5 0.5 0\n')
+          }, 150)
+        }
       }
       return
     }
@@ -298,6 +309,21 @@ export async function smoke(native: boolean) {
   ipcMain.on('send', ({ sender }, op, data) => {
     if (finished) return
     if (sender === fixtureContents) {
+      if (op === 'surface' && checkParking && mac) {
+        const content = fixture.getContentBounds()
+        if (
+          placement !== 'returning' ||
+          ++clicks !== 1 ||
+          Math.abs(data.x + content.x - original.x - original.width / 2) > 2 ||
+          Math.abs(data.y + content.y - original.y - original.height / 2) > 2
+        )
+          return finish(1, 'Unexpected or duplicate click')
+        setTimeout(() => {
+          if (!restoredForClick || !fixture.isFocused()) return finish(1, 'Did not restore focus')
+          finish(0, 'Verified parked motion, restoration and a single native Chromium click')
+        }, 300)
+        return
+      }
       if (!testingInput || !helper) return
       if (op === 'field') {
         // In frame mode the viewer covers the fixture. Only the primary click can raise it.

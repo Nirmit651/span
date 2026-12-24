@@ -32,6 +32,8 @@ int main(){@autoreleasepool {
         dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{@autoreleasepool {
         Box box;
         assert(bounds(box)&&owner==getpid());
+        assert(!reachable(box));
+        assert(reachable({100,100,500,320}));
         parkedPid=owner;
         id app=CFBridgingRelease(AXUIElementCreateApplication(owner));
         parked=selectedWindow((__bridge AXUIElementRef)app,box);
@@ -49,7 +51,9 @@ int main(){@autoreleasepool {
                 mouse(point,"up",0,0);
                 dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
                     assert(button.state==NSControlStateValueOn);
-                    NSLog(@"Verified cancel and activation on a disposable off-display AppKit control");
+                    // A bare content area cannot receive an AX button press.
+                    assert(!controlAt({int(box.x+55),int(box.y+100)}));
+                    NSLog(@"Verified cancel, activation and detection of a bare surface");
                     exit(0);
                 });
             });

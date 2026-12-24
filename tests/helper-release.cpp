@@ -4,9 +4,10 @@
 
 int completed=0,cancelled=0;
 bool focus=true;
-bool bounds(Box& b){b={0,0,640,480};return true;}
+Box frame={0,0,640,480};
+bool bounds(Box& b){b=frame;return true;}
 bool allowed(Pixel,bool){return focus;}
-bool prepareClick(Box,Pixel){return false;}
+bool prepareClick(Box,Pixel){frame.x=32;return focus;}
 bool resizeWindow(Box,int,int){return false;}
 bool restoreWindow(Box,int,int,int,int){return false;}
 bool press(int,bool){return true;}
@@ -71,6 +72,7 @@ int main(){
 
     process("target 1 0 0 1440 900");
     process("down 0.5 0.5 0");
+    assert(last.x==32+319.5); // Recompute after bringing back an already focused window.
     process("up 0.5 0.5 0");
     assert(completed==1&&cancelled==0);
     for(auto end:{"reset","target 2 0 0 1440 900"}){

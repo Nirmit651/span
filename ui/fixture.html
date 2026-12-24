@@ -40,6 +40,13 @@
           : 'No key mapping'
   })
   window.span.listen((op) => {
+    if (op === 'test-surface') {
+      document.addEventListener('click', (event) => {
+        if (event.isTrusted && !event.target.closest('input,button'))
+          window.span.send('surface', { x: event.clientX, y: event.clientY })
+      })
+      return
+    }
     if (op !== 'test-input') return
     const r = field.getBoundingClientRect()
     window.span.send('field', {

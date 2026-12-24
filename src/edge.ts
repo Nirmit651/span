@@ -14,6 +14,7 @@ import {
   type Action,
 } from './input.ts'
 import { WindowDrag, type Drop } from './drag.ts'
+import { DesktopPointer } from './pointer.ts'
 import type { Link } from './link.ts'
 import {
   desktopStep,
@@ -37,6 +38,7 @@ export class Control {
   allow = false
   shareDrag = false
   receiving = false
+  private pointer?: DesktopPointer
   remote?: Rect
   portal?: BrowserWindow
   pos = { x: 0, y: 0 }
@@ -236,7 +238,7 @@ export class Control {
       this.tracking = {
         id,
         source: mac ? b : screen.dipToScreenRect(null, b),
-        timer: setInterval(() => this.sample(), 8),
+        timer: setInterval(() => this.sample(), 4),
         pendingSince: Date.now(),
         actions: [],
       }
@@ -279,9 +281,16 @@ export class Control {
     const tracking = this.tracking
     if (!tracking || id !== tracking.id || !tracking.pendingSince) return
     tracking.pendingSince = 0
-    if (!Number.isSafeInteger(dx) || !Number.isSafeInteger(dy)) return this.release()
+    if (!Number.isFinite(dx) || !Number.isFinite(dy)) return this.release()
     if (dx || dy) {
-      const { move, returning } = desktopStep(this.pos, dx, dy, tracking.source, this.side)
+      const { move, returning } = desktopStep(
+        this.pos,
+        dx,
+        dy,
+        tracking.source,
+        this.side,
+        mac ? this.remote : undefined,
+      )
       this.pos = { x: move.x, y: move.y }
       if (returning && this.returnPosition() !== undefined) return this.release()
       this.link.send('desktop', move)
@@ -337,11 +346,22 @@ export class Control {
       )
         return this.link.send('leave')
       this.receiving = true
+      this.pointer?.cancel()
+      this.pointer = new DesktopPointer(data, this.bounds, ({ x, y }) =>
+        this.input({ type: 'move', button: 0, x, y }),
+      )
       this.target(0)
       this.input({ type: 'move', button: 0, x: data.x, y: data.y })
       this.changed()
     }
-    if (op === 'desktop' && this.allow && this.receiving) this.input(data)
+    if (op === 'desktop' && this.allow && this.receiving && this.pointer) {
+      const cmd = command(data, !!this.link.peer?.mac, mac)
+      if (!cmd) return
+      if (data.type === 'move') return this.pointer.move(data)
+      if (data.type === 'reset') return this.release()
+      this.pointer.flush()
+      if (this.receiving) this.write(cmd)
+    }
   }
   returnPosition() {
     const t = vertical(this.side) ? this.pos.y : this.pos.x
@@ -353,6 +373,8 @@ export class Control {
     this.crossing.reset(this.receiving)
     clearInterval(this.tracking?.timer)
     this.tracking = undefined
+    this.pointer?.cancel()
+    this.pointer = undefined
     const w = this.portal
     this.portal = undefined
     if (w || this.receiving) {

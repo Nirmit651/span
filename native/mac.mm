@@ -228,12 +228,12 @@ bool press(int k,bool down){
 bool warp(Pixel p){
     return CGWarpMouseCursorPosition(CGPointMake(p.x,p.y))==kCGErrorSuccess;
 }
-bool cursor(Pixel& p){
+bool cursor(Position& p){
     auto e=CGEventCreate(nullptr);
     if(!e)return false;
     auto pos=CGEventGetLocation(e);
     CFRelease(e);
-    p={int(pos.x),int(pos.y)};
+    p={pos.x,pos.y};
     return true;
 }
 // Some apps cannot hit-test a pointer outside all displays. Only inspect
@@ -321,8 +321,9 @@ bool mouse(Pixel p,std::string op,int a,int b){
     return post(CGEventCreateMouseEvent(nullptr,type,pos,button));
 }
 void probe(){
-    Pixel p;
-    if(!cursor(p))return;
+    Position pos;
+    if(!cursor(pos))return;
+    Pixel p={int(pos.x),int(pos.y)};
     Box box={};
     static Id dragged=0;
     bool down=CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState,kCGMouseButtonLeft);

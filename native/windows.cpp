@@ -180,10 +180,10 @@ bool press(int k,bool down){
     return SendInput(1,&i,sizeof i)==1;
 }
 bool warp(Pixel p){return SetCursorPos(p.x,p.y)!=FALSE;}
-bool cursor(Pixel& p){
+bool cursor(Position& p){
     POINT pos;
     if(!GetCursorPos(&pos))return false;
-    p={int(pos.x),int(pos.y)};
+    p={double(pos.x),double(pos.y)};
     return true;
 }
 bool mouse(Pixel p,std::string op,int a,int b){

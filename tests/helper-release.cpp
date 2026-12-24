@@ -18,20 +18,33 @@ bool mouse(Pixel,std::string op,int,int){
 void probe(){}
 void readFiles(){}
 bool copyFiles(std::istringstream&){return false;}
-Pixel physical;
+Position physical;
 int warps=0;
-bool warp(Pixel p){physical=p;warps++;return true;}
-bool cursor(Pixel& p){p=physical;return true;}
+bool delayed=false;
+bool warp(Pixel p){
+    if(!delayed)physical={double(p.x),double(p.y)};
+    warps++;
+    return true;
+}
+bool cursor(Position& p){p=physical;return true;}
 
 int main(){
-    Pixel delta;
+    Position delta;
     assert(motion.begin(1,{500,300},{160,110}));
     for(int i=1;i<=400;i++){
         physical.x+=2;
         assert(motion.sample(1,delta)&&delta.x==2&&delta.y==0);
     }
     assert(warps==6);
+    delayed=true;
+    physical={660,300};
+    assert(motion.sample(1,delta)&&delta.x==160);
     assert(motion.sample(1,delta)&&!delta.x&&!delta.y);
+    delayed=false;
+    physical={500,300};
+    assert(motion.sample(1,delta)&&!delta.x&&!delta.y);
+    physical.x+=0.25;
+    assert(motion.sample(1,delta)&&delta.x==0.25);
     physical.y-=137;
     assert(motion.sample(1,delta)&&delta.y==-137);
     assert(motion.sample(1,delta)&&delta.y==0);

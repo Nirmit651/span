@@ -5,6 +5,36 @@ import { command } from '../src/input.ts'
 import { identity, Link } from '../src/link.ts'
 import { mac } from '../src/media.ts'
 
+// Time the real Electron receiver, stopping at the helper pipe so no test
+// button can reach the OS. This excludes transport and display latency.
+async function checkReceiver(control: Control) {
+  const commands: string[] = []
+  const arrival = performance.now()
+  await new Promise<void>((resolve) => {
+    control.write = (cmd) => {
+      commands.push(cmd)
+      if (cmd === 'move 0.5 0.5 0') resolve()
+    }
+    control.receive('enter', { x: 0, y: 0.5 })
+    for (let n = 1; n <= 8; n++)
+      control.receive('desktop', { type: 'move', button: 0, x: n / 16, y: 0.5 })
+  })
+  console.log('Receiver burst completion (ms)', Math.round(performance.now() - arrival))
+  assert.deepEqual(commands.slice(2), [
+    'move 0.125 0.5 0',
+    'move 0.25 0.5 0',
+    'move 0.375 0.5 0',
+    'move 0.5 0.5 0',
+  ])
+  const point = { x: 1, y: 0.5, button: 0 }
+  control.receive('desktop', { ...point, type: 'move' })
+  control.receive('desktop', { ...point, type: 'down' })
+  control.receive('desktop', { ...point, type: 'move', x: 0 })
+  control.receive('leave', undefined)
+  await new Promise((resolve) => setTimeout(resolve, 80))
+  assert.deepEqual(commands.slice(6), ['move 1 0.5 0', 'down 1 0.5 0', 'reset'])
+}
+
 // Exercise the system pointer only on disposable hosted desktops. No network.
 if (process.env.GITHUB_ACTIONS !== 'true' || process.env.SPAN_TEST_RUNNER !== 'github-hosted')
   throw new Error('Requires a disposable GitHub-hosted runner')
@@ -40,7 +70,13 @@ app.whenReady().then(async () => {
         control.forward({ type: 'reset' })
         assert.equal(control.portal, undefined)
         console.log('Controller forwarded 400 logical pixels in eight moves without a click')
-        app.exit(0)
+        void checkReceiver(control).then(
+          () => app.exit(0),
+          (error) => {
+            console.error(error)
+            app.exit(1)
+          },
+        )
       }
     }
     return true

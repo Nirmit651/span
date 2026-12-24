@@ -8,6 +8,7 @@
 
 struct Box { double x,y,w,h; };
 struct Pixel { int x,y; };
+struct Position { double x,y; };
 using Id = unsigned long long;
 Id target;
 Box desktop;
@@ -24,29 +25,43 @@ void probe();
 void readFiles();
 bool copyFiles(std::istringstream&);
 bool warp(Pixel);
-bool cursor(Pixel&);
+bool cursor(Position&);
 
 // The controller polls only during an approved crossing. Stay inside the focused
 // panel, preserving system acceleration. A recenter is never counted as travel.
 struct Motion {
     Id id=0;
-    Pixel center={},radius={},previous={};
+    Pixel center={},radius={};
+    Position previous={},beforeWarp={};
+    int warpPending=0;
     bool begin(Id session,Pixel c,Pixel limit){
         id=0;
         if(!session||limit.x<1||limit.y<1||!warp(c))return false;
         id=session;
-        center=previous=c;
+        center=c;
+        previous={double(c.x),double(c.y)};
+        warpPending=0;
         radius=limit;
         return true;
     }
-    bool sample(Id session,Pixel& delta){
-        Pixel now;
+    bool sample(Id session,Position& delta){
+        Position now;
         if(!session||session!=id||!cursor(now))return false;
+        // A delayed OS cursor update can repeat the position we just left.
+        // Never count that stale read as another panel-width movement.
+        if(warpPending&&now.x==beforeWarp.x&&now.y==beforeWarp.y){
+            delta={};
+            return --warpPending!=0;
+        }
+        warpPending=0;
         delta={now.x-previous.x,now.y-previous.y};
         previous=now;
         if(std::abs(now.x-center.x)>=radius.x||std::abs(now.y-center.y)>=radius.y){
-            if(!warp(center))return false;
-            previous=center;
+            Position check;
+            if(!warp(center)||!cursor(check))return false;
+            beforeWarp=now;
+            if(check.x==now.x&&check.y==now.y)warpPending=4;
+            previous={double(center.x),double(center.y)};
         }
         return true;
     }
@@ -86,7 +101,7 @@ bool run(std::istringstream& line){
     }
     if(op=="track"||op=="sample"){
         Id session;
-        Pixel delta={};
+        Position delta={};
         if(!(line>>session))return false;
         if(op=="track"){
             Pixel center,radius;

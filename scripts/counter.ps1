@@ -64,7 +64,7 @@ if ($CheckParking) {
   }
   try {
     Expect-Line 'available'
-    $home = $form.Bounds
+    $initialBounds = $form.Bounds
     $pipe = $helper.StandardInput
     $pipe.WriteLine("target $($form.Handle.ToInt64()) 0 0 0 0")
     $pipe.WriteLine('park')
@@ -80,11 +80,11 @@ if ($CheckParking) {
     $pipe.WriteLine('up 0.14 0.48 0')
     $pipe.WriteLine('unpark')
     Expect-Line 'unparked'
-    Wait-ForForm { $form.Bounds -eq $home -and $count.Text -eq '1' } "restore and click, count $($count.Text)"
+    Wait-ForForm { $form.Bounds -eq $initialBounds -and $count.Text -eq '1' } "restore and click, count $($count.Text)"
     $pipe.WriteLine('park')
     Expect-Line 'parked'
     $pipe.Close()
-    Wait-ForForm { $helper.HasExited -and $form.Bounds -eq $home } 'restoring on EOF'
+    Wait-ForForm { $helper.HasExited -and $form.Bounds -eq $initialBounds } 'restoring on EOF'
     if ($count.Text -ne '1') { throw 'Unexpected extra clicks' }
     Write-Output 'Verified parked Windows click, cancelled click, normal return and EOF recovery'
   } finally {

@@ -256,7 +256,13 @@ function render(s: any) {
   }
   field('input').disabled = field('control').disabled = !!access
   field('resize').disabled = !!access || (sending && s.parked)
-  label('accessHint', access)
+  label(
+    'accessHint',
+    access ||
+      (sending && s.parked && s.mac
+        ? 'The original may appear briefly for clicks. Span restores it if minimized.'
+        : ''),
+  )
   label(
     'dragHint',
     sending

@@ -320,11 +320,22 @@ async function workspace() {
     }
     if (source) {
       let checking = false
+      let missing = false
+      const placement =
+        mac &&
+        setInterval(() => {
+          if (video === current && control.parked && control.available) control.write('maintain')
+        }, 400)
+      current.w.once('closed', () => {
+        if (placement) clearInterval(placement)
+      })
       watch = setInterval(async () => {
         if (checking) return
         checking = true
         try {
-          if (!(await sources()).some((s) => s.id === source.id)) end()
+          if ((await sources()).some((s) => s.id === source.id)) missing = false
+          else if (mac && control.parked && !missing) missing = true
+          else end()
         } catch {
           end()
         } finally {
@@ -648,7 +659,7 @@ async function workspace() {
               message: 'What should happen when you drop a window at the paired edge?',
               detail:
                 (mac && canControl
-                  ? 'Span moves the original aside. Clicking web content can bring it back into view. '
+                  ? 'Span moves the original aside, including after clicks. It restores minimized originals to keep streaming. '
                   : '') +
                 (canControl
                   ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'

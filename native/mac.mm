@@ -5,6 +5,10 @@
 static pid_t owner;
 // Retain the exact AX window so a reused Quartz ID cannot redirect a return.
 static id parked;
+// A web click temporarily needs the original on a real display.
+static id revealed;
+static double visibleUntil;
+static Box revealedBox;
 static pid_t parkedPid;
 static CGPoint home;
 static NSArray* windows(CGWindowListOption option,CGWindowID id=kCGNullWindowID){
@@ -31,7 +35,7 @@ static bool windowBox(Id id,Box& out,pid_t* pid=nullptr){
 }
 bool bounds(Box& out){
     pid_t pid;
-    if(!windowBox(target,out,&pid)||!pid||(parked&&pid!=parkedPid))return false;
+    if(!windowBox(target,out,&pid)||!pid||((parked||revealed)&&pid!=parkedPid))return false;
     owner=pid;
     return true;
 }
@@ -107,35 +111,45 @@ bool allowed(Pixel p,bool key){
 }
 static bool unpark(const Pixel* click=nullptr);
 static id controlAt(Pixel);
-static bool focusWindow(Box box,id expected){
+static bool focusWindow(Box box,id expected,Pixel point){
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     __attribute__((objc_precise_lifetime)) id item=selectedWindow(app,box);
     if(!item||(expected&&!CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)expected)))return false;
-    if(allowed(last.rounded(),true))return true;
-    AXUIElementPerformAction((__bridge AXUIElementRef)item,kAXRaiseAction);
-    AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXMainAttribute,kCFBooleanTrue);
+    // AX can report focus before WindowServer has uncovered the click point.
+    auto ready=[&](){return allowed(point,true)&&(parked||allowed(point,false));};
+    if(ready())return true;
+    AXUIElementRef window=(__bridge AXUIElementRef)item;
     AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
-    for(int i=0;i<12;i++){
-        if(allowed(last.rounded(),true))return true;
+    AXUIElementSetAttributeValue(window,kAXMainAttribute,kCFBooleanTrue);
+    AXUIElementSetAttributeValue(app,kAXFocusedWindowAttribute,window);
+    AXUIElementPerformAction(window,kAXRaiseAction);
+    for(int i=0;i<24;i++){
+        if(ready())return true;
         [NSThread sleepForTimeInterval:0.01];
     }
     return false;
 }
 bool prepareClick(Box box,Pixel point){
     if(!AXIsProcessTrusted())return false;
-    if(!parked)return focusWindow(box,nil);
+    if(!parked)return focusWindow(box,revealed,point);
     if(owner!=parkedPid||!matches(parked,box))return false;
     // Keep native controls tucked away. Web content and custom surfaces need
     // a real on-display hit test. Decide before dispatching either mouse event.
-    if(controlAt(point)&&focusWindow(box,parked))return true;
+    if(controlAt(point)&&focusWindow(box,parked,point))return true;
     id original=parked;
     Box visible;
     Pixel offset={int(point.x-box.x),int(point.y-box.y)};
-    if(!unpark(&offset)||!bounds(visible)||owner!=parkedPid||
-       fabs(visible.w-box.w)>1||fabs(visible.h-box.h)>1)return false;
-    // The caller remaps the normalized point and checks the topmost window.
-    return focusWindow(visible,original);
+    if(!unpark(&offset))return false;
+    if(!bounds(visible)||owner!=parkedPid||fabs(visible.w-box.w)>1||fabs(visible.h-box.h)>1||
+       !focusWindow(visible,original,{int(visible.x+offset.x),int(visible.y+offset.y)})){
+        std::cout<<"unparked"<<std::endl;
+        return false;
+    }
+    revealed=original;
+    revealedBox=visible;
+    std::cout<<"revealed"<<std::endl;
+    return true;
 }
 static void position(id item,CGPoint pos){
     id value=CFBridgingRelease(AXValueCreate(kAXValueTypeCGPoint,&pos));
@@ -181,6 +195,13 @@ bool restoreWindow(Box box,int x,int y,int,int){
     return moveBack(selectedWindow((__bridge AXUIElementRef)application,box),CGPointMake(x,y));
 }
 static bool unpark(const Pixel* click){
+    if(revealed){
+        AXUIElementRef item=(__bridge AXUIElementRef)revealed;
+        if([attribute(item,kAXMinimizedAttribute) boolValue])
+            AXUIElementSetAttributeValue(item,kAXMinimizedAttribute,kCFBooleanFalse);
+        revealed=nil;
+        std::cout<<"unparked"<<std::endl;
+    }
     if(!parked)return true;
     releaseAll();
     // This AX reference stays bound to the original even when minimized.
@@ -196,7 +217,7 @@ static bool unpark(const Pixel* click){
         ok=moveBack(parked,center);
     }
     parked=nil;
-    std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
+    if(!ok||!click)std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
     return ok;
 }
 static bool park(){
@@ -205,6 +226,8 @@ static bool park(){
     id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     id w=selectedWindow((__bridge AXUIElementRef)application,b);
     if(!w||[attribute((__bridge AXUIElementRef)w,CFSTR("AXFullScreen")) boolValue])return false;
+    if(revealed&&(owner!=parkedPid||!CFEqual((__bridge CFTypeRef)w,(__bridge CFTypeRef)revealed)||
+                 !matches(w,revealedBox)))return false;
     CGDirectDisplayID displays[32];
     uint32_t n=0;
     if(CGGetActiveDisplayList(32,displays,&n)!=kCGErrorSuccess||!n||n==32)return false;
@@ -217,6 +240,7 @@ static bool park(){
     // restored so that single-window capture can continue drawing its contents.
     CGPoint corner=CGPointMake(CGRectGetMaxX(area)-1,CGRectGetMaxY(area)-1);
     parked=w;
+    revealed=nil;
     parkedPid=owner;
     home=CGPointMake(b.x,b.y);
     position(w,corner);
@@ -226,8 +250,24 @@ static bool park(){
     }
     return true;
 }
+static void maintainPlacement(){
+    if((!parked&&!revealed)||!AXIsProcessTrusted())return;
+    AXUIElementRef item=(__bridge AXUIElementRef)(parked?:revealed);
+    if([attribute(item,kAXMinimizedAttribute) boolValue]){
+        // A minimized source can stop producing frames. Only restore the
+        // exact window while the user has opted into moving it aside.
+        AXUIElementSetAttributeValue(item,kAXMinimizedAttribute,kCFBooleanFalse);
+        return;
+    }
+    if(!revealed||NSProcessInfo.processInfo.systemUptime<visibleUntil||
+       !buttons.empty()||!keys.empty()||
+       CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState,kCGMouseButtonLeft))return;
+    // A local move or resize overrides automatic placement.
+    if(park())std::cout<<"parked"<<std::endl;
+    else unpark();
+}
 bool resizeWindow(Box box,int width,int height){
-    if(parked)return false;
+    if(parked||revealed)return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     AXUIElementSetMessagingTimeout(app,0.3f);
@@ -416,8 +456,11 @@ int main(){@autoreleasepool {
             continue;
         }
         if(line=="unpark"){unpark();continue;}
+        if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("target "))unpark();
         process(line);
+        if(revealed&&(line.starts_with("down ")||line.starts_with("up ")||line.starts_with("wheel ")))
+            visibleUntil=NSProcessInfo.processInfo.systemUptime+0.75;
     }
     releaseAll();
     unpark();

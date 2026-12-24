@@ -33,6 +33,9 @@ int main(){@autoreleasepool {
         Box box;
         assert(bounds(box)&&owner==getpid());
         assert(!reachable(box));
+        Pixel near={40,100},far={300,100};
+        Box edge={double(right-160),box.y,500,320};
+        assert(reachable(edge,&near)&&!reachable(edge,&far));
         assert(reachable({100,100,500,320}));
         parkedPid=owner;
         id app=CFBridgingRelease(AXUIElementCreateApplication(owner));

@@ -11,6 +11,8 @@ A check records only the stated verification. Physical acceptance requires both 
 
 [Both hosted jobs for 956c107 passed](https://github.com/Nirmit651/span/actions/runs/51671177810). The physical Mac passed 56 tests with two hosted-only skips, including the helper coordinate remap check. The separate AppKit test detected a bare surface and verified checkbox state. A direct local click paused the silent browser fixture and Space resumed it. The staged Mac bundle passed signature verification and the Windows PC extracted all seven icon sizes. On the physical PC 50 tests passed, five failed and three were skipped. The native helper test passed separately on retry. Four local TLS tests rejected a certificate mismatch. Leave pinning and security protections enabled.
 
+The physical pair on `956c107` displayed matching codes and connected. A Mac browser playback test was shared to Windows with the source moved aside. The user confirmed their four clicks and ten Space presses reached the test page. Minimizing the original froze the Windows picture. First-click behavior remains open because the counter does not establish the order and two local tests using a viewer in the same process rejected the first click. The follow-up tries to refocus the exact window, check its visibility and move it aside again after interaction.
+
 ## Completed checks
 
 - [x] Review the reference implementations, licensing and supported capture and drag APIs. R-ShareMouse review was limited to available indexed source.

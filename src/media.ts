@@ -203,9 +203,10 @@ export async function smoke(native: boolean) {
     client = mediaPanel()
   const verifyInput = (native || frame) && input
   let restoredForClick = false
+  let checkingMinimize = false
   let clicks = 0
   let testingInput = false
-  let placement: 'initial' | 'moving' | 'parked' | 'returning' = 'initial'
+  let placement: 'initial' | 'moving' | 'parked' | 'returning' | 'recovered' = 'initial'
   const original = fixture.getBounds()
   const helper =
     verifyInput || checkParking ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
@@ -213,6 +214,8 @@ export async function smoke(native: boolean) {
   if (helper)
     createInterface({ input: helper.stdout }).on('line', (line) => {
       if (line === 'available') return
+      if (checkParking && mac && ['parked', 'revealed', 'unparked'].includes(line))
+        console.log('Fixture', line, stage)
       if (line === 'permission') return finish(2, 'Accessibility unavailable for the test helper')
       if (checkParking && line === 'parked' && placement === 'moving') {
         const current = fixture.getBounds()
@@ -228,14 +231,39 @@ export async function smoke(native: boolean) {
         }, 1000)
         return
       }
+      if (checkParking && mac && line === 'revealed' && placement === 'returning') {
+        restoredForClick = true
+        return
+      }
+      if (checkParking && mac && line === 'parked' && placement === 'returning' && clicks === 1) {
+        stage = 'recovering a minimized test window'
+        checkingMinimize = true
+        fixture.once('minimize', () => {
+          fixture.once('restore', () => {
+            stage = 'checking decoded motion after minimize recovery'
+            setTimeout(() => {
+              samples = 0
+              min = Infinity
+              max = -Infinity
+              placement = 'recovered'
+            }, 1000)
+          })
+          setTimeout(() => helper.stdin.write('maintain\n'), 500)
+        })
+        fixture.minimize()
+        return
+      }
       if (checkParking && line === 'unparked' && placement === 'returning') {
+        if (mac && !checkingMinimize)
+          return finish(1, 'Could not focus or move test surface aside again')
         const restored = fixture.getBounds()
         if (Math.abs(restored.x - original.x) > 2 || Math.abs(restored.y - original.y) > 2)
           return finish(1, 'Original did not return')
-        if (mac) {
-          restoredForClick = true
-          return
-        }
+        if (mac)
+          return finish(
+            0,
+            'Verified motion, single click, automatic placement, minimize recovery and return',
+          )
         return finish(0, 'Verified decoded movement while parked and restored original')
       }
       if (line !== 'keyboard ready') finish(1, 'Test helper rejected action: ' + line)
@@ -274,6 +302,9 @@ export async function smoke(native: boolean) {
         helper.stdin.write(
           'target ' + fixture.getMediaSourceId().split(':')[1] + ' 0 0 0 0\npark\n',
         )
+      } else if (placement === 'recovered') {
+        placement = 'returning'
+        helper.stdin.write('unpark\n')
       } else if (placement === 'parked') {
         placement = 'returning'
         stage = 'checking restoration'
@@ -309,7 +340,7 @@ export async function smoke(native: boolean) {
   ipcMain.on('send', ({ sender }, op, data) => {
     if (finished) return
     if (sender === fixtureContents) {
-      if (op === 'surface' && checkParking && mac) {
+      if (op === 'surface' && checkParking && mac && helper) {
         const content = fixture.getContentBounds()
         if (
           placement !== 'returning' ||
@@ -320,8 +351,9 @@ export async function smoke(native: boolean) {
           return finish(1, 'Unexpected or duplicate click')
         setTimeout(() => {
           if (!restoredForClick || !fixture.isFocused()) return finish(1, 'Did not restore focus')
-          finish(0, 'Verified parked motion, restoration and a single native Chromium click')
-        }, 300)
+          stage = 'checking automatic placement after a native click'
+          helper.stdin.write('maintain\n')
+        }, 950)
         return
       }
       if (!testingInput || !helper) return

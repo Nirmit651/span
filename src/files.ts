@@ -1,3 +1,4 @@
+import type { BigIntStats } from 'node:fs'
 import { validContent } from './clipboard.ts'
 import { randomUUID } from 'node:crypto'
 import { basename, join, resolve, sep } from 'node:path'
@@ -54,21 +55,28 @@ export function validate(list: Entry[]) {
   }
   return size
 }
+// Keep file identity and modification times local. A later file at the same path
+// is not the one the user offered, even when it has exactly the same size.
+function version(s: BigIntStats) {
+  return [s.dev, s.ino, s.size, s.mtimeNs, s.ctimeNs].join(':')
+}
 function manifest(paths: string[]) {
   const list: Entry[] = [],
-    files: string[] = []
+    files: string[] = [],
+    versions: string[] = []
   function add(file: string, name: string) {
-    const stat = lstatSync(file)
+    const stat = lstatSync(file, { bigint: true })
     if (list.length >= 256 || name.length > 200 || (!stat.isFile() && !stat.isDirectory()))
       throw Error()
-    list.push({ name, dir: stat.isDirectory(), size: stat.isDirectory() ? 0 : stat.size })
+    list.push({ name, dir: stat.isDirectory(), size: stat.isDirectory() ? 0 : Number(stat.size) })
     files.push(realpathSync(file))
+    versions.push(version(stat))
     if (stat.isDirectory())
       for (const child of readdirSync(file)) add(join(file, child), name + '/' + child)
   }
   for (const f of paths) add(f, basename(f))
   validate(list)
-  return { list, files }
+  return { list, files, versions }
 }
 export class Transfer {
   id = ''
@@ -82,6 +90,7 @@ export class Transfer {
   offset = 0
   fd?: number
   private png?: Buffer
+  private versions: string[] = []
   timer?: NodeJS.Timeout
   send: (op: string, data: any) => boolean
   update = () => {}
@@ -115,6 +124,7 @@ export class Transfer {
     this.root = this.id = ''
     this.list = []
     this.paths = []
+    this.versions = []
     this.mode = undefined
     this.total = this.index = this.done = this.offset = 0
     if (id && notify) this.send('file', { id, action: 'cancel' })
@@ -133,7 +143,8 @@ export class Transfer {
   offer(paths: string[]) {
     if (this.mode) return
     try {
-      const { list, files } = manifest(paths)
+      const { list, files, versions } = manifest(paths)
+      this.versions = versions
       this.total = validate(list)
       this.paths = files
       this.list = list
@@ -210,10 +221,16 @@ export class Transfer {
           if (this.fd === undefined) {
             if (realpathSync(path) !== path || lstatSync(path).isSymbolicLink()) throw Error()
             this.fd = openSync(path, 'r')
-            const s = fstatSync(this.fd)
-            if (!s.isFile() || s.size !== e.size) throw Error()
           }
-          if (readSync(this.fd, buf, 0, buf.length, this.offset) !== buf.length) throw Error()
+          const expected = this.versions[this.index]
+          const before = fstatSync(this.fd, { bigint: true })
+          if (
+            !before.isFile() ||
+            version(before) !== expected ||
+            readSync(this.fd, buf, 0, buf.length, this.offset) !== buf.length ||
+            version(fstatSync(this.fd, { bigint: true })) !== expected
+          )
+            throw Error()
         }
         this.advance(buf.length)
         this.emit('chunk', buf.toString('base64'))

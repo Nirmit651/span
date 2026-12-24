@@ -215,7 +215,7 @@ async function workspace() {
   }
   files.error = () =>
     warning(
-      'Transfer failed. Check file names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.',
+      'Transfer failed. Check for changed files, unsupported names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.',
     )
   let clipboardPeer: typeof link.peer
   control.fileClipboard = (paths) => {

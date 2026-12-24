@@ -236,3 +236,26 @@ test('an in-memory PNG offers metadata first and only becomes a file after accep
   for (const invalid of [Buffer.alloc(3900001), Buffer.from('text'), null]) sender.offerPng(invalid)
   assert.equal(messages.length, 0)
 })
+
+test('do not send a replacement file under the same name after an offer', async (t) => {
+  const { renameSync } = await import('node:fs')
+  const dir = mkdtempSync(join(tmpdir(), 'span-replace-'))
+  const path = join(dir, 'offered.txt')
+  const messages = []
+  const sender = new Transfer((_, packet) => !!messages.push(packet))
+  t.after(() => {
+    sender.cancel(false)
+    rmSync(dir, { recursive: true, force: true })
+  })
+  writeFileSync(path, 'sample1')
+  sender.offer([path])
+  renameSync(path, join(dir, 'original.txt'))
+  writeFileSync(path, 'sample2')
+  sender.receive({ action: 'next', id: sender.id })
+  assert.deepEqual(
+    messages.map((m) => m.action),
+    ['offer', 'cancel'],
+  )
+  assert.equal(sender.mode, undefined)
+  assert.equal(readFileSync(path, 'utf8'), 'sample2')
+})

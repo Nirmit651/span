@@ -15,7 +15,7 @@ const motion = reverse || process.argv.includes('--motion')
 const sent = [],
   arrivals = []
 const phases = reverse ? [1, 2, 3, 2, 1] : ['baseline', 'echo', 'paced', 'echo', 'baseline']
-const length = reverse ? 600 : 400
+const length = 400
 const samples = phases.length * length
 let probeTimer
 let clock
@@ -33,7 +33,7 @@ const cleanup = () => {
   rmSync(root, { recursive: true, force: true })
 }
 const alarm = setTimeout(() => {
-  console.error('Timed out')
+  console.error('Timed out', { sent: sent.length, received: arrivals.length })
   process.exitCode = 1
   cleanup()
 }, 120000)
@@ -76,7 +76,7 @@ function reverseProbe() {
         pulses = 0
         const now = performance.now()
         sent.push(now)
-        link.send('motion-probe', {
+        const ok = link.send('motion-probe', {
           i,
           at: now - sent[0],
           x: i / samples,
@@ -84,6 +84,13 @@ function reverseProbe() {
           type: 'move',
           button: 0,
         })
+        if (!ok) {
+          console.error('Disconnected during probe at', i)
+          process.exitCode = 1
+          return finish()
+        }
+        if (sent.length % length === 0)
+          console.log('Sent', sent.length, 'after', Math.round(now - sent[0]), 'ms')
       }
     } else if (line !== 'available') return failed()
     if (sent.length < samples) clock.stdin.write('pulse\n')
@@ -122,6 +129,7 @@ link.onState = () => {
     connected = true
     if (motion) {
       if (reverse) {
+        alarm.refresh()
         console.log('Connected. Measuring synthetic Windows to Mac packet spacing.')
         if (!link.mac) reverseProbe()
         return
@@ -204,6 +212,14 @@ link.onData = ({ op, data }) => {
       return
     arrivals.push(performance.now())
     sent.push(data.at)
+    if (arrivals.length % length === 0)
+      console.log(
+        'Received',
+        arrivals.length,
+        'after',
+        Math.round(arrivals.at(-1) - arrivals[0]),
+        'ms',
+      )
     if (arrivals.length === samples) reverseReport()
     return
   }

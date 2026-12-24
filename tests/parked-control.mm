@@ -1,0 +1,51 @@
+// Exercise the real AppKit accessibility action inside a disposable process.
+// No external window is selected and no system-wide input is generated.
+#define main spanHelperMain
+#include "../native/mac.mm"
+#undef main
+#include <cassert>
+
+int main(){@autoreleasepool {
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
+    auto window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,500,320)
+        styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
+    window.title=@"Span placement check";
+    auto button=[NSButton checkboxWithTitle:@"Check" target:nil action:nil];
+    button.frame=NSMakeRect(180,130,140,50);
+    [window.contentView addSubview:button];
+    [window makeKeyAndOrderFront:nil];
+    CGFloat right=0;
+    for(NSScreen* screen in NSScreen.screens)right=MAX(right,NSMaxX(screen.frame));
+    [window setFrameOrigin:NSMakePoint(right-1,100)];
+    target=window.windowNumber;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),
+        dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{@autoreleasepool {
+        Box box;
+        assert(bounds(box)&&owner==getpid());
+        parkedPid=owner;
+        id app=CFBridgingRelease(AXUIElementCreateApplication(owner));
+        parked=selectedWindow((__bridge AXUIElementRef)app,box);
+        assert(parked);
+        Pixel point={int(box.x+250),int(box.y+box.h-155)};
+        assert(point.x>right&&controlAt(point));
+        assert(mouse(point,"down",0,0));
+        buttons.insert(0);
+        last=point;
+        releaseAll();
+        dispatch_async(dispatch_get_main_queue(),^{
+            assert(button.state==NSControlStateValueOff);
+            dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{
+                assert(mouse(point,"down",0,0));
+                mouse(point,"up",0,0);
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                    assert(button.state==NSControlStateValueOn);
+                    NSLog(@"Verified cancel and activation on a disposable off-display AppKit control");
+                    exit(0);
+                });
+            });
+        });
+    }});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{exit(2);});
+    [NSApp run];
+}}

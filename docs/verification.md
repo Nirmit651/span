@@ -32,6 +32,10 @@ To check only the media path, use `npm run viewer -- --ports WINDOWS_LAN_IPV4` i
 
 The source shares only its own animated pattern. It never starts the native helper and has no clipboard access path. With **Control enabled** in the Windows viewer, click the picture once, then press Ctrl+A, Shift+S, p, a, n, 4, 2 individually. Do not paste. No text will appear. The Mac checks the translated command sequence in memory. Look for PASS and exit code 0 after key release. A pass establishes viewer input delivery and mapping through TLS. It cannot establish native focus, software injection or keyboard layout compatibility. The test times out after four minutes. Quit the temporary Windows instance before returning to ordinary app testing.
 
+### Isolated Mac control check
+
+With a built checkout run `clang++ -std=c++20 -O2 -fobjc-arc -framework AppKit -framework ApplicationServices tests/parked-control.mm -o dist/check-park && dist/check-park`. The test inspects its own off-display checkbox. A cancelled click must leave it clear, then an ordinary click must set it. The observed state is authoritative even when Accessibility reports an unconfirmed action. This does not exercise permissions or a different process.
+
 ## Physical two-computer matrix
 
 ### Independent native window

@@ -681,16 +681,20 @@ async function workspace() {
     if (wc.isDestroyed()) return
     wc.send('update', 'metrics', { ...metrics, ...resources() })
   }, 1500)
-  const changed = () => {
-    parkOnDisplay = false
-    if (mac && video?.sender) control.write('unpark')
+  const changed = (restore = true) => {
+    if (restore) {
+      parkOnDisplay = false
+      if (mac && video?.sender) control.write('unpark')
+    }
     control.release()
     control.advertise()
     state()
   }
-  screen.on('display-added', changed)
-  screen.on('display-removed', changed)
-  screen.on('display-metrics-changed', changed)
+  screen.on('display-added', () => changed())
+  screen.on('display-removed', () => changed())
+  screen.on('display-metrics-changed', (_, _display, metrics) =>
+    changed(metrics.some((metric) => metric !== 'workArea')),
+  )
   powerMonitor.on('suspend', () => link.disconnect())
   powerMonitor.on('lock-screen', () => {
     link.enabled = false

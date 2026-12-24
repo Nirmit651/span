@@ -34,6 +34,12 @@ jobs:
         if: runner.os == 'macOS'
         run: xcrun swift scripts/counter.swift --check
         timeout-minutes: 3
+      - name: Check a standalone off-display AppKit control
+        if: runner.os == 'macOS'
+        run: |
+          clang++ -std=c++20 -O2 -fobjc-arc -framework AppKit -framework ApplicationServices tests/parked-control.mm -o dist/check-park
+          dist/check-park
+        timeout-minutes: 1
       - run: node node_modules/electron/install.js
         timeout-minutes: 4
       - run: npm run smoke

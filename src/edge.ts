@@ -42,6 +42,7 @@ export class Control {
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
   parked = false
+  private clickError = ''
   busy = () => false
   viewing = () => false
   constructor(link: Link) {
@@ -81,10 +82,16 @@ export class Control {
         this.warn(
           'Resize unavailable. Focus the original and check that it is resizable and not maximized.',
         )
+      if (line === 'nocontrol')
+        this.clickError =
+          'No supported control here. In Sharing controls, turn off moving the original to the corner.'
+      if (line === 'unconfirmed')
+        this.clickError = 'macOS did not confirm the click. Check the result before clicking again.'
       if (line === 'blocked' || line === 'blocked key' || line === 'blocked click') {
         if (this.receiving) this.release()
         else if (line !== 'blocked') this.keyboardBlocked(true)
-        this.warn(inputWarning)
+        this.warn(this.clickError || inputWarning)
+        this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))

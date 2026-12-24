@@ -230,8 +230,11 @@ void warp(Pixel p){CGWarpMouseCursorPosition(CGPointMake(p.x,p.y));}
 // geometry and roles inside the selected window, never control contents.
 static id childAt(AXUIElementRef parent,Pixel p,int depth,int& budget){
     if(depth>4||budget<=0)return nil;
+    CFIndex count=0;
+    if(AXUIElementGetAttributeValueCount(parent,kAXChildrenAttribute,&count)!=kAXErrorSuccess||
+        count<=0||count>budget)return nil;
     CFArrayRef values=nullptr;
-    if(AXUIElementCopyAttributeValues(parent,kAXChildrenAttribute,0,budget,&values)!=kAXErrorSuccess)return nil;
+    if(AXUIElementCopyAttributeValues(parent,kAXChildrenAttribute,0,count,&values)!=kAXErrorSuccess)return nil;
     NSArray* children=CFBridgingRelease(values);
     id found=nil;
     for(id child in children){
@@ -244,17 +247,7 @@ static id childAt(AXUIElementRef parent,Pixel p,int depth,int& budget){
     if(!found)return nil;
     return childAt((__bridge AXUIElementRef)found,p,depth+1,budget)?:found;
 }
-static id controlAt(Pixel p){
-    __attribute__((objc_precise_lifetime)) id app=CFBridgingRelease(AXUIElementCreateApplication(parkedPid));
-    AXUIElementRef application=(__bridge AXUIElementRef)app,hit=nullptr;
-    AXUIElementSetMessagingTimeout(application,0.25f);
-    AXUIElementCopyElementAtPosition(application,p.x,p.y,&hit);
-    id item=CFBridgingRelease(hit);
-    if(!item||CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)parked)||
-       CFEqual((__bridge CFTypeRef)item,application)){
-        int budget=32;
-        item=childAt((__bridge AXUIElementRef)parked,p,0,budget);
-    }
+static id validatedControl(id item,Pixel p){
     if(!item)return nil;
     AXUIElementRef element=(__bridge AXUIElementRef)item;
     id w=attribute(element,kAXWindowAttribute);
@@ -265,6 +258,18 @@ static id controlAt(Pixel p){
     if([role isEqual:NSAccessibilityButtonRole]||[role isEqual:NSAccessibilityCheckBoxRole]||
        [role isEqual:NSAccessibilityRadioButtonRole]||[role isEqual:NSAccessibilityTextFieldRole])return item;
     return nil;
+}
+static id controlAt(Pixel p){
+    // A display hit-test may yield an application, group or overlay instead
+    // of a control. Prefer the selected window's own hierarchy off-screen.
+    int budget=32;
+    id child=childAt((__bridge AXUIElementRef)parked,p,0,budget);
+    if(id control=validatedControl(child,p))return control;
+    __attribute__((objc_precise_lifetime)) id app=CFBridgingRelease(AXUIElementCreateApplication(parkedPid));
+    AXUIElementRef application=(__bridge AXUIElementRef)app,hit=nullptr;
+    AXUIElementSetMessagingTimeout(application,0.25f);
+    AXUIElementCopyElementAtPosition(application,p.x,p.y,&hit);
+    return validatedControl(CFBridgingRelease(hit),p);
 }
 bool mouse(Pixel p,std::string op,int a,int b){
     static id pending;
@@ -277,15 +282,19 @@ bool mouse(Pixel p,std::string op,int a,int b){
             id end=controlAt(p);
             if(!end||!CFEqual((__bridge CFTypeRef)pressed,(__bridge CFTypeRef)end))return true;
             AXUIElementRef element=(__bridge AXUIElementRef)pressed;
-            if([attribute(element,kAXRoleAttribute) isEqual:NSAccessibilityTextFieldRole])
-                return AXUIElementSetAttributeValue(element,kAXFocusedAttribute,kCFBooleanTrue)==kAXErrorSuccess;
-            return AXUIElementPerformAction(element,kAXPressAction)==kAXErrorSuccess;
+            bool text=[attribute(element,kAXRoleAttribute) isEqual:NSAccessibilityTextFieldRole];
+            AXError result=text ? AXUIElementSetAttributeValue(element,kAXFocusedAttribute,kCFBooleanTrue) :
+                                  AXUIElementPerformAction(element,kAXPressAction);
+            // An app can apply an action even when AX reports failure. Never replay it.
+            if(result!=kAXErrorSuccess)std::cout<<"unconfirmed"<<std::endl;
+            return result==kAXErrorSuccess;
         }
     }
     if(op=="cancel")op="up";
-    if(parked&&op=="down"&&a==0&&flags==0){
-        pending=controlAt(p);
-        if(pending)return true;
+    if(parked&&op=="down"&&a==0){
+        if(!flags)pending=controlAt(p);
+        if(!pending)std::cout<<"nocontrol"<<std::endl;
+        return pending!=nil;
     }
     CGPoint pos=CGPointMake(p.x,p.y);
     if(op=="wheel"){
@@ -332,6 +341,7 @@ int main(){@autoreleasepool {
     }
     releaseAll();
     unpark();
+    return 0;
 }}
 
 void readFiles(){

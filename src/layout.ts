@@ -55,3 +55,21 @@ export function diagram(local: Size, remote: Size, side: Side, alignment: Alignm
   b.y -= y
   return [a, b]
 }
+
+// Require a fresh entry after a local drag ends at the edge. A held drag must
+// never unexpectedly focus the desktop controller or send an unmatched release.
+export class EdgeDwell {
+  private samples = 0
+  private held = false
+  reset() {
+    this.samples = 0
+    this.held = false
+  }
+  sample(atEdge: boolean, down: boolean) {
+    if (!atEdge) this.reset()
+    if (down && atEdge) this.held = true
+    if (!atEdge || this.held || ++this.samples < 8) return false
+    this.reset()
+    return true
+  }
+}

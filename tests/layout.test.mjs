@@ -45,3 +45,17 @@ test('diagram reflects placement and rejects malformed peer descriptions', () =>
   ])
     assert.ok(!validLayout({ ...layout, ...bad }))
 })
+
+import { EdgeDwell } from '../src/layout.ts'
+test('desktop entry requires a fresh uninterrupted dwell, even after a drag at the edge', () => {
+  const d = new EdgeDwell()
+  const hover = (n) => Array.from({ length: n }, () => d.sample(true, false))
+  assert.ok(!hover(7).some(Boolean))
+  assert.equal(d.sample(true, true), false)
+  assert.ok(!hover(30).some(Boolean))
+  assert.equal(d.sample(false, false), false)
+  assert.deepEqual(hover(8), [false, false, false, false, false, false, false, true])
+  assert.ok(!hover(6).some(Boolean))
+  d.reset()
+  assert.ok(!hover(7).some(Boolean))
+})

@@ -16,7 +16,15 @@ import {
 } from './input.ts'
 import { WindowDrag, type Drop } from './drag.ts'
 import type { Link } from './link.ts'
-import { across, onSeam, validLayout, vertical, type Layout, type Alignment } from './layout.ts'
+import {
+  EdgeDwell,
+  across,
+  onSeam,
+  validLayout,
+  vertical,
+  type Layout,
+  type Alignment,
+} from './layout.ts'
 
 export class Control {
   link: Link
@@ -33,7 +41,7 @@ export class Control {
   portal?: BrowserWindow
   pos = { x: 0, y: 0 }
   cooldown = 0
-  crossing = 0
+  crossing = new EdgeDwell()
   drag = new WindowDrag()
   directDrag = false
   warn = (s: string) => {}
@@ -107,8 +115,7 @@ export class Control {
         (!this.allow && !this.shareDrag && !this.viewerId())
       )
         return
-      if (this.shareDrag || this.viewerId()) this.write('probe')
-      else this.cross(screen.getCursorScreenPoint())
+      if (this.shareDrag || this.viewerId() || this.remote) this.write('probe')
     }, 16)
   }
   fail() {
@@ -155,13 +162,14 @@ export class Control {
   detect([x, y, down, id, wx, wy, width, height]: number[]) {
     if (
       !this.link.online ||
-      (!this.shareDrag && !this.viewerId()) ||
+      (!this.allow && !this.shareDrag && !this.viewerId()) ||
       this.portal ||
       this.receiving ||
       (this.busy() && !this.viewerId())
     )
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
+    if (!this.shareDrag && !this.viewerId()) return this.cross(p, !!down)
     const scale = this.monitor.scaleFactor
     const wasReady = this.drag.ready
     const viewer = this.viewerId()
@@ -185,25 +193,19 @@ export class Control {
       viewer,
     )
     if (viewer && wasReady !== this.drag.ready) this.returnHint(this.drag.ready)
-    if (down || drop) this.crossing = 0
     if (drop) {
+      this.crossing.reset()
       this.cooldown = Date.now() + 800
       this.offer(drop)
-    } else if (!down) this.cross(p)
+    } else this.cross(p, !!down)
   }
-  cross(p: Point) {
+  cross(p: Point, down: boolean) {
     const b = this.bounds
-    if (this.busy() || !this.allow || !this.remote || !edge(p, b, this.side)) {
-      this.crossing = 0
-      return
-    }
-    const t = onSeam(p, b, this.remote, this.side, this.alignment)
-    if (t === undefined) {
-      this.crossing = 0
-      return
-    }
-    if (++this.crossing < 8) return
-    this.crossing = 0
+    const t =
+      !this.busy() && this.allow && this.remote && edge(p, b, this.side)
+        ? onSeam(p, b, this.remote, this.side, this.alignment)
+        : undefined
+    if (!this.crossing.sample(t !== undefined, down) || t === undefined) return
     this.pos = entry(opposite[this.side], t)
     const w = (this.portal = panel('portal', {
       width: 480,
@@ -317,6 +319,7 @@ export class Control {
       this.changed()
     }
     if (this.drag.ready) this.returnHint(false)
+    this.crossing.reset()
     this.drag.cancel()
     this.cooldown = Date.now() + 1000
   }

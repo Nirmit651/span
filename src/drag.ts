@@ -1,4 +1,4 @@
-import { edge, type Point, type Rect, type Side } from './input.ts'
+import { type Point, type Rect, type Side } from './input.ts'
 import { onSeam, vertical, type Layout } from './layout.ts'
 
 export type Probe = {
@@ -49,9 +49,23 @@ export class WindowDrag {
       return
     }
     const start = this.start
+    const gap =
+      side === 'right'
+        ? bounds.x + bounds.width - point.x
+        : side === 'left'
+          ? point.x - bounds.x
+          : side === 'bottom'
+            ? bounds.y + bounds.height - point.y
+            : point.y - bounds.y
+    // A drag can land on the inclusive outer coordinate and bounce inward on release.
+    // Only allow the extra release tolerance after a confirmed edge contact.
+    const aligned = vertical(side)
+      ? point.y >= bounds.y && point.y < bounds.y + bounds.height
+      : point.x >= bounds.x && point.x < bounds.x + bounds.width
+    const atEdge = aligned && gap >= 0 && gap <= (this.reached ? 10 : 2)
     const resized = start && (start.width !== p.width || start.height !== p.height)
     // A Windows Snap resize is valid only after observing the same moving title bar at the edge.
-    const snapped = windows && resized && !down && this.reached && edge(point, bounds, side)
+    const snapped = windows && resized && !down && this.reached && atEdge
     if (!start || start.id !== id || (resized && !snapped) || start.scale !== p.scale) {
       this.start = undefined
       if (!down) this.cancel()
@@ -68,10 +82,10 @@ export class WindowDrag {
     )
       this.moved = true
     if (down) {
-      this.reached = this.moved && travel >= 24 && edge(point, bounds, side)
+      this.reached = this.moved && travel >= 24 && atEdge
       return
     }
-    const eligible = snapped || (this.moved && travel >= 24 && edge(point, bounds, side))
+    const eligible = snapped || (this.moved && travel >= 24 && atEdge)
     this.cancel()
     if (!eligible) return
     const along = onSeam(point, bounds, remote ?? bounds, side, alignment)

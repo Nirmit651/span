@@ -19,10 +19,14 @@ static Id windowAt(Pixel p,Box& out){
     }
     return 0;
 }
+static bool windowBox(Id id,Box& out,pid_t* pid=nullptr){
+    NSDictionary* row=windows(kCGWindowListOptionIncludingWindow,(CGWindowID)id).firstObject;
+    if([row[@"kCGWindowNumber"] unsignedIntValue]!=id||![row[@"kCGWindowIsOnscreen"] boolValue]||!getBox(row,out))return false;
+    if(pid)*pid=[row[@"kCGWindowOwnerPID"] intValue];
+    return true;
+}
 bool bounds(Box& out){
-    NSDictionary* row=windows(kCGWindowListOptionIncludingWindow,(CGWindowID)target).firstObject;
-    owner=[row[@"kCGWindowOwnerPID"] intValue];
-    return owner&&[row[@"kCGWindowIsOnscreen"] boolValue]&&getBox(row,out);
+    return windowBox(target,out,&owner)&&owner;
 }
 // This helper blocks on stdin without running an AppKit event loop. Query live AX focus.
 static bool focusedOwner(){
@@ -156,12 +160,17 @@ void probe(){
     auto pos=CGEventGetLocation(e);CFRelease(e);
     Pixel p={int(pos.x),int(pos.y)};
     Box box={};
-    static bool previous=false;
+    static Id dragged=0;
     bool down=CGEventSourceButtonState(kCGEventSourceStateCombinedSessionState,kCGMouseButtonLeft);
-    auto id=(down||previous)?windowAt(p,box):0;
-    previous=down;
+    // The window under the pointer can change at the display boundary. Track the
+    // original Quartz ID through release, and never substitute an overlay for it.
+    static bool previous=false;
+    if(down&&!previous)dragged=windowAt(p,box);
+    else if(dragged&&!windowBox(dragged,box))dragged=0;
     std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<down
-        <<" "<<id<<" "<<box.x<<" "<<box.y<<" "<<box.w<<" "<<box.h<<std::endl;
+        <<" "<<dragged<<" "<<box.x<<" "<<box.y<<" "<<box.w<<" "<<box.h<<std::endl;
+    previous=down;
+    if(!down)dragged=0;
 }
 int main(){
     std::cout<<(AXIsProcessTrusted()?"available":"permission")<<std::endl;

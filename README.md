@@ -2,7 +2,7 @@
 
 Development prototype for two computers on one private IPv4 LAN. Either end can send one window. The application remains running at its source. The receiver uses a regular resizable window alongside local apps. There is no account, relay, driver, virtual monitor or URL handoff.
 
-**Use disposable content and a trusted peer.** A physical Mac controlled a standalone Windows app. A physical Windows PC received a live Mac window, clicked its button and resized it. Windows keystrokes did not reliably reach the Mac. See [the roadmap](ROADMAP.md), [architecture and source review](docs/design.md), [two-machine procedure](docs/verification.md) and [security and distribution](docs/security.md).
+**Use disposable content and a trusted peer.** In two-computer tests, both viewers sent a click and typed `Span42` into an external native counter on the other machine. A Mac focus change interrupted an earlier attempt and a click after resizing missed the button. Reliable title-bar transfer remains under test. See [the roadmap](ROADMAP.md), [architecture and source review](docs/design.md), [two-machine procedure](docs/verification.md) and [security and distribution](docs/security.md).
 
 ## Build
 

@@ -24,6 +24,12 @@ For the packaged version run `out/Span.app/Contents/MacOS/Electron --span-test -
 
 To exercise input locally, launch the packaged app with `--span-test --frame-test --check-input`. On macOS use `open -W -a "$PWD/out/Span.app" --stdout /tmp/span-input.log --args --span-test --frame-test --check-input` after quitting any running copy. Inspect the final lines of the log. On Windows use `.\out\Span\Span.exe --span-test --frame-test --check-input`. This test resizes its own fixture, brings the viewer forward, requests a click on the original field and sends X over local TLS. Confirm the **native click and keystroke** success message. The test needs Accessibility on Mac. It cannot establish that a key travels all the way from a real remote keyboard through the viewer. Use `--native-test` instead of `--frame-test` to test OS capture with the fixture already in front.
 
+### Diagnose Windows input before macOS injection
+
+Quit the Mac app. On Windows start a fresh temporary Span session without an existing pairing. Run `npm run viewer -- WINDOWS_LAN_IPV4` from the built Mac checkout, replacing the last argument with the PC’s LAN address. Use an interactive terminal. Compare all three code groups on both computers. Only if identical, confirm on Windows and enter the three groups with spaces in the Mac terminal.
+
+The source shares only its own animated pattern. It never starts the native helper and has no clipboard access path. With **Control enabled** in the Windows viewer, click the picture once, then press Ctrl+A, Shift+S, p, a, n, 4, 2 individually. Do not paste. No text will appear. The Mac checks the translated command sequence in memory. Look for PASS and exit code 0 after key release. A pass establishes viewer input delivery and mapping through TLS. It cannot establish native focus, software injection or keyboard layout compatibility. The test times out after four minutes. Quit the temporary Windows instance before returning to ordinary app testing.
+
 ## Physical two-computer matrix
 
 ### Independent native window

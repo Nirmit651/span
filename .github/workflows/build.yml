@@ -50,6 +50,9 @@ jobs:
         if: runner.os == 'macOS'
         run: npm run site:test
         timeout-minutes: 1
+      - name: Check the edge file target without opening any files
+        run: npm run drag -- --check-target
+        timeout-minutes: 1
       - name: Move through the desktop controller without clicking
         timeout-minutes: 1
         env:

@@ -689,3 +689,16 @@ dialog #stop {
     appearance: auto;
   }
 }
+.file-edge {
+  height: 100vh;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  user-select: none;
+  background: #103834;
+  color: white;
+}
+.file-edge span {
+  color: #9ce9d6;
+  font-size: 13px;
+}

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { WindowDrag, viewerBounds } from '../src/drag.ts'
+import { FileEdge, WindowDrag, viewerBounds } from '../src/drag.ts'
 
 const bounds = { x: -1000, y: 0, width: 1000, height: 800 }
 const remote = { width: 600, height: 400, side: 'left', scale: 1, alignment: 'center' }
@@ -136,4 +136,37 @@ test('only the active viewer can return by dragging partway across the join', ()
   assert.deepEqual(gesture(31, 'right', -175, -120, -120), [false, false])
   assert.deepEqual(gesture(32, 'right', -600, -120, -120), [false, false])
   assert.deepEqual(gesture(31, 'right', -600, -120, -120, 20), [false, false])
+})
+
+test('edge file target requires a drag, stays within the selected display and cancels on retreat or release', () => {
+  for (const [side, x, y] of [
+    ['left', -1000, 5],
+    ['right', -1, 799],
+    ['top', -999, 0],
+    ['bottom', -2, 799],
+  ]) {
+    const t = new FileEdge()
+    const start = { x: -500, y: 400 }
+    const edge = { x, y }
+    const sample = (point, down = true) => t.sample(point, down, bounds, side, remote)
+    assert.equal(sample(edge), undefined)
+    assert.equal(sample(edge, false), undefined)
+    assert.equal(sample(start), undefined)
+    const zone = sample(edge)
+    assert.ok(zone)
+    assert.ok(
+      zone.x >= bounds.x && zone.x + zone.width <= 0 && zone.y >= 0 && zone.y + zone.height <= 800,
+    )
+    assert.equal(sample({ x: zone.x + zone.width / 2, y: zone.y + zone.height / 2 }), zone)
+    assert.equal(sample(start), undefined)
+    assert.ok(sample(edge))
+    assert.equal(sample(edge, false), undefined)
+    assert.equal(sample(edge), undefined)
+  }
+})
+test('file target requires peer layout and honors partial seams', () => {
+  const t = new FileEdge()
+  t.sample({ x: -500, y: 40 }, true, bounds, 'right', remote, 'center')
+  assert.equal(t.sample({ x: -1, y: 40 }, true, bounds, 'right', remote, 'center'), undefined)
+  assert.equal(t.sample({ x: -1, y: 410 }, true, bounds, 'right'), undefined)
 })

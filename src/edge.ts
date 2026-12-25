@@ -13,7 +13,7 @@ import {
   type Rect,
   type Action,
 } from './input.ts'
-import { WindowDrag, type Drop } from './drag.ts'
+import { FileEdge, WindowDrag, type Drop } from './drag.ts'
 import { DesktopPointer, everyTick } from './pointer.ts'
 import type { Link } from './link.ts'
 import {
@@ -59,6 +59,16 @@ export class Control {
   cooldown = 0
   crossing = new EdgeDwell()
   drag = new WindowDrag()
+  private fileEdge = new FileEdge()
+  private filesEnabled = false
+  get fileDrag() {
+    return this.filesEnabled
+  }
+  set fileDrag(value: boolean) {
+    this.fileEdge.reset()
+    this.filesEnabled = value
+  }
+  dropZone = (_zone?: Rect, _released?: boolean) => {}
   directDrag = false
   warn = (s: string) => {}
   offer = (_drop: Drop) => {}
@@ -153,16 +163,16 @@ export class Control {
         this.receiving ||
         (this.busy() && !this.viewerId()) ||
         Date.now() < this.cooldown ||
-        (!this.allow && !this.shareDrag && !this.viewerId())
+        (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId())
       )
         return
-      if (this.shareDrag || this.viewerId() || this.remote) this.write('probe')
+      if (this.shareDrag || this.fileDrag || this.viewerId() || this.remote) this.write('probe')
     }, 16)
   }
   fail() {
     const advertised = this.allow
     this.available = false
-    this.allow = this.shareDrag = this.directDrag = false
+    this.allow = this.shareDrag = this.directDrag = this.fileDrag = false
     this.release()
     if (advertised) this.link.send('display', null)
     this.changed()
@@ -203,14 +213,14 @@ export class Control {
   detect([x, y, down, id, wx, wy, width, height]: number[]) {
     if (
       !this.link.online ||
-      (!this.allow && !this.shareDrag && !this.viewerId()) ||
+      (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId()) ||
       this.portal ||
       this.receiving ||
       (this.busy() && !this.viewerId())
     )
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
-    if (!this.shareDrag && !this.viewerId()) return this.cross(p, !!down)
+    if (!this.shareDrag && !this.fileDrag && !this.viewerId()) return this.cross(p, !!down)
     const scale = this.monitor.scaleFactor
     const wasReady = this.drag.ready
     const viewer = this.viewerId()
@@ -234,6 +244,17 @@ export class Control {
       viewer,
     )
     if (viewer && wasReady !== this.drag.ready) this.returnHint(this.drag.ready)
+    if (this.fileDrag && !viewer) {
+      const zone = this.fileEdge.sample(
+        p,
+        !!down && !this.drag.moving,
+        this.bounds,
+        this.side,
+        this.peerDisplay,
+        this.alignment,
+      )
+      this.dropZone(zone, !down)
+    }
     if (drop) {
       this.crossing.reset()
       this.cooldown = Date.now() + 800
@@ -398,6 +419,8 @@ export class Control {
       )
         return this.link.send('leave')
       this.receiving = true
+      this.fileEdge.reset()
+      this.dropZone()
       this.pointer?.cancel()
       this.pointer = new DesktopPointer(
         data,
@@ -424,6 +447,8 @@ export class Control {
     return this.remote ? across(t, this.remote, this.bounds, this.side, this.alignment) : t
   }
   release(notify = true) {
+    this.fileEdge.reset()
+    this.dropZone()
     // A remote pointer can still be sitting on our seam after the peer returns.
     // A time delay alone would hand control back without any physical movement.
     this.crossing.reset(this.receiving)

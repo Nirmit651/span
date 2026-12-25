@@ -28,6 +28,9 @@ export class WindowDrag {
   get ready() {
     return this.reached
   }
+  get moving() {
+    return this.moved
+  }
 
   cancel() {
     this.start = undefined
@@ -121,4 +124,66 @@ export function viewerBounds(area: Rect, side: Side, along: number): Rect {
       ? 0
       : area.height - height
   return { x: Math.round(area.x + x), y: Math.round(area.y + y), width, height }
+}
+
+// A primary press alone cannot identify a file. Offer a target only after
+// a drag toward the seam. The OS drop event supplies the actual files.
+export class FileEdge {
+  private start?: Point
+  private zone?: Rect
+  reset() {
+    this.start = this.zone = undefined
+  }
+  sample(
+    p: Point,
+    down: boolean,
+    bounds: Rect,
+    side: Side,
+    remote?: Layout,
+    alignment: Layout['alignment'] = 'full',
+  ) {
+    if (
+      !down ||
+      !remote ||
+      p.x < bounds.x ||
+      p.y < bounds.y ||
+      p.x >= bounds.x + bounds.width ||
+      p.y >= bounds.y + bounds.height ||
+      onSeam(p, bounds, remote, side, alignment) === undefined
+    ) {
+      this.reset()
+      return
+    }
+    const gap = (q: Point) =>
+      side === 'right'
+        ? bounds.x + bounds.width - q.x
+        : side === 'left'
+          ? q.x - bounds.x
+          : side === 'bottom'
+            ? bounds.y + bounds.height - q.y
+            : q.y - bounds.y
+    const start = (this.start ??= p)
+    if (this.zone) {
+      const { x, y, width, height } = this.zone
+      if (p.x >= x - 12 && p.x < x + width + 12 && p.y >= y - 12 && p.y < y + height + 12)
+        return this.zone
+      this.zone = undefined
+    }
+    if (gap(p) > 44 || gap(start) - gap(p) < 24) return
+    const width = Math.min(168, bounds.width),
+      height = Math.min(84, bounds.height)
+    const x =
+      side === 'left'
+        ? bounds.x
+        : side === 'right'
+          ? bounds.x + bounds.width - width
+          : Math.min(bounds.x + bounds.width - width, Math.max(bounds.x, p.x - width / 2))
+    const y =
+      side === 'top'
+        ? bounds.y
+        : side === 'bottom'
+          ? bounds.y + bounds.height - height
+          : Math.min(bounds.y + bounds.height - height, Math.max(bounds.y, p.y - height / 2))
+    return (this.zone = { x: Math.round(x), y: Math.round(y), width, height })
+  }
 }

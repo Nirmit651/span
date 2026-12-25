@@ -52,6 +52,8 @@ for (const file of [
   'media.html',
   'fixture.html',
   'portal.html',
+  'drop.html',
+  'drop.js',
   'style.css',
   'ridge.svg',
   'tide.svg',

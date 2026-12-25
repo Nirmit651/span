@@ -1,3 +1,4 @@
+import { fileTarget } from './drop.ts'
 import { lanTest } from './lan-test.ts'
 import { viewerBounds, type Drop } from './drag.ts'
 import { alignments } from './layout.ts'
@@ -16,7 +17,7 @@ import {
   Tray,
 } from 'electron'
 import { profile } from './profile.ts'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   smoke,
@@ -162,6 +163,7 @@ async function workspace() {
       side: control.side,
       control: control.allow,
       drag: control.shareDrag,
+      fileDrag: control.fileDrag,
       directDrag: control.directDrag,
       clip: localClip,
       input: controlWindow,
@@ -206,7 +208,21 @@ async function workspace() {
     }
     state()
   }
+  let landing: ReturnType<typeof fileTarget> | undefined
+  function disableEdgeFiles() {
+    control.fileDrag = false
+    const old = landing
+    landing = undefined
+    old?.w.destroy()
+  }
+  control.dropZone = (zone, released) => {
+    if (!landing) return
+    if (!control.fileDrag) return disableEdgeFiles()
+    if (files.mode || video || !link.online) landing.update()
+    else landing.update(zone, released)
+  }
   files.update = () => {
+    if (files.mode) control.dropZone()
     if (!quitting && !wc.isDestroyed()) wc.send('update', 'transfer', files.state())
   }
   files.error = () =>
@@ -250,6 +266,7 @@ async function workspace() {
     state()
   }
   function panic() {
+    disableEdgeFiles()
     shareGeneration++
     control.allow = control.shareDrag = control.directDrag = controlWindow = resizeWindow = false
     control.release()
@@ -491,7 +508,12 @@ async function workspace() {
     }
   }
   link.onData = ({ op, data }) => {
-    if (op === 'file') return files.receive(data)
+    if (op === 'file') {
+      const idle = !files.mode
+      files.receive(data)
+      if (idle && files.mode === 'offer' && !desk.isFocused()) desk.showInactive()
+      return
+    }
     if (op === 'sync' && typeof data === 'boolean') {
       remoteClip = data
       clipboardSession()
@@ -583,7 +605,22 @@ async function workspace() {
     }
   })
   ipcMain.on('drop', ({ sender }, paths) => {
-    if (sender === wc && link.online) files.offer(paths)
+    if (!link.online || files.mode) return
+    if (sender !== wc) {
+      if (!landing?.accepts(sender) || !control.fileDrag || video) return
+      control.dropZone()
+      desk.showInactive()
+    }
+    if (
+      !Array.isArray(paths) ||
+      !paths.length ||
+      paths.length > 256 ||
+      !paths.every((p) => typeof p === 'string' && isAbsolute(p))
+    )
+      return warning(
+        'Drop up to 256 files or folders from Finder or Explorer. Save web images first.',
+      )
+    files.offer(paths)
   })
   ipcMain.handle('call', async ({ sender }, op, data) => {
     if (sender !== wc) return
@@ -633,6 +670,19 @@ async function workspace() {
         video.w.focus()
       }
       if (op === 'png' && !files.mode) files.offerPng(data)
+      if (op === 'fileDrag') {
+        disableEdgeFiles()
+        if (data === true) {
+          const target = (landing = fileTarget(!!link.peer?.mac))
+          control.fileDrag = true
+          target.w.once('closed', () => {
+            if (target !== landing) return
+            landing = undefined
+            control.fileDrag = false
+            state()
+          })
+        }
+      }
       if (op === 'browse' && !files.mode) {
         const peer = link.peer
         const selection = await dialog

@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Recent desktop checks
+
+- [x] [Windows recovery build](https://github.com/Nirmit651/span/actions/runs/51831204068). The physical PC passed the WinForms minimize, click, cancellation, return and EOF exercise. The packaged test verified fresh decoded movement while moved aside and after restoring from minimized. This was local Windows capture.
+- [x] The user paused the separate Mac Chrome fixture from Windows. The Windows observer confirmed **Paused · Clicks 1 · Space 0**. The viewer then disappeared without an explicit return. The separate Mac same-process test still rejected a focus request. Do not count a first click on a real streaming site as verified.
+- [x] [Mac source tracking](https://github.com/Nirmit651/span/actions/runs/51832702893). The AppKit fixture passed hidden/visible detection and owner rejection. A hidden window can disappear from the normal picker. Keep checking the same ID and PID, reject hidden input and never substitute another window.
+- [ ] Check the opt-in file target using Finder and Explorer on both computers. It offers dropped files for explicit acceptance and a second native drag. Single-gesture remote drop is still open.
+
 ## Distribution and website
 
 - [x] [Build and verify both development installers in CI](https://github.com/Nirmit651/span/actions/runs/51730991342). The Mac also mounted the development DMG read-only and checked both signatures, the Applications link and the SHA-256 checksum. The Windows runner unpacked the MSIX and matched both executables and the main script.

@@ -246,7 +246,14 @@ function render(s: any) {
   const along = vertical(s.side)
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
-  for (const id of ['control', 'drag', 'clip']) field(id).checked = s[id]
+  for (const id of ['control', 'drag', 'clip', 'fileDrag']) field(id).checked = s[id]
+  label(
+    'fileDragLabel',
+    'Show a file drop target at the ' +
+      s.side +
+      ' edge' +
+      (active ? ' (paused during window sharing)' : ' until disconnect'),
+  )
   hide('parkRow', !sending)
   if (sending) {
     field('input').checked = s.input
@@ -387,7 +394,8 @@ for (const id of ['offerFiles', 'browse'])
     void call(id)
   }
 $('confirm').onclick = () => call('confirm', code)
-for (const id of ['control', 'drag', 'clip']) $(id).onchange = () => call(id, field(id).checked)
+for (const id of ['control', 'drag', 'clip', 'fileDrag'])
+  $(id).onchange = () => call(id, field(id).checked)
 for (const id of ['input', 'resize', 'park'])
   $(id).onchange = () => {
     if (sending) void call(id, field(id).checked)

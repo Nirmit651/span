@@ -3,41 +3,40 @@ const assert = require('node:assert/strict')
 const { resolve } = require('node:path')
 const { writeFileSync, mkdirSync } = require('node:fs')
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
-async function checkTour(read) {
-  await read('document.querySelector("#tour").scrollIntoView({block:"center", behavior:"instant"})')
-  await wait(120)
+async function checkFeatures(read, snap, width) {
   const reduced = await read('matchMedia("(prefers-reduced-motion: reduce)").matches')
   if (process.argv.includes('--force-prefers-reduced-motion')) assert.ok(reduced)
-  assert.equal(await read('document.querySelector("#playback").hidden'), reduced)
-  const active = '#tour .scene:not([hidden])'
-  if (!reduced) {
-    const toggle = 'document.querySelector("#playback")'
-    await read(toggle + '.click()')
-    assert.equal(await read(toggle + '.ariaLabel'), 'Play demos')
-    await read(toggle + '.click()')
-    await read(`new Promise(resolve => {
-      const clock = document.querySelector(".segment[aria-pressed=true] b").getAnimations()[0]
-      clock.addEventListener("finish", () => resolve(true), {once:true})
-      setTimeout(() => resolve(false), 2500)
-      clock.finish()
-    })`)
-    assert.equal(await read(`document.querySelector("${active}").id`), 'mouse')
+  assert.deepEqual(
+    await read(`Array.from(document.querySelectorAll('#features article'), article => {
+    const scene = article.querySelector('.scene')
+    return scene.offsetWidth && scene.offsetHeight && article.id
+  })`),
+    ['windows', 'mouse', 'clipboard', 'pairing'],
+  )
+  const end = {
+    windows:
+      'document.querySelector(".player").getBoundingClientRect().left > document.querySelector(".screen").getBoundingClientRect().right',
+    mouse: 'document.querySelector(".typing").clientWidth > 0',
+    clipboard: 'getComputedStyle(document.querySelector(".paste")).opacity === "1"',
+    pairing: 'getComputedStyle(document.querySelector(".secure")).opacity === "1"',
   }
-  for (const [i, id] of ['windows', 'mouse', 'clipboard', 'pairing'].entries()) {
-    await read(`document.querySelectorAll(".rows h3 button")[${i}].click()`)
-    assert.equal(await read(`document.querySelector("${active}").id`), id)
-    assert.ok(await read(`document.querySelectorAll(".segment")[${i}].ariaPressed === 'true'`))
-    const animations = `document.querySelector("${active}").getAnimations({subtree:true})`
-    if (reduced) assert.ok(await read(animations + '.every(a=>a.playState==="finished")'))
-    else await read(animations + '.forEach(a=>a.finish())')
-    const end = {
-      windows:
-        'document.querySelector(".player").getBoundingClientRect().left > document.querySelector(".screen").getBoundingClientRect().right',
-      mouse: 'document.querySelector(".typing").clientWidth > 0',
-      clipboard: 'getComputedStyle(document.querySelector(".paste")).opacity === "1"',
-      pairing: 'getComputedStyle(document.querySelector(".secure")).opacity === "1"',
+  for (const id of [...Object.keys(end), 'windows']) {
+    const scene = `document.querySelector("#${id} .scene")`
+    await read(scene + '.scrollIntoView({block:"center",behavior:"instant"})')
+    const animations = scene + '.getAnimations({subtree:true})'
+    if (reduced) {
+      assert.ok(await read(animations + '.every(a=>a.playState==="finished")'))
+    } else {
+      const playing = animations + '.some(a=>a.playState==="running" && a.currentTime>0)'
+      for (let i = 0; i < 30 && !(await read(playing)); i++) await wait(50)
+      assert.ok(await read(playing), 'scroll to ' + id)
+      await read(animations + '.forEach(a=>a.finish())')
     }
     assert.ok(await read(end[id]), id)
+    if (process.argv.includes('--preview') && (width === 1440 || width === 390)) {
+      await wait(150)
+      await snap('feature-' + id + '-' + width)
+    }
   }
   assert.equal(
     await read('document.documentElement.scrollWidth - document.documentElement.clientWidth'),
@@ -133,7 +132,7 @@ app
       wc.sendInputEvent({ type: 'keyUp', keyCode: 'Right' })
       await wait(80)
       assert.match(await read('document.querySelector("#result").textContent'), /Windows/)
-      await checkTour(read)
+      await checkFeatures(read, snap, width)
       await read('document.querySelector("summary").click()')
       assert.ok(await read('document.querySelector("details").open'))
       console.log('Passed', width, height)

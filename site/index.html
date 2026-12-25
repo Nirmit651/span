@@ -10,8 +10,8 @@
     />
     <title>Span — One workspace for Mac and Windows</title>
     <link rel="icon" href="span.png" />
-    <link rel="stylesheet" href="style.css" />
-    <script src="demo.js" defer></script>
+    <link rel="stylesheet" href="style.css?v=2" />
+    <script src="demo.js?v=2" defer></script>
   </head>
   <body id="top">
     <a class="skip" href="#main">Skip to content</a>
@@ -129,16 +129,19 @@
           <span id="result" class="sr" role="status"></span>
         </div>
       </section>
-      <section id="features" class="wrap split">
-        <div>
-          <small>Features</small>
-          <h2>Share only<br /><em>what you need.</em></h2>
-          <p>
-            Move the window you need. The app keeps running on its original computer, right where
-            you left off.
-          </p>
-          <div id="tour" hidden>
-            <div class="screens" aria-hidden="true">
+      <section id="features" class="wrap">
+        <small>Features</small>
+        <h2>Share only <em>what you need.</em></h2>
+        <article id="windows">
+          <div>
+            <h3>Live windows</h3>
+            <p>
+              Drag a video to the other screen and it keeps playing. Click, type, or bring the
+              window back. The app keeps running on its original computer.
+            </p>
+          </div>
+          <div class="illustration" aria-hidden="true">
+            <div class="scene">
               <div class="screen">
                 <span
                   ><svg><use href="#apple" /></svg>macOS</span
@@ -149,106 +152,97 @@
                   ><svg><use href="#win" /></svg>Windows</span
                 >
               </div>
-              <div class="scene" id="windows">
-                <div class="mini player">
-                  <strong><i></i>Dolomites</strong>
-                  <img src="summit.jpg" alt="" />
-                  <span class="playback"
-                    ><b>Ⅱ</b><i><span></span></i
-                  ></span>
-                </div>
-                <svg class="tip"><use href="#pointer" /></svg>
+              <div class="mini player">
+                <strong><i></i>Dolomites</strong>
+                <img src="summit.jpg" alt="" />
+                <span class="playback"
+                  ><b>Ⅱ</b><i><span></span></i
+                ></span>
               </div>
-              <div class="scene" id="mouse" hidden>
-                <div class="mini paper">
-                  <strong><i></i>Notes</strong><span class="typing">Meet at 10</span>
-                </div>
-                <svg class="tip"><use href="#pointer" /></svg>
-                <kbd>Esc</kbd>
-              </div>
-              <div class="scene" id="clipboard" hidden>
-                <div class="mini paper">
-                  <strong><i></i>Notes</strong><span class="selection">Trail map</span>
-                </div>
-                <div class="mini paper destination">
-                  <strong>Notepad</strong><span class="paste">Trail map</span>
-                </div>
-                <kbd>⌘ C</kbd><kbd>Ctrl V</kbd>
-              </div>
-              <div class="scene" id="pairing" hidden>
-                <div class="mini pair">
-                  <img src="span.png" alt="" />A3C8 F1D2 42B7<span>Codes match</span>
-                </div>
-                <div class="mini pair destination">
-                  <img src="span.png" alt="" />A3C8 F1D2 42B7<span>Codes match</span>
-                </div>
-                <div class="secure">
-                  <svg viewBox="0 0 24 24">
-                    <rect x="4" y="10" width="16" height="12" rx="3" />
-                    <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
-                  </svg>
-                </div>
-              </div>
-            </div>
-            <div class="tour-controls">
-              <button id="playback" type="button" aria-label="Pause demos">
-                <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg>
-              </button>
+              <svg class="tip"><use href="#pointer" /></svg>
             </div>
           </div>
-        </div>
-        <div class="rows">
-          <article>
-            <svg viewBox="0 0 24 24">
-              <rect x="2" y="7" width="14" height="13" rx="2" />
-              <path d="M8 7V5q0-2 2-2h10q2 0 2 2v9q0 2-2 2h-4" />
-            </svg>
-            <div>
-              <h3>Live windows</h3>
-              <p>
-                Share a single app window in either direction. Click and type in the viewer, then
-                return it with your session intact.
-              </p>
+        </article>
+        <article id="mouse">
+          <div>
+            <h3>One mouse and keyboard</h3>
+            <p>
+              Move the pointer across the screen edge and start typing on the other computer. Press
+              Esc to come back.
+            </p>
+          </div>
+          <div class="illustration" aria-hidden="true">
+            <div class="scene">
+              <div class="screen">
+                <span
+                  ><svg><use href="#apple" /></svg>macOS</span
+                >
+              </div>
+              <div class="screen">
+                <span
+                  ><svg><use href="#win" /></svg>Windows</span
+                >
+              </div>
+              <div class="mini paper">
+                <strong><i></i>Notes</strong><span class="typing">Meet at 10</span>
+              </div>
+              <div class="keys">
+                <kbd>Esc</kbd><i></i><i></i><i></i><i></i><i></i> <i></i><i></i><i></i><i></i><i></i
+                ><i></i> <i></i><i></i><i></i><i></i><i></i><i></i> <i></i><i></i><i></i>
+              </div>
+              <svg class="tip"><use href="#pointer" /></svg>
             </div>
-          </article>
-          <article>
-            <svg viewBox="0 0 24 24"><path d="M4 3 21 14l-8 1-4 7z" /></svg>
-            <div>
-              <h3>One mouse and keyboard</h3>
-              <p>
-                Move the pointer across a screen edge to control the other desktop. Press Esc to
-                come back.
-              </p>
+          </div>
+        </article>
+        <article id="clipboard">
+          <div>
+            <h3>Shared clipboard</h3>
+            <p>
+              Copy text or an image on your Mac and paste it on Windows, or go the other way. Files
+              and folders have their own transfer option.
+            </p>
+          </div>
+          <div class="illustration" aria-hidden="true">
+            <div class="scene">
+              <div class="mini paper">
+                <strong><i></i>Notes</strong>
+                <span class="selection">Trail map</span>
+                <kbd>⌘ C</kbd>
+              </div>
+              <svg class="transfer" viewBox="0 0 24 24"><path d="M3 12h18m-7-7 7 7-7 7" /></svg>
+              <div class="mini paper">
+                <strong>Notepad</strong>
+                <span class="paste">Trail map</span>
+                <kbd>Ctrl V</kbd>
+              </div>
             </div>
-          </article>
-          <article>
-            <svg viewBox="0 0 24 24">
-              <rect x="5" y="4" width="14" height="18" rx="2" />
-              <rect x="9" y="2" width="6" height="4" rx="1" fill="white" />
-              <path d="M9 11h6m-6 5h4" />
-            </svg>
-            <div>
-              <h3>Shared clipboard</h3>
-              <p>
-                Copy text or an image on one computer and paste on the other. Send files and folders
-                with a separate transfer.
-              </p>
+          </div>
+        </article>
+        <article id="pairing">
+          <div>
+            <h3>Local and encrypted</h3>
+            <p>
+              Match the codes on both computers to pair them over your private network. You choose
+              what to share. No account or cloud relay.
+            </p>
+          </div>
+          <div class="illustration" aria-hidden="true">
+            <div class="scene">
+              <div class="mini pair">
+                <svg><use href="#apple" /></svg>A3C8 F1D2 42B7<span>Codes match</span>
+              </div>
+              <div class="mini pair">
+                <svg><use href="#win" /></svg>A3C8 F1D2 42B7<span>Codes match</span>
+              </div>
+              <div class="secure">
+                <svg viewBox="0 0 24 24">
+                  <rect x="4" y="10" width="16" height="12" rx="3" />
+                  <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+                </svg>
+              </div>
             </div>
-          </article>
-          <article>
-            <svg viewBox="0 0 24 24">
-              <rect x="4" y="10" width="16" height="12" rx="3" />
-              <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
-            </svg>
-            <div>
-              <h3>Local and encrypted</h3>
-              <p>
-                Connect over your private network. You choose which windows to share and when to
-                allow control. No account or cloud relay.
-              </p>
-            </div>
-          </article>
-        </div>
+          </div>
+        </article>
       </section>
       <section id="setup">
         <div class="wrap">

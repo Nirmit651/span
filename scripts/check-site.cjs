@@ -3,22 +3,11 @@ const assert = require('node:assert/strict')
 const { resolve } = require('node:path')
 const { writeFileSync, mkdirSync } = require('node:fs')
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
+app.on('window-all-closed', () => {})
 app
   .whenReady()
   .then(async () => {
     if (process.platform === 'darwin') app.dock.hide()
-    const w = new BrowserWindow({
-      show: false,
-      webPreferences: { sandbox: true, backgroundThrottling: false },
-    })
-    const wc = w.webContents
-    const read = (expr) => wc.executeJavaScript(expr)
-    const snap = async (name) => {
-      if (!process.argv.includes('--preview')) return
-      mkdirSync('out', { recursive: true })
-      const shot = await wc.capturePage()
-      writeFileSync('out/' + name + '.png', shot.resize({ width: w.getContentSize()[0] }).toPNG())
-    }
     for (const [width, height] of [
       [1440, 930],
       [390, 844],
@@ -26,10 +15,26 @@ app
       [768, 960],
       [1280, 720],
     ]) {
-      w.setContentSize(width, height)
+      const w = new BrowserWindow({
+        show: false,
+        frame: false,
+        width,
+        height,
+        webPreferences: { sandbox: true, backgroundThrottling: false },
+      })
+      const wc = w.webContents
+      const read = (expr) => wc.executeJavaScript(expr)
+      const snap = async (name) => {
+        if (!process.argv.includes('--preview')) return
+        mkdirSync('out', { recursive: true })
+        const shot = await wc.capturePage()
+        writeFileSync('out/' + name + '.png', shot.resize({ width: w.getContentSize()[0] }).toPNG())
+      }
       await w.loadFile(resolve('site/index.html'))
-      await read('document.getAnimations().forEach(a=>a.finish())')
-      await wait(200)
+      await wc.insertCSS(
+        '* { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
+      )
+      await wc.capturePage()
       // Persistent scrollbars reduce the space available for page content.
       assert.equal(
         await read('document.documentElement.scrollWidth - document.documentElement.clientWidth'),
@@ -41,10 +46,7 @@ app
           'Array.from(document.links).every(a=>a.hash && a.getAttribute("href").startsWith("#") ? !!document.querySelector(a.hash) : a.href.startsWith("https://github.com/Nirmit651/span"))',
         ),
       )
-      console.log(
-        width,
-        await read('Math.round(document.querySelector("#demo").getBoundingClientRect().bottom)'),
-      )
+      assert.equal(await read('window.innerWidth'), width)
       await snap('site-' + width)
       if (width === 1440 && process.argv.includes('--preview')) {
         for (const id of ['features', 'setup', 'faq', 'download', 'top']) {
@@ -55,15 +57,23 @@ app
       }
       await read('document.querySelector("#try").click()')
       assert.match(await read('document.querySelector("#result").textContent'), /Windows/)
-      await read('document.getAnimations().forEach(a=>a.finish())')
-      await wait(180)
-      const [x, y] = await read(
-        '(()=>{const r=document.querySelector("#photo").getBoundingClientRect();return [Math.round(r.x+r.width/2),Math.round(r.y+r.height/2)]})()',
+      await read(
+        'document.querySelector("#photo").scrollIntoView({block:"center",behavior:"instant"})',
       )
+      await wc.capturePage()
+      const [x, y, left] = await read(`(() => {
+        const photo = document.querySelector('#photo')
+        const r = photo.getBoundingClientRect()
+        const x = Math.round(r.x+r.width/2), y = Math.round(r.y+r.height/2)
+        if (!photo.contains(document.elementFromPoint(x,y))) throw Error('Photo is not reachable')
+        const mac = document.querySelector('.mac').getBoundingClientRect()
+        return [x, y, Math.round(mac.x+mac.width/2)]
+      })()`)
       for (const [type, px] of [
+        ['mouseMove', x],
         ['mouseDown', x],
-        ['mouseMove', Math.round(width * 0.3)],
-        ['mouseUp', Math.round(width * 0.3)],
+        ['mouseMove', left],
+        ['mouseUp', left],
       ]) {
         wc.sendInputEvent({
           type,
@@ -71,7 +81,8 @@ app
           y,
           button: 'left',
           clickCount: 1,
-          modifiers: type === 'mouseUp' ? [] : ['leftButtonDown'],
+          modifiers:
+            type === 'mouseUp' || (type === 'mouseMove' && px === x) ? [] : ['leftButtonDown'],
         })
         await wait(55)
       }
@@ -84,6 +95,7 @@ app
       await read('document.querySelector("summary").click()')
       assert.ok(await read('document.querySelector("details").open'))
       console.log('Passed', width, height)
+      w.destroy()
     }
     app.exit(0)
   })

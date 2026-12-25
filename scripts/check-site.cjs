@@ -64,17 +64,31 @@ app
       })
       const wc = w.webContents
       const read = (expr) => wc.executeJavaScript(expr)
+      // A newly created hidden macOS surface may not have a composited frame yet.
+      const capture = async () => {
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const image = await wc.capturePage()
+            assert.ok(!image.isEmpty(), 'empty screenshot at width ' + width)
+            return image
+          } catch (error) {
+            if (error.message !== 'UnknownVizError' || attempt >= 2) throw error
+            console.warn('Waiting for a frame at width', width)
+            await wait(150)
+          }
+        }
+      }
       const snap = async (name) => {
         if (!process.argv.includes('--preview')) return
         mkdirSync('out', { recursive: true })
-        const shot = await wc.capturePage()
+        const shot = await capture()
         writeFileSync('out/' + name + '.png', shot.resize({ width: w.getContentSize()[0] }).toPNG())
       }
       await w.loadFile(resolve('site/index.html'))
       await wc.insertCSS(
         '* { animation: none !important; transition: none !important; scroll-behavior: auto !important; }',
       )
-      await wc.capturePage()
+      await capture()
       // Persistent scrollbars reduce the space available for page content.
       assert.equal(
         await read('document.documentElement.scrollWidth - document.documentElement.clientWidth'),
@@ -100,7 +114,7 @@ app
       await read(
         'document.querySelector("#photo").scrollIntoView({block:"center",behavior:"instant"})',
       )
-      await wc.capturePage()
+      await capture()
       const [x, y, left] = await read(`(() => {
         const photo = document.querySelector('#photo')
         const r = photo.getBoundingClientRect()

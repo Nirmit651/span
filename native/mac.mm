@@ -6,6 +6,8 @@ static pid_t owner;
 static pid_t sourcePid;
 // Retain the exact AX window so a reused Quartz ID cannot redirect a return.
 static id parked;
+static Box parkedBox;
+static bool pendingReturn;
 // A web click temporarily needs the original on a real display.
 static id revealed;
 static double visibleUntil;
@@ -179,23 +181,30 @@ static void position(id item,CGPoint pos){
     if(item&&value)AXUIElementSetAttributeValue((__bridge AXUIElementRef)item,kAXPositionAttribute,(__bridge CFTypeRef)value);
 }
 // Accessibility accepts a move before WindowServer necessarily publishes the new frame.
-static bool settled(id item,CGPoint pos,bool corner){
+static bool settled(id item,CGPoint pos,bool corner,bool returning=false){
     for(int i=0;i<24;i++){
         [NSThread sleepForTimeInterval:0.015];
         Box b;
         if(!bounds(b))continue;
         bool near=corner ? (b.x>=pos.x-80&&b.y>=pos.y-160) :
                            (fabs(b.x-pos.x)<=2&&fabs(b.y-pos.y)<=2);
-        if(near&&matches(item,b))return true;
+        if(near&&matches(item,b)){
+            if(corner)parkedBox=b;
+            return true;
+        }
+        // Quartz can lag the AX frame. Never use AX alone to authorize a click.
+        CGRect r;
+        if(returning&&axFrame(item,r)&&fabs(r.origin.x-pos.x)<=2&&fabs(r.origin.y-pos.y)<=2)
+            return true;
     }
     return false;
 }
-static bool moveBack(id item,CGPoint pos){
+static bool moveBack(id item,CGPoint pos,bool returning=false){
     if(!item)return false;
     position(item,pos);
-    if(settled(item,pos,false))return true;
+    if(settled(item,pos,false,returning))return true;
     position(item,pos);
-    return settled(item,pos,false);
+    return settled(item,pos,false,returning);
 }
 // Keep enough of the title bar reachable even if a display disappeared or
 // macOS left the window at the edge after a drop.
@@ -218,6 +227,7 @@ bool restoreWindow(Box box,int x,int y,int,int){
     return moveBack(selectedWindow((__bridge AXUIElementRef)application,box),CGPointMake(x,y));
 }
 static bool unpark(const Pixel* click){
+    pendingReturn=false;
     if(revealed){
         AXUIElementRef item=(__bridge AXUIElementRef)revealed;
         if([attribute(item,kAXMinimizedAttribute) boolValue])
@@ -231,17 +241,50 @@ static bool unpark(const Pixel* click){
     AXUIElementRef item=(__bridge AXUIElementRef)parked;
     if([attribute(item,kAXMinimizedAttribute) boolValue])
         AXUIElementSetAttributeValue(item,kAXMinimizedAttribute,kCFBooleanFalse);
-    bool ok=moveBack(parked,home);
+    bool ok=moveBack(parked,home,!click);
     Box b;
     if(bounds(b)&&matches(parked,b)&&!reachable(b,click)){
         CGRect area=CGDisplayBounds(CGMainDisplayID());
         CGPoint center=CGPointMake(area.origin.x+MAX(0,(area.size.width-b.w)/2),
                                    area.origin.y+MAX(48,(area.size.height-b.h)/2));
-        ok=moveBack(parked,center);
+        ok=moveBack(parked,center,!click);
     }
     parked=nil;
     if(!ok||!click)std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
     return ok;
+}
+// A hidden window can lose its AX reference. Retry only after the same Quartz
+// window is visible again, with an unambiguous match at its parked location.
+static void returnSource(){
+    if(!parked){unpark();return;}
+    AXUIElementRef item=(__bridge AXUIElementRef)parked;
+    if(!pendingReturn&&[attribute(item,kAXMinimizedAttribute) boolValue])
+        AXUIElementSetAttributeValue(item,kAXMinimizedAttribute,kCFBooleanFalse);
+    Box b;
+    if(!bounds(b)){
+        if(std::string(sourceState())=="hidden"){
+            pendingReturn=true;
+            std::cout<<"returnpending"<<std::endl;
+            return;
+        }
+        parked=nil;
+        pendingReturn=false;
+        std::cout<<"unparked"<<std::endl;
+        return;
+    }
+    if(pendingReturn||!matches(parked,b)){
+        pendingReturn=false;
+        if(fabs(b.x-parkedBox.x)>1||fabs(b.y-parkedBox.y)>1||
+           fabs(b.w-parkedBox.w)>1||fabs(b.h-parkedBox.h)>1){
+            parked=nil;
+            std::cout<<(reachable(b)?"unparked":"restorefailed")<<std::endl;
+            return;
+        }
+        id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+        parked=selectedWindow((__bridge AXUIElementRef)application,b);
+        if(!parked){std::cout<<"restorefailed"<<std::endl;return;}
+    }
+    unpark();
 }
 static bool park(){
     Box b;
@@ -478,13 +521,22 @@ int main(){@autoreleasepool {
             std::cout<<(park()?"parked":"parkfailed")<<std::endl;
             continue;
         }
+        if(line=="return"){releaseAll();returnSource();continue;}
+        if(line=="retryreturn"){if(pendingReturn)returnSource();continue;}
         if(line=="unpark"){unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("source ")){
             std::cout<<line<<" "<<sourceState()<<std::endl;
             continue;
         }
-        if(line.starts_with("target "))unpark();
+        if(line.starts_with("target ")){
+            if(pendingReturn)returnSource();
+            if(pendingReturn){
+                pendingReturn=false;
+                parked=nil;
+                std::cout<<"restorefailed"<<std::endl;
+            }else unpark();
+        }
         process(line);
         if(line.starts_with("target "))sourcePid=[sourceRow(target)[@"kCGWindowOwnerPID"] intValue];
         if(revealed&&(line.starts_with("down ")||line.starts_with("up ")||line.starts_with("wheel ")))

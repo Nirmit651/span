@@ -65,12 +65,36 @@ int main(){@autoreleasepool {
                     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,950*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
                         Box hidden;
                         assert(std::string(sourceState())=="hidden"&&!bounds(hidden));
+                        parkedBox=box;
+                        home=CGPointMake(100,100);
+                        returnSource();
+                        assert(parked&&pendingReturn&&!bounds(hidden));
+                        returnSource();
+                        assert(parked&&pendingReturn);
                         [window orderFront:nil];
+                        [window setFrameOrigin:NSMakePoint(right-1,100)];
                         dispatch_after(dispatch_time(DISPATCH_TIME_NOW,950*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
                             Box visible;
                             assert(std::string(sourceState())=="visible"&&bounds(visible));
-                            NSLog(@"Verified cancellation, activation, hidden input rejection and recovery");
-                            exit(0);
+                            assert(!reachable(visible));
+                            returnSource();
+                            assert(!parked&&!pendingReturn);
+                            dispatch_after(dispatch_time(DISPATCH_TIME_NOW,500*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                                Box placed;
+                                assert(bounds(placed)&&reachable(placed));
+                                assert(fabs(placed.x-home.x)<=2&&fabs(placed.y-home.y)<=2);
+                                // A local reposition while hidden supersedes a late restore.
+                                id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
+                                parked=selectedWindow((__bridge AXUIElementRef)application,placed);
+                                assert(parked);
+                                home=CGPointMake(200,200);
+                                pendingReturn=true;
+                                returnSource();
+                                assert(!pendingReturn&&!parked&&matches(selectedWindow(
+                                    (__bridge AXUIElementRef)application,placed),placed));
+                                NSLog(@"Verified cancellation, activation, hidden input rejection and deferred return");
+                                exit(0);
+                            });
                         });
                     });
                 });

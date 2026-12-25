@@ -152,7 +152,9 @@ function render(s: any) {
       code
         ? 'Check all three groups on both computers before confirming.'
         : !s.enabled
-          ? 'Reconnect to find nearby computers.'
+          ? s.pausedByLock
+            ? 'Span disconnected when the screen locked. Reconnect to resume discovery.'
+            : 'Reconnect to find nearby computers.'
           : 'Open Span on both computers on the same private network.',
     )
   }

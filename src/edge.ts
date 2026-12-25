@@ -77,6 +77,7 @@ export class Control {
   keyboardBlocked = (_blocked: boolean) => {}
   sourceStatus = (_generation: number, _state: string) => {}
   parked = false
+  returnPending = false
   private clickError = ''
   busy = () => false
   viewerId = () => 0
@@ -106,7 +107,18 @@ export class Control {
         this.available = false
         this.changed()
       }
+      if (line === 'returnpending') {
+        if (!this.returnPending) {
+          this.returnPending = true
+          this.parked = false
+          this.changed()
+        }
+        setTimeout(() => {
+          if (this.returnPending) this.write('retryreturn')
+        }, 1500).unref()
+      }
       if (['parked', 'unparked', 'parkfailed', 'restorefailed'].includes(line)) {
+        this.returnPending = false
         this.parked = line === 'parked'
         this.changed()
       }
@@ -170,6 +182,7 @@ export class Control {
     }, 16)
   }
   fail() {
+    this.returnPending = false
     const advertised = this.allow
     this.available = false
     this.allow = this.shareDrag = this.directDrag = this.fileDrag = false

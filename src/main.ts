@@ -69,6 +69,7 @@ async function workspace() {
     pending = task
   }
   const link = new Link(saved.credentials)
+  let pausedByLock = false
   link.trusted = saved.trusted
   link.onTrust = (id) => {
     saved.trusted = id
@@ -143,6 +144,7 @@ async function workspace() {
       online: link.online,
       temporary,
       enabled: link.enabled,
+      pausedByLock,
       peer: link.peer,
       peers: [...link.peers.values()].filter((p) => !link.trusted || p.id === link.trusted),
       code: link.code,
@@ -174,7 +176,11 @@ async function workspace() {
       active: !!video,
       sending: !!video?.sender,
       status,
-      warn,
+      warn:
+        warn ||
+        (control.returnPending
+          ? 'Switch to the original desktop to finish returning the window.'
+          : ''),
       shortcut,
       incoming: control.receiving,
       outgoing: !!control.portal,
@@ -260,7 +266,7 @@ async function workspace() {
     control.sourceStatus = () => {}
     metrics = {}
     control.write('reset')
-    if (old.sender) control.write('unpark')
+    if (old.sender) control.write(mac ? 'return' : 'unpark')
     if (!old.w.isDestroyed()) old.w.destroy()
     controlWindow = resizeWindow = remoteInput = false
     state()
@@ -647,6 +653,7 @@ async function workspace() {
       link.disconnect()
     }
     if (op === 'network') {
+      pausedByLock = false
       link.enabled = !link.enabled
       link.peers.clear()
       link.disconnect()
@@ -810,6 +817,7 @@ async function workspace() {
   )
   powerMonitor.on('suspend', () => link.disconnect())
   powerMonitor.on('lock-screen', () => {
+    if (link.enabled) pausedByLock = true
     link.enabled = false
     link.disconnect()
   })

@@ -7,6 +7,8 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] [Windows recovery build](https://github.com/Nirmit651/span/actions/runs/51831204068). The physical PC passed the WinForms minimize, click, cancellation, return and EOF exercise. The packaged test verified fresh decoded movement while moved aside and after restoring from minimized. This was local Windows capture.
 - [x] The user paused the separate Mac Chrome fixture from Windows. The Windows observer confirmed **Paused · Clicks 1 · Space 0**. The viewer then disappeared without an explicit return. The separate Mac same-process test still rejected a focus request. Do not count a first click on a real streaming site as verified.
 - [x] [Mac source tracking](https://github.com/Nirmit651/span/actions/runs/51832702893). The AppKit fixture passed hidden/visible detection and owner rejection. A hidden window can disappear from the normal picker. Keep checking the same ID and PID, reject hidden input and never substitute another window.
+- [x] [File target checks](https://github.com/Nirmit651/span/actions/runs/51833914607). Both computers and both CI runners passed target visibility, no focus change, release timing and cancellation. This did not exercise native file delivery.
+- [x] Reproduced a failed return with a hidden AppKit window. Three runs on the Mac confirmed deferred return, same-window position after reappearance and preservation of a subsequent local move. Verify the packaged external browser separately.
 - [ ] Check the opt-in file target using Finder and Explorer on both computers. It offers dropped files for explicit acceptance and a second native drag. Single-gesture remote drop is still open.
 
 ## Distribution and website

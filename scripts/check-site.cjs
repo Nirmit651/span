@@ -30,7 +30,11 @@ app
       await w.loadFile(resolve('site/index.html'))
       await read('document.getAnimations().forEach(a=>a.finish())')
       await wait(200)
-      assert.equal(await read('document.documentElement.scrollWidth'), width)
+      // Persistent scrollbars reduce the space available for page content.
+      assert.equal(
+        await read('document.documentElement.scrollWidth - document.documentElement.clientWidth'),
+        0,
+      )
       assert.ok(await read('Array.from(document.images).every(i=>i.naturalWidth>0)'))
       assert.ok(
         await read(

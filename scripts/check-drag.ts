@@ -11,25 +11,65 @@ import { identity, Link } from '../src/link.ts'
 app
   .whenReady()
   .then(async () => {
+    const link = new Link(await identity(), true)
+    const control = new Control(link)
+    control.warn = (message) => {
+      console.error(message)
+      app.exit(2)
+    }
     if (process.argv.includes('--check-target')) {
-      const target = fileTarget(false)
+      const windows = process.platform === 'win32'
+      const target = fileTarget(windows)
       const { w } = target
       const wc = w.webContents
       await once(wc, 'did-stop-loading')
       assert.equal(target.accepts(wc), false)
-      const { x, y, width } = screen.getPrimaryDisplay().workArea
-      const zone = { x: x + width - 168, y: y + 100, width: 168, height: 84 }
-      target.update(zone)
+      control.fileDrag = true
+      control.peerDisplay = { ...control.bounds, scale: 1, side: control.side, alignment: 'full' }
+      control.dropZone = target.update
+      const { x, y, width, height } = control.bounds
+      const sample = (offset: number, down: number) => {
+        const dip = { x: x + offset, y: y + Math.floor(height / 2) }
+        const p = windows ? screen.dipToScreenPoint(dip) : dip
+        // Enable the recognizer only for this sample, never the polling interval.
+        link.online = true
+        control.detect([p.x, p.y, down, 0, 0, 0, 0, 0])
+        link.online = false
+      }
+      const start = Math.floor(width / 2)
+      const edge = windows ? 8 : width - 8
+      sample(start, 1)
+      sample(edge, 1)
       await wait(250)
       assert.ok(target.accepts(wc))
       assert.equal(w.isFocused(), false)
-      assert.match(await wc.executeJavaScript('document.body.innerText'), /To Windows PC/)
-      target.update(undefined, true)
+      assert.match(
+        await wc.executeJavaScript('document.body.innerText'),
+        windows ? /To Mac/ : /To Windows PC/,
+      )
+      // Renderer feedback only. A synthetic File cannot prove native path delivery.
+      assert.deepEqual(
+        await wc.executeJavaScript(`(() => {
+          const dataTransfer = new DataTransfer()
+          const label = () => {
+            window.dispatchEvent(new DragEvent('dragover', { dataTransfer, cancelable: true }))
+            return document.querySelector('strong').textContent
+          }
+          dataTransfer.setData('text/plain', 'local test')
+          const first = label()
+          dataTransfer.items.add(new File(['test'], 'sample.txt'))
+          return [first, label()]
+        })()`),
+        ['Files only', 'Release to offer'],
+      )
+      sample(edge, 0)
       assert.ok(target.accepts(wc))
       await wait(350)
       assert.equal(target.accepts(wc), false)
-      target.update(zone)
-      target.update()
+      sample(start, 1)
+      sample(edge, 1)
+      assert.ok(target.accepts(wc))
+      sample(start, 1)
       assert.equal(target.accepts(wc), false)
       console.log(
         'Verified file target visibility, release grace period and immediate cancellation',
@@ -42,12 +82,15 @@ app
       console.error('Choose an edge, e.g. npm run drag -- right')
       return app.exit(2)
     }
-    const link = new Link(await identity(), true)
     link.online = true
-    const control = new Control(link)
     let pressed = false
+    let responding = false
     const detect = control.detect.bind(control)
     control.detect = (sample) => {
+      if (!responding) {
+        responding = true
+        console.log('Native pointer probe ready')
+      }
       if (sample[2] && !pressed) {
         pressed = true
         console.log('Primary button detected')
@@ -55,8 +98,19 @@ app
       detect(sample)
     }
     control.side = side
+    setTimeout(() => {
+      if (!responding) {
+        console.error('No response from the native pointer helper. Rebuild and retry.')
+        app.exit(2)
+      }
+    }, 5000)
     if (process.argv.includes('--files')) {
       const target = fileTarget(process.platform === 'win32')
+      let shown = false
+      target.w.once('show', () => {
+        shown = true
+        console.log('File target shown')
+      })
       control.fileDrag = true
       control.peerDisplay = { ...control.bounds, scale: 1, side, alignment: 'full' }
       control.dropZone = target.update
@@ -76,17 +130,22 @@ app
         side,
         'edge. Wait for Release to offer, then release. No network.',
       )
-      setTimeout(() => app.exit(1), 180000)
+      setTimeout(() => {
+        console.error(
+          shown
+            ? 'Target appeared but no file reached it. Move inside until Release to offer appears.'
+            : pressed
+              ? 'No target shown. Start farther from the selected edge of the primary display.'
+              : 'No primary button detected. Try a physical mouse or trackpad.',
+        )
+        app.exit(1)
+      }, 300000)
       return
     }
     control.shareDrag = true
     control.offer = () => {
       console.log('Window drop detected. Nothing shared.')
       app.exit(0)
-    }
-    control.warn = (message) => {
-      console.error(message)
-      app.exit(2)
     }
     console.log(
       'Within 30 seconds, drag a disposable window by its title bar to the',

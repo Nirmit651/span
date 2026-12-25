@@ -8,8 +8,9 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] The user paused the separate Mac Chrome fixture from Windows. The Windows observer confirmed **Paused · Clicks 1 · Space 0**. The viewer then disappeared without an explicit return. The separate Mac same-process test still rejected a focus request. Do not count a first click on a real streaming site as verified.
 - [x] [Mac source tracking](https://github.com/Nirmit651/span/actions/runs/51832702893). The AppKit fixture passed hidden/visible detection and owner rejection. A hidden window can disappear from the normal picker. Keep checking the same ID and PID, reject hidden input and never substitute another window.
 - [x] [File target checks](https://github.com/Nirmit651/span/actions/runs/51833914607). Both computers and both CI runners passed target visibility, no focus change, release timing and cancellation. This did not exercise native file delivery.
-- [x] Reproduced a failed return with a hidden AppKit window. Three runs on the Mac confirmed deferred return, same-window position after reappearance and preservation of a subsequent local move. Verify the packaged external browser separately.
-- [ ] Check the opt-in file target using Finder and Explorer on both computers. It offers dropped files for explicit acceptance and a second native drag. Single-gesture remote drop is still open.
+- [x] [Reproduced a failed return with a hidden AppKit window](https://github.com/Nirmit651/span/actions/runs/51835850197). Three runs on the Mac confirmed deferred return, same-window position after reappearance and preservation of a subsequent local move. Verify the packaged external browser separately.
+- [x] The user dragged a disposable text file from Finder. The isolated Mac test received a native drop without opening or sharing the file.
+- [ ] Check the opt-in file target with a paired transfer in each direction. It offers dropped files for explicit acceptance and a second native drag. Single-gesture remote drop is still open.
 
 ## Distribution and website
 
@@ -21,7 +22,8 @@ A check records only the stated verification. Physical acceptance requires both 
 ## Browser and clipboard feedback
 
 - [x] The user observed live YouTube video in the Windows viewer from Mac. Space worked. Clicking the video was blocked while the Mac window was moved aside. Audio stayed on the Mac.
-- [ ] Verify the new Mac recovery path on a real browser from Windows. After switching to a different Mac app, a single primary click in the viewer should pause the video once and a second should resume. The original may reappear. Repeat after returning and sharing again.
+- [x] On `8502e31`, the Windows viewer controlled the separate Mac Chrome playback fixture while moved aside. A click paused it at **Clicks 1 · Space 0**. Entering full screen in the Mac workspace produced the hidden-source notice. After exiting, the same Windows viewer still showed the paused frame. One click resumed motion at **Clicks 2 · Space 0**, with control enabled and no warning. The Windows Return window button closed the viewer, both apps stayed connected and no restore warning appeared. This used a silent local test page.
+- [ ] Repeat on a public video with a real browser session. Check motion after an extended Space switch, minimize recovery and return. Screen lock is a separate test that must end sharing.
 - [x] The user confirmed shared clipboard and successful image copying. The direction and coverage of other file types were not reported.
 - [ ] Direct cross-edge file dragging failed in the user trial. The current workflow still requires accepting the transfer and starting a second drag. Keep single-gesture native drag and app-specific audio routing open.
 

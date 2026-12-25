@@ -137,6 +137,65 @@
             Move the window you need. The app keeps running on its original computer, right where
             you left off.
           </p>
+          <div id="tour" hidden>
+            <div class="screens" aria-hidden="true">
+              <div class="screen">
+                <span
+                  ><svg><use href="#apple" /></svg>macOS</span
+                >
+              </div>
+              <div class="screen">
+                <span
+                  ><svg><use href="#win" /></svg>Windows</span
+                >
+              </div>
+              <div class="scene" id="windows">
+                <div class="mini player">
+                  <strong><i></i>Dolomites</strong>
+                  <img src="summit.jpg" alt="" />
+                  <span class="playback"
+                    ><b>Ⅱ</b><i><span></span></i
+                  ></span>
+                </div>
+                <svg class="tip"><use href="#pointer" /></svg>
+              </div>
+              <div class="scene" id="mouse" hidden>
+                <div class="mini paper">
+                  <strong><i></i>Notes</strong><span class="typing">Meet at 10</span>
+                </div>
+                <svg class="tip"><use href="#pointer" /></svg>
+                <kbd>Esc</kbd>
+              </div>
+              <div class="scene" id="clipboard" hidden>
+                <div class="mini paper">
+                  <strong><i></i>Notes</strong><span class="selection">Trail map</span>
+                </div>
+                <div class="mini paper destination">
+                  <strong>Notepad</strong><span class="paste">Trail map</span>
+                </div>
+                <kbd>⌘ C</kbd><kbd>Ctrl V</kbd>
+              </div>
+              <div class="scene" id="pairing" hidden>
+                <div class="mini pair">
+                  <img src="span.png" alt="" />A3C8 F1D2 42B7<span>Codes match</span>
+                </div>
+                <div class="mini pair destination">
+                  <img src="span.png" alt="" />A3C8 F1D2 42B7<span>Codes match</span>
+                </div>
+                <div class="secure">
+                  <svg viewBox="0 0 24 24">
+                    <rect x="4" y="10" width="16" height="12" rx="3" />
+                    <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+                  </svg>
+                </div>
+              </div>
+            </div>
+            <div class="tour-controls">
+              <button id="playback" type="button" aria-label="Pause demos">
+                <svg viewBox="0 0 24 24"><path d="M9 6v12M15 6v12" /></svg>
+              </button>
+            </div>
+          </div>
         </div>
         <div class="rows">
           <article>

@@ -120,6 +120,7 @@ listen(async (op, data) => {
     if (op === 'returnHint')
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
     if (op === 'verifyPattern') verifyPattern = true
+    if (op === 'sourceHidden') stats.textContent = data ? 'Restore the original on the Mac' : ''
     if (op === 'access') {
       controlEnabled = data === true
       if (!controlEnabled) keyboard.held.clear()

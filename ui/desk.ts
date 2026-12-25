@@ -415,7 +415,7 @@ function filterChoices() {
     matches.length
       ? 'Keep the original open. Click in the viewer to focus it.'
       : choices.length
-        ? 'No matching windows.'
+        ? 'No match. Check the title or move the window to this desktop and reopen the picker.'
         : 'No windows available. Check screen capture permissions.',
   )
 }

@@ -187,6 +187,7 @@ async function workspace() {
   }
   link.onError = control.warn = warning
   let keyboardBlocked = false
+  let sourceHidden = false
   control.keyboardBlocked = (blocked) => {
     if (!video?.sender || !controlWindow || keyboardBlocked === blocked) return
     keyboardBlocked = blocked
@@ -194,8 +195,9 @@ async function workspace() {
     if (!blocked && warn === inputWarning) warning('')
   }
   function announceControl() {
-    if (!controlWindow) keyboardBlocked = false
-    if (video?.sender) link.send('access', { token, value: controlWindow && control.available })
+    if (!controlWindow || sourceHidden) keyboardBlocked = false
+    if (video?.sender)
+      link.send('access', { token, value: controlWindow && control.available && !sourceHidden })
   }
   control.changed = () => {
     if (!control.available && (controlWindow || resizeWindow)) {
@@ -238,6 +240,8 @@ async function workspace() {
     token = status = ''
     if (warn === inputWarning) warn = ''
     keyboardBlocked = false
+    sourceHidden = false
+    control.sourceStatus = () => {}
     metrics = {}
     control.write('reset')
     if (old.sender) control.write('unpark')
@@ -311,9 +315,8 @@ async function workspace() {
         : undefined
     const current = (video = mediaPanel(source, audio, false, position))
     if (source) control.target(Number(source.id.split(':')[1]))
-    status = source
-      ? 'Sharing one window' + (audio ? ' and all system audio' : '')
-      : 'Receiving one window'
+    const sharing = 'Sharing one window' + (audio ? ' and all system audio' : '')
+    status = source ? sharing : 'Receiving one window'
     warn = ''
     const end = () => {
       if (video === current) finish()
@@ -325,19 +328,50 @@ async function workspace() {
         if (video === current && control.parked && control.available) control.write('maintain')
       }, 400)
       current.w.once('closed', () => clearInterval(placement))
-      watch = setInterval(async () => {
-        if (checking) return
-        checking = true
-        try {
-          if ((await sources()).some((s) => s.id === source.id)) missing = false
-          else if (control.parked && !missing) missing = true
-          else end()
-        } catch {
-          end()
-        } finally {
-          checking = false
+      if (mac) {
+        const generation = shareGeneration
+        let lastReply = Date.now()
+        control.sourceStatus = (reply, visibility) => {
+          if (current !== video || generation !== reply) return
+          lastReply = Date.now()
+          if (visibility !== 'visible' && visibility !== 'hidden') {
+            end()
+            return warning(
+              'Sharing stopped because the original closed or could no longer be identified.',
+            )
+          }
+          const hidden = visibility === 'hidden'
+          if (sourceHidden === hidden) return
+          sourceHidden = hidden
+          if (hidden) control.write('reset')
+          status = hidden
+            ? sharing + ' · Restore the original or switch back to its desktop.'
+            : sharing
+          announceControl()
+          link.send('sourceHidden', { token, value: hidden })
+          state()
         }
-      }, 2500)
+        watch = setInterval(() => {
+          if (Date.now() - lastReply > 5000) {
+            end()
+            return warning('Window checks stalled. Restart Span before sharing again.')
+          }
+          control.write('source ' + generation)
+        }, 800)
+      } else
+        watch = setInterval(async () => {
+          if (checking) return
+          checking = true
+          try {
+            if ((await sources()).some((s) => s.id === source.id)) missing = false
+            else if (control.parked && !missing) missing = true
+            else end()
+          } catch {
+            end()
+          } finally {
+            checking = false
+          }
+        }, 2500)
     }
     current.w.on('closed', end)
     current.wc.on('render-process-gone', end)
@@ -385,7 +419,11 @@ async function workspace() {
       const source = (await sources()).find((s) => s.id === request.id && !excluded(s.id))
       if (shareGeneration !== generation || !link.online || link.peer !== peer || video) return
       if (!source || !/^window:[1-9]\d*:\d+$/.test(source.id))
-        return warning('Window unavailable. Restore it and check Screen Recording.')
+        return warning(
+          mac
+            ? 'Window unavailable. Move it to the same desktop as Span, then select it again.'
+            : 'Window unavailable. Restore it and select it again.',
+        )
       if (source.name !== request.name)
         return warning('The window title changed. Choose the window again before sharing.')
       if (drop && !control.shareDrag) return
@@ -494,11 +532,15 @@ async function workspace() {
     }
     if (op === 'keyboardBlocked' && !video.sender && remoteInput && typeof d === 'boolean')
       video.wc.send('update', 'keyboardBlocked', d)
+    if (op === 'sourceHidden' && !video.sender && typeof d === 'boolean')
+      video.wc.send('update', 'sourceHidden', d)
     if (op === 'stop') finish(false)
-    if (op === 'input' && video?.sender && controlWindow && control.available) control.input(d)
+    if (op === 'input' && video?.sender && !sourceHidden && controlWindow && control.available)
+      control.input(d)
     if (
       op === 'resize' &&
       video?.sender &&
+      !sourceHidden &&
       resizeWindow &&
       control.available &&
       Date.now() >= nextResize

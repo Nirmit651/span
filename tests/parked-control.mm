@@ -28,9 +28,14 @@ int main(){@autoreleasepool {
     for(NSScreen* screen in NSScreen.screens)right=MAX(right,NSMaxX(screen.frame));
     [window setFrameOrigin:NSMakePoint(right-1,100)];
     target=window.windowNumber;
+    sourcePid=getpid();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW,300*NSEC_PER_MSEC),
         dispatch_get_global_queue(QOS_CLASS_DEFAULT,0),^{@autoreleasepool {
         Box box;
+        assert(std::string(sourceState())=="visible");
+        sourcePid=getpid()+1;
+        assert(std::string(sourceState())=="closed"&&!bounds(box));
+        sourcePid=getpid();
         assert(bounds(box)&&owner==getpid());
         assert(!reachable(box));
         Pixel near={40,100},far={300,100};
@@ -56,12 +61,22 @@ int main(){@autoreleasepool {
                     assert(button.state==NSControlStateValueOn);
                     // A bare content area cannot receive an AX button press.
                     assert(!controlAt({int(box.x+55),int(box.y+100)}));
-                    NSLog(@"Verified cancel, activation and detection of a bare surface");
-                    exit(0);
+                    [window orderOut:nil];
+                    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,950*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                        Box hidden;
+                        assert(std::string(sourceState())=="hidden"&&!bounds(hidden));
+                        [window orderFront:nil];
+                        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,950*NSEC_PER_MSEC),dispatch_get_main_queue(),^{
+                            Box visible;
+                            assert(std::string(sourceState())=="visible"&&bounds(visible));
+                            NSLog(@"Verified cancellation, activation, hidden input rejection and recovery");
+                            exit(0);
+                        });
+                    });
                 });
             });
         });
     }});
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,6*NSEC_PER_SEC),dispatch_get_main_queue(),^{exit(2);});
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,10*NSEC_PER_SEC),dispatch_get_main_queue(),^{exit(2);});
     [NSApp run];
 }}

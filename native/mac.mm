@@ -3,6 +3,7 @@
 #include "common.hpp"
 
 static pid_t owner;
+static pid_t sourcePid;
 // Retain the exact AX window so a reused Quartz ID cannot redirect a return.
 static id parked;
 // A web click temporarily needs the original on a real display.
@@ -27,15 +28,37 @@ static Id windowAt(Pixel p,Box& out){
     }
     return 0;
 }
-static bool windowBox(Id id,Box& out,pid_t* pid=nullptr){
+// The capture picker can omit a live window on a different Space. Check the
+// originally selected Quartz ID and owner without reading titles or pixels.
+static NSDictionary* sourceRow(Id id){
+    if(!id||id>UINT32_MAX)return nil;
     NSDictionary* row=windows(kCGWindowListOptionIncludingWindow,(CGWindowID)id).firstObject;
-    if([row[@"kCGWindowNumber"] unsignedIntValue]!=id||![row[@"kCGWindowIsOnscreen"] boolValue]||!getBox(row,out))return false;
+    return [row[@"kCGWindowNumber"] unsignedIntValue]==id?row:nil;
+}
+static const char* sourceState(){
+    if(!sourcePid)return "closed";
+    NSDictionary* row=sourceRow(target);
+    if(!row){
+        // IncludingWindow may omit an ordered-out window. This fallback only
+        // checks identity. It must never make a hidden target eligible for input.
+        for(NSDictionary* candidate in windows(kCGWindowListOptionAll)){
+            if([candidate[@"kCGWindowNumber"] unsignedIntValue]==target&&
+               [candidate[@"kCGWindowOwnerPID"] intValue]==sourcePid)return "hidden";
+        }
+        return "closed";
+    }
+    if([row[@"kCGWindowOwnerPID"] intValue]!=sourcePid)return "closed";
+    return [row[@"kCGWindowIsOnscreen"] boolValue]?"visible":"hidden";
+}
+static bool windowBox(Id id,Box& out,pid_t* pid=nullptr){
+    NSDictionary* row=sourceRow(id);
+    if(![row[@"kCGWindowIsOnscreen"] boolValue]||!getBox(row,out))return false;
     if(pid)*pid=[row[@"kCGWindowOwnerPID"] intValue];
     return true;
 }
 bool bounds(Box& out){
     pid_t pid;
-    if(!windowBox(target,out,&pid)||!pid||((parked||revealed)&&pid!=parkedPid))return false;
+    if(!windowBox(target,out,&pid)||!pid||pid!=sourcePid||((parked||revealed)&&pid!=parkedPid))return false;
     owner=pid;
     return true;
 }
@@ -457,8 +480,13 @@ int main(){@autoreleasepool {
         }
         if(line=="unpark"){unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
+        if(line.starts_with("source ")){
+            std::cout<<line<<" "<<sourceState()<<std::endl;
+            continue;
+        }
         if(line.starts_with("target "))unpark();
         process(line);
+        if(line.starts_with("target "))sourcePid=[sourceRow(target)[@"kCGWindowOwnerPID"] intValue];
         if(revealed&&(line.starts_with("down ")||line.starts_with("up ")||line.starts_with("wheel ")))
             visibleUntil=NSProcessInfo.processInfo.systemUptime+0.75;
     }

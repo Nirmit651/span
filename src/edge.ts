@@ -65,6 +65,7 @@ export class Control {
   fileClipboard = (paths: string[]) => {}
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
+  sourceStatus = (_generation: number, _state: string) => {}
   parked = false
   private clickError = ''
   busy = () => false
@@ -121,6 +122,10 @@ export class Control {
         this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
+      if (line.startsWith('source ')) {
+        const [, generation, state] = line.split(' ')
+        this.sourceStatus(Number(generation), state)
+      }
       if (line === 'pulse' || line === 'pulsefailed') {
         this.pulseSince = 0
         if (line === 'pulsefailed') {

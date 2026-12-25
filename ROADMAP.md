@@ -9,8 +9,10 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] [Mac source tracking](https://github.com/Nirmit651/span/actions/runs/51832702893). The AppKit fixture passed hidden/visible detection and owner rejection. A hidden window can disappear from the normal picker. Keep checking the same ID and PID, reject hidden input and never substitute another window.
 - [x] [File target checks](https://github.com/Nirmit651/span/actions/runs/51833914607). Both computers and both CI runners passed target visibility, no focus change, release timing and cancellation. This did not exercise native file delivery.
 - [x] [Reproduced a failed return with a hidden AppKit window](https://github.com/Nirmit651/span/actions/runs/51835850197). Three runs on the Mac confirmed deferred return, same-window position after reappearance and preservation of a subsequent local move. Verify the packaged external browser separately.
-- [x] The user dragged a disposable text file from Finder. The isolated Mac test received a native drop without opening or sharing the file.
-- [ ] Check the opt-in file target with a paired transfer in each direction. It offers dropped files for explicit acceptance and a second native drag. Single-gesture remote drop is still open.
+- [x] Isolated native drops in Finder and Explorer. The user dragged a disposable text file to the right Mac edge and to the left Windows edge. Each diagnostic printed **Native file drop received** and exited successfully without opening or sharing the file. The first Windows test timed out without detecting a press. The repeat on `c8e9538` verified the helper response, press, target and drop. The cause of the first timeout is unknown.
+- [x] [Paired development build](https://github.com/Nirmit651/span/actions/runs/51837067038) `4dd995e`. The user dragged a 22-byte file from Finder onto the right-edge target, accepted on Windows and dragged it from Span into an empty Explorer folder. SHA-256 matched the Mac original, which stayed intact. Desktop control and clipboard sync were off.
+- [x] On the same pair, the user dragged a 20-byte file from Explorer to the left-edge target, accepted on the Mac and dragged the copy into Finder. Both the Windows original and the Mac copy matched the initial SHA-256 after clearing staging. These checks cover two small text files.
+- [ ] Verify folders, cancellation and browser upload targets across the paired edge. A single continuous gesture still requires native integration.
 
 ## Distribution and website
 

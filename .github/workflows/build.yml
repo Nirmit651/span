@@ -46,6 +46,10 @@ jobs:
         timeout-minutes: 1
       - run: node node_modules/electron/install.js
         timeout-minutes: 4
+      - name: Check the static website and its draggable demo
+        if: runner.os == 'macOS'
+        run: npm run site:test
+        timeout-minutes: 1
       - name: Move through the desktop controller without clicking
         timeout-minutes: 1
         env:

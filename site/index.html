@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#f8faf8" />
+    <meta
+      name="description"
+      content="Span connects your Mac and Windows PC on your local network. Move a live window, share one keyboard and mouse, and copy text or images between computers. Free, no account required."
+    />
+    <title>Span — One workspace for Mac and Windows</title>
+    <link rel="icon" href="span.png" />
+    <link rel="stylesheet" href="style.css" />
+    <script src="demo.js" defer></script>
+  </head>
+  <body id="top">
+    <a class="skip" href="#main">Skip to content</a>
+    <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="github" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M12 .7a11.6 11.6 0 0 0-3.66 22.6c.58.1.8-.25.8-.56v-2.15c-3.25.7-3.94-1.4-3.94-1.4-.53-1.35-1.3-1.71-1.3-1.71-1.06-.73.08-.72.08-.72 1.17.09 1.8 1.2 1.8 1.2 1.04 1.8 2.74 1.28 3.41.98.1-.76.41-1.28.74-1.58-2.6-.3-5.32-1.3-5.32-5.8 0-1.27.45-2.32 1.2-3.14-.12-.3-.52-1.49.12-3.1 0 0 .98-.31 3.22 1.2a11 11 0 0 1 5.88 0c2.24-1.51 3.22-1.2 3.22-1.2.64 1.61.24 2.8.12 3.1.75.82 1.2 1.87 1.2 3.14 0 4.51-2.73 5.5-5.34 5.8.42.36.79 1.08.79 2.18v3.2c0 .31.21.67.81.56A11.6 11.6 0 0 0 12 .7Z"
+        />
+      </symbol>
+      <symbol id="external" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+      <symbol id="apple" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M17.2.8c.2 2.7-2.3 5.7-5 5.4C12 3.6 14.3.9 17.2.8ZM20.7 8.4c-3.4 2.1-3.1 7.4.8 8.8-1.2 3.1-3.2 6.1-5 6.1-1.5 0-2.2-1-4.3-1s-2.8 1-4.3 1C4.5 23.3-.4 13.2 3.7 8c2-2.5 4.9-2.3 6.9-1.5 2.1.9 2.3.3 4.7-.3 2.1-.6 4.4.3 5.4 2.2Z"
+        />
+      </symbol>
+      <symbol id="win" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M1 1h10.2v10.2H1zm11.8 0H23v10.2H12.8zM1 12.8h10.2V23H1zm11.8 0H23V23H12.8z"
+        />
+      </symbol>
+      <symbol id="pointer" viewBox="0 0 32 36">
+        <path d="m4 3 23 17-11 1-6 10z" stroke="white" stroke-width="2.6" fill="currentColor" />
+      </symbol>
+    </svg>
+    <header>
+      <a class="brand" href="#top"><img src="span.png" alt="" />Span</a>
+      <nav aria-label="Main">
+        <a href="#features">Features</a><a href="#setup">How it works</a><a href="#faq">FAQ</a>
+      </nav>
+      <a class="repo" href="https://github.com/Nirmit651/span"
+        ><svg><use href="#github" /></svg>GitHub<svg><use href="#external" /></svg
+      ></a>
+    </header>
+    <main id="main">
+      <section class="hero">
+        <h1>Two computers.<br /><em>One workspace.</em></h1>
+        <p>
+          Drag live windows between your Mac and Windows PC. <br />Use one mouse, keyboard and
+          clipboard across both.
+        </p>
+        <div class="actions">
+          <a class="cta" href="#download"
+            ><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" /></svg>Get Span
+            for free</a
+          >
+          <button id="try" type="button" hidden>
+            <svg viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="10" />
+              <path d="m10 8 6 4-6 4z" fill="currentColor" stroke-width="1" /></svg
+            >Try the demo
+          </button>
+        </div>
+        <div
+          class="stage"
+          id="demo"
+          role="group"
+          aria-label="Illustration of a window moving between a Mac and a Windows PC"
+        >
+          <div class="pc device" aria-hidden="true">
+            <div class="stand"></div>
+            <div class="display">
+              <div class="taskbar">
+                <svg><use href="#win" /></svg><i class="search"></i><i class="folder"></i
+                ><i class="blue"></i><i class="shop"></i><i class="span-icon"></i
+                ><time>9:41 AM</time>
+              </div>
+            </div>
+          </div>
+          <div class="mac device" aria-hidden="true">
+            <div class="display">
+              <div class="menubar">
+                <svg><use href="#apple" /></svg><b>Finder</b> File &nbsp; Edit &nbsp; View &nbsp; Go
+                &nbsp; Window &nbsp; Help <time>9:41 AM</time>
+              </div>
+              <div class="dock">
+                <i class="finder"></i><i class="blue"></i><i class="msg"></i><i class="mail"></i
+                ><i class="photos"></i><i class="date">12</i><i class="note"></i
+                ><i class="span-icon"></i><i class="gear"></i>
+              </div>
+            </div>
+            <div class="base"></div>
+          </div>
+          <button
+            class="photo"
+            id="photo"
+            disabled
+            aria-label="Move photo to Windows"
+            aria-describedby="help"
+          >
+            <span class="bar"><i></i>Dolomites.jpg</span>
+            <img src="summit.jpg" alt="Sunset over the Dolomites" draggable="false" />
+            <svg class="cursor"><use href="#pointer" /></svg>
+          </button>
+          <span class="scribble" aria-hidden="true" hidden
+            >Drag me
+            <svg viewBox="0 0 100 70"><path d="M96 9C94 62 33 62 8 48m12-7L6 48l9 14" /></svg>
+          </span>
+          <div class="labels" aria-hidden="true">
+            <span
+              ><svg><use href="#apple" /></svg>macOS</span
+            ><span
+              ><svg><use href="#win" /></svg>Windows</span
+            >
+          </div>
+          <span id="help" class="sr"
+            >Drag left or right, use arrow keys, or press Enter to switch computers. This is a
+            demo.</span
+          >
+          <span id="result" class="sr" role="status"></span>
+        </div>
+      </section>
+      <section id="features" class="wrap split">
+        <div>
+          <small>Features</small>
+          <h2>Share only<br /><em>what you need.</em></h2>
+          <p>
+            Move the window you need. The app keeps running on its original computer, right where
+            you left off.
+          </p>
+        </div>
+        <div class="rows">
+          <article>
+            <svg viewBox="0 0 24 24">
+              <rect x="2" y="7" width="14" height="13" rx="2" />
+              <path d="M8 7V5q0-2 2-2h10q2 0 2 2v9q0 2-2 2h-4" />
+            </svg>
+            <div>
+              <h3>Live windows</h3>
+              <p>
+                Share a single app window in either direction. Click and type in the viewer, then
+                return it with your session intact.
+              </p>
+            </div>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24"><path d="M4 3 21 14l-8 1-4 7z" /></svg>
+            <div>
+              <h3>One mouse and keyboard</h3>
+              <p>
+                Move the pointer across a screen edge to control the other desktop. Press Esc to
+                come back.
+              </p>
+            </div>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24">
+              <rect x="5" y="4" width="14" height="18" rx="2" />
+              <rect x="9" y="2" width="6" height="4" rx="1" fill="white" />
+              <path d="M9 11h6m-6 5h4" />
+            </svg>
+            <div>
+              <h3>Shared clipboard</h3>
+              <p>
+                Copy text or an image on one computer and paste on the other. Send files and folders
+                with a separate transfer.
+              </p>
+            </div>
+          </article>
+          <article>
+            <svg viewBox="0 0 24 24">
+              <rect x="4" y="10" width="16" height="12" rx="3" />
+              <path d="M7 10V7a5 5 0 0 1 10 0v3m-5 5v2" />
+            </svg>
+            <div>
+              <h3>Local and encrypted</h3>
+              <p>
+                Connect over your private network. You choose which windows to share and when to
+                allow control. No account or cloud relay.
+              </p>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section id="setup">
+        <div class="wrap">
+          <small>How it works</small>
+          <h2>From Mac to PC <em>and back.</em></h2>
+          <ol>
+            <li>
+              <h3>Pair your computers</h3>
+              <p>
+                Open Span on both computers on the same private network. Choose Pair and compare the
+                codes on both screens before confirming.
+              </p>
+            </li>
+            <li>
+              <h3>Line up your screens</h3>
+              <p>
+                Choose Arrange and match the edges to your desk. Turn on Window dragging and choose
+                when to allow control.
+              </p>
+            </li>
+            <li>
+              <h3>Move a window</h3>
+              <p>
+                Drag its title bar to just inside the shared edge and release. To bring it back,
+                drag the viewer toward that edge or choose Return window.
+              </p>
+            </li>
+          </ol>
+          <a class="guide" href="https://github.com/Nirmit651/span#readme"
+            >Read the setup guide <svg><use href="#external" /></svg
+          ></a>
+        </div>
+      </section>
+      <section id="faq" class="wrap split">
+        <div>
+          <small>FAQ</small>
+          <h2>Good to <em>know.</em></h2>
+        </div>
+        <div>
+          <details>
+            <summary>What do I need?</summary>
+            <p>
+              The alpha targets Apple silicon Macs on macOS 14 or later and Windows 11 x64 PCs. Both
+              machines need Span and a shared private network. Mac window capture requires Screen
+              &amp; System Audio Recording permission. Control requires Accessibility.
+            </p>
+          </details>
+          <details>
+            <summary>Does my app actually move?</summary>
+            <p>
+              The original computer runs the app and sends a live view of the chosen window. Keep
+              both computers awake. The original can reappear for clicks. Minimizing it can freeze
+              or end the stream.
+            </p>
+          </details>
+          <details>
+            <summary>Can I use both desktops at once?</summary>
+            <p>
+              Yes. You can use local apps beside the viewer. Input can change focus on the original
+              computer. Desktop pointer crossing pauses during a live window share.
+            </p>
+          </details>
+          <details>
+            <summary>What about audio and files?</summary>
+            <p>
+              Dragging a window leaves audio on the source. Manual sharing offers system audio,
+              including other apps. Support varies. To move files, use Send files, accept the
+              transfer, then drag them out or copy them. A single drag across screens is still in
+              development.
+            </p>
+          </details>
+          <details>
+            <summary>How do I stop sharing?</summary>
+            <p>
+              Choose Return window or Stop sharing. Ctrl + Shift + F12 ends sharing and releases
+              control on either computer. Only pair devices you trust and turn off Shared clipboard
+              before copying passwords.
+            </p>
+          </details>
+          <details>
+            <summary>Is Span ready for everyday use?</summary>
+            <p>
+              Span is in alpha. Focus, pointer smoothness and video playback can vary. Protected
+              content and some menus or dialogs may be unavailable. Try it with disposable content
+              first.
+            </p>
+          </details>
+        </div>
+      </section>
+      <section id="download">
+        <img src="span.png" alt="" width="72" height="72" />
+        <h2>Get Span <em>for free.</em></h2>
+        <p>
+          Span is in alpha. You can build it from source today. <br />Signed installers aren’t
+          available yet. They’ll appear on GitHub Releases.
+        </p>
+        <div class="actions">
+          <a class="cta" href="https://github.com/Nirmit651/span/releases"
+            ><svg><use href="#github" /></svg>GitHub Releases<svg><use href="#external" /></svg
+          ></a>
+          <a class="guide" href="https://github.com/Nirmit651/span#build"
+            >Build from source <svg><use href="#external" /></svg
+          ></a>
+        </div>
+      </section>
+    </main>
+    <footer class="wrap">
+      <a class="brand" href="#top"><img src="span.png" alt="" />Span</a
+      ><a href="https://github.com/Nirmit651/span/blob/main/ROADMAP.md">Roadmap</a
+      ><a href="https://github.com/Nirmit651/span/issues">Report an issue</a>
+    </footer>
+  </body>
+</html>

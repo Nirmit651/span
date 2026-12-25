@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Distribution and website
+
+- [x] [Build and verify both development installers in CI](https://github.com/Nirmit651/span/actions/runs/51730991342). The Mac also mounted the development DMG read-only and checked both signatures, the Applications link and the SHA-256 checksum. The Windows runner unpacked the MSIX and matched both executables and the main script.
+- [x] Build a static website for GitHub Pages with a draggable browser demo, setup guide, limitations and GitHub release links. Exercise mouse and keyboard interactions in Chromium at five viewport sizes.
+- [ ] Check signed and notarized Mac distribution with a Developer ID identity. Verify trusted Windows signatures, timestamping and clean installation on Windows. Check permissions, networking and updates on real computers. See [the distribution guide](docs/distribution.md).
+- [ ] Approve public distribution separately and confirm the website matches the released features and actual download availability.
+
 ## Browser and clipboard feedback
 
 - [x] The user observed live YouTube video in the Windows viewer from Mac. Space worked. Clicking the video was blocked while the Mac window was moved aside. Audio stayed on the Mac.

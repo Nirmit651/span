@@ -90,3 +90,6 @@ jobs:
         run: |
           $job = Start-Process -FilePath .\out\Span\Span.exe -ArgumentList '--span-test','--frame-test','--check-input' -Wait -PassThru -NoNewWindow
           exit $job.ExitCode
+      - name: Build and verify the development installer without publishing
+        run: node scripts/package.mjs --installer
+        timeout-minutes: 4

@@ -16,5 +16,5 @@ func render(_ size: Int, tile: Bool) throws {
     let name = tile ? "mac" : "span-\(size)"
     try pixels.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: "assets/\(name).png"))
 }
-for size in [16, 24, 32, 48, 64, 128, 256] { try render(size, tile: false) }
+for size in [16, 24, 32, 44, 48, 50, 64, 128, 150, 256] { try render(size, tile: false) }
 try render(1024, tile: true)

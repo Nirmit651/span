@@ -3,23 +3,36 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readFileSync,
   readdirSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs'
-import { join, basename } from 'node:path'
+import { join, basename, resolve } from 'node:path'
 import { createRequire } from 'node:module'
 const require = createRequire(import.meta.url)
 const pkg = require('../package.json')
 const mac = process.platform === 'darwin'
-const out = mac ? 'out/Span.app' : 'out/Span'
+const installer = process.argv.includes('--installer')
+const signed = process.argv.includes('--signed')
+const notarize = process.argv.includes('--notarize')
+if (
+  process.argv.slice(2).some((a) => !['--installer', '--signed', '--notarize'].includes(a)) ||
+  (signed && !installer) ||
+  (notarize && (!signed || !mac))
+)
+  throw Error('Invalid installer flags')
+const { signMac, makeInstaller, validate } = await import('./installer.mjs')
+if (installer) validate(signed, notarize)
+mkdirSync('out', { recursive: true })
+const root = installer ? mkdtempSync(resolve('out/installer-')) : 'out'
+const out = join(root, mac ? 'Span.app' : 'Span')
 const runtime = 'node_modules/electron/dist'
 if (!existsSync(runtime))
   execFileSync(process.execPath, ['node_modules/electron/install.js'], { stdio: 'inherit' })
 const staging = out + '.build-' + process.pid
-mkdirSync('out', { recursive: true })
 cpSync(mac ? join(runtime, 'Electron.app') : runtime, staging, {
   recursive: true,
   verbatimSymlinks: true,
@@ -28,9 +41,24 @@ cpSync(mac ? join(runtime, 'Electron.app') : runtime, staging, {
 const res = join(staging, mac ? 'Contents/Resources' : 'resources')
 const app = join(res, 'app')
 mkdirSync(app, { recursive: true })
-for (const f of readdirSync('dist')) {
-  if (!f.endsWith('.obj') && !f.startsWith('check-')) cpSync(join('dist', f), join(app, 'dist', f))
-}
+// Never ship local diagnostics, test logs or stale files from a different build.
+for (const file of [
+  'main.cjs',
+  'preload.cjs',
+  'desk.js',
+  'media.js',
+  'portal.js',
+  'desk.html',
+  'media.html',
+  'fixture.html',
+  'portal.html',
+  'style.css',
+  'ridge.svg',
+  'tide.svg',
+  'span.png',
+  mac ? 'input' : 'input.exe',
+])
+  cpSync(join('dist', file), join(app, 'dist', file))
 const { name, productName, version, main } = pkg
 writeFileSync(join(app, 'package.json'), JSON.stringify({ name, productName, version, main }))
 const notices = []
@@ -69,14 +97,7 @@ if (mac) {
     'NSAudioCaptureUsageDescription',
     'Send system audio only when you explicitly select audio sharing.',
   )
-  function sign(target) {
-    execFileSync('codesign', ['--force', '--sign', '-', target], { stdio: 'inherit' })
-  }
-  const frameworks = join(staging, 'Contents/Frameworks')
-  for (const component of readdirSync(frameworks)) {
-    if (/\.(app|framework)$/.test(component)) sign(join(frameworks, component))
-  }
-  sign(staging)
+  signMac(staging, signed)
   execFileSync('codesign', ['--verify', '--deep', '--strict', staging])
 } else {
   const { Data, Resource, NtExecutable, NtExecutableResource } = await import('resedit')
@@ -101,4 +122,7 @@ if (mac) {
 }
 if (existsSync(out)) renameSync(out, out + '.previous-' + Date.now())
 renameSync(staging, out)
-console.log('Development bundle:', out)
+if (installer) {
+  await makeInstaller(root, out, version, signed, notarize)
+  rmSync(root, { recursive: true })
+} else console.log('Development bundle:', out)

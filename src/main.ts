@@ -321,20 +321,16 @@ async function workspace() {
     if (source) {
       let checking = false
       let missing = false
-      const placement =
-        mac &&
-        setInterval(() => {
-          if (video === current && control.parked && control.available) control.write('maintain')
-        }, 400)
-      current.w.once('closed', () => {
-        if (placement) clearInterval(placement)
-      })
+      const placement = setInterval(() => {
+        if (video === current && control.parked && control.available) control.write('maintain')
+      }, 400)
+      current.w.once('closed', () => clearInterval(placement))
       watch = setInterval(async () => {
         if (checking) return
         checking = true
         try {
           if ((await sources()).some((s) => s.id === source.id)) missing = false
-          else if (mac && control.parked && !missing) missing = true
+          else if (control.parked && !missing) missing = true
           else end()
         } catch {
           end()

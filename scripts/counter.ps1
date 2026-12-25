@@ -76,6 +76,11 @@ if ($CheckParking) {
     if ($form.Left -lt ($area.Right - 110) -or $form.Top -lt ($area.Bottom - 110)) {
       throw 'The original did not move aside'
     }
+    $corner = $form.Bounds
+    $form.WindowState = 'Minimized'
+    Wait-ForForm { $form.WindowState -eq 'Minimized' } 'minimizing the parked original'
+    $pipe.WriteLine('maintain')
+    Wait-ForForm { $form.WindowState -eq 'Normal' -and $form.Bounds -eq $corner } 'resuming while parked'
     $pipe.WriteLine("down $point")
     $pipe.WriteLine('reset')
     $pipe.WriteLine("up $point")
@@ -87,10 +92,12 @@ if ($CheckParking) {
     Wait-ForForm { $form.Bounds -eq $initialBounds } 'restore after click'
     $pipe.WriteLine('park')
     Expect-Line 'parked'
+    $form.WindowState = 'Minimized'
+    Wait-ForForm { $form.WindowState -eq 'Minimized' } 'minimizing before EOF'
     $pipe.Close()
-    Wait-ForForm { $helper.HasExited -and $form.Bounds -eq $initialBounds } 'restoring on EOF'
+    Wait-ForForm { $helper.HasExited -and $form.WindowState -eq 'Normal' -and $form.Bounds -eq $initialBounds } 'restoring on EOF'
     if ($count.Text -ne '1') { throw 'Unexpected extra clicks' }
-    Write-Output 'Verified parked Windows click, cancelled click, normal return and EOF recovery'
+    Write-Output 'Verified minimized Windows recovery, parked click, cancelled click, return and EOF recovery'
   } finally {
     $helper.StandardInput.Close()
     $form.Close()

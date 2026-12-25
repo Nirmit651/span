@@ -31,10 +31,21 @@ bool moveTo(HWND w,int x,int y){
     }
     return false;
 }
+// Capturing a minimized window can leave the viewer on the last drawn frame.
+// Restore only the window we moved, without activating it over the local app.
+bool maintainPlacement(){
+    HWND w=parked.window;
+    if(!w||!parked.valid()||!IsWindowVisible(w))return false;
+    if(!IsIconic(w))return true;
+    return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
+}
 void unpark(){
     if(!parked.window)return;
     releaseAll();
-    bool ok=parked.valid()&&moveTo(parked.window,parked.home.left,parked.home.top);
+    bool ok=maintainPlacement();
+    // Return or EOF may race the restore request, which runs on the owner's thread.
+    for(int i=0;ok&&i<60&&parked.valid()&&IsIconic(parked.window);i++)Sleep(5);
+    ok=ok&&parked.valid()&&!IsIconic(parked.window)&&moveTo(parked.window,parked.home.left,parked.home.top);
     parked={};
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
 }
@@ -255,6 +266,7 @@ int main(){
         }
         if(line=="park"){std::cout<<(park()?"parked":"parkfailed")<<std::endl;continue;}
         if(line=="unpark"){unpark();continue;}
+        if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("target "))unpark();
         process(line);
     }

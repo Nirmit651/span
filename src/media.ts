@@ -211,6 +211,24 @@ export async function smoke(native: boolean) {
   const helper =
     verifyInput || checkParking ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
   helper?.on('error', () => finish(1, 'Could not start input helper'))
+  function checkMinimize() {
+    if (!helper) return finish(1, 'Missing placement helper')
+    stage = 'recovering a minimized test window'
+    checkingMinimize = true
+    fixture.once('minimize', () => {
+      fixture.once('restore', () => {
+        stage = 'checking decoded motion after minimize recovery'
+        setTimeout(() => {
+          samples = 0
+          min = Infinity
+          max = -Infinity
+          placement = 'recovered'
+        }, 1000)
+      })
+      setTimeout(() => helper.stdin.write('maintain\n'), 500)
+    })
+    fixture.minimize()
+  }
   if (helper)
     createInterface({ input: helper.stdout }).on('line', (line) => {
       if (line === 'available') return
@@ -236,26 +254,11 @@ export async function smoke(native: boolean) {
         return
       }
       if (checkParking && mac && line === 'parked' && placement === 'returning' && clicks === 1) {
-        stage = 'recovering a minimized test window'
-        checkingMinimize = true
-        fixture.once('minimize', () => {
-          fixture.once('restore', () => {
-            stage = 'checking decoded motion after minimize recovery'
-            setTimeout(() => {
-              samples = 0
-              min = Infinity
-              max = -Infinity
-              placement = 'recovered'
-            }, 1000)
-          })
-          setTimeout(() => helper.stdin.write('maintain\n'), 500)
-        })
-        fixture.minimize()
+        checkMinimize()
         return
       }
       if (checkParking && line === 'unparked' && placement === 'returning') {
-        if (mac && !checkingMinimize)
-          return finish(1, 'Could not focus or move test surface aside again')
+        if (!checkingMinimize) return finish(1, 'Could not focus or move test surface aside again')
         const restored = fixture.getBounds()
         if (Math.abs(restored.x - original.x) > 2 || Math.abs(restored.y - original.y) > 2)
           return finish(1, 'Original did not return')
@@ -264,7 +267,10 @@ export async function smoke(native: boolean) {
             0,
             'Verified motion, single click, automatic placement, minimize recovery and return',
           )
-        return finish(0, 'Verified decoded movement while parked and restored original')
+        return finish(
+          0,
+          'Verified decoded movement while parked, after minimize recovery and returned original',
+        )
       }
       if (line !== 'keyboard ready') finish(1, 'Test helper rejected action: ' + line)
     })
@@ -308,7 +314,7 @@ export async function smoke(native: boolean) {
       } else if (placement === 'parked') {
         placement = 'returning'
         stage = 'checking restoration'
-        if (!mac) helper.stdin.write('unpark\n')
+        if (!mac) checkMinimize()
         else {
           stage = 'clicking a parked Chromium surface'
           fixtureContents.send('update', 'test-surface')

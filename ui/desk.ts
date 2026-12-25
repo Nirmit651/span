@@ -259,8 +259,9 @@ function render(s: any) {
   label(
     'accessHint',
     access ||
-      (sending && s.parked && s.mac
-        ? 'The original may appear briefly for clicks. Span restores it if minimized.'
+      (sending && s.parked
+        ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
+          'Span restores the original if minimized.'
         : ''),
   )
   label(

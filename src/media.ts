@@ -29,6 +29,8 @@ app.commandLine.appendSwitch(
   [disabled, 'WebRtcHideLocalIpsWithMdns'].filter(Boolean).join(','),
 )
 export const avTest = process.argv.includes('--span-test') && process.argv.includes('--av-test')
+const backgroundTest = avTest && process.argv.includes('--background')
+if (mac && backgroundTest) app.setActivationPolicy('prohibited')
 export function resources() {
   const rows = app.getAppMetrics()
   return {
@@ -46,7 +48,9 @@ export function panel(
   const w = new BrowserWindow({
     ...(!mac ? { icon: join(__dirname, 'span.png') } : {}),
     ...options,
+    ...(backgroundTest ? { show: false, focusable: false } : {}),
     webPreferences: {
+      offscreen: backgroundTest,
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       sandbox: true,

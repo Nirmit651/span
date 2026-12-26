@@ -17,12 +17,11 @@ let generated = 0
 let controlEnabled = false
 let granted = false,
   hiddenSource = false,
-  senderInterrupted = false,
   blocked = false
 let message = 'Connecting…'
 const access = document.getElementById('access')!
 function updateViewer() {
-  const waiting = recovery.waiting || senderInterrupted
+  const waiting = recovery.waiting
   controlEnabled = granted && !waiting && !hiddenSource
   if (!controlEnabled) keyboard.held.clear()
   access.textContent = controlEnabled
@@ -189,7 +188,7 @@ listen(async (op, data) => {
       op === 'keyboardBlocked'
     ) {
       if (op === 'sourceHidden') hiddenSource = data === true
-      if (op === 'senderInterrupted') senderInterrupted = data === true
+      if (op === 'senderInterrupted' && !sender) recovery.senderInterrupted(data === true)
       if (op === 'keyboardBlocked') blocked = data === true
       if (op === 'access') {
         granted = data === true
@@ -259,6 +258,11 @@ setInterval(async () => {
     metric.codec = report.get(r.codecId)?.mimeType ?? ''
     metric.engine = r.encoderImplementation ?? r.decoderImplementation ?? 'unknown'
     metric.dropped = r.framesDropped ?? 0
+    if (!sender && typeof r.freezeCount === 'number') {
+      metric.freezes = r.freezeCount
+      if (typeof r.totalFreezesDuration === 'number')
+        metric.frozenMs = Math.round(1000 * r.totalFreezesDuration)
+    }
   })
   send('metrics', metric)
 }, 1000)

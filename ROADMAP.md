@@ -2,6 +2,18 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Dragging, pointer and media follow-up
+
+- [x] The Mac offscreen workspace test checks that dragging a received offer starts acceptance, waits for new movement after staging, and stops on release, replacement or Escape. Desktop pointer events interfered with the original visible test. The offscreen test intercepts the native drag request.
+- [ ] Repeat **Drag to receive** into Finder, Explorer and a browser. Confirm early release and Escape on physical devices. The sending edge and receiver still require separate gestures.
+- [x] Replayed 2,000 Windows-to-Mac arrivals with smaller Mac receiver steps. At 1,500 px/s the simulated 99th percentile travel per frame fell from 25 to 24 px, and the longest circle gap from 92.8 to 89.2 ms. The Mac receiver-only test reported 20 ms median and 21 ms p95 for 40 untimed bursts. A delayed 96 ms batch drained in 27 steps over 68 ms. These tests omit the physical pointer.
+- [ ] Check fine corrections, circles, click accuracy and delay on Wi-Fi. Network gaps remain.
+- [x] Simulated interruption tests cover the four-second media deadline, input suspension and requiring a new viewer frame. Added receiver freeze duration and count where reported.
+- [ ] Test transient media loss and full TLS loss separately with live content. Check that restoring a minimized viewer never replays a press.
+- [x] The Windows Zig build at `aae5e04` opened a process loopback session on a silent WinForms fixture and stopped cleanly. Four PC tests rejected a local TLS certificate mismatch. No certificate checks were relaxed.
+- [x] Reproduced offsets above 540 ms after quiet gaps in sparse synthetic PCM. Keeping silence on the audio clock gave five Mac loopback markers at +52 to +73 ms. A repeat had a +597 ms startup outlier followed by +49 to +61 ms. Hosted Windows at `2ce3259` measured +58 to +73 ms. The Mac offscreen run had a +66 ms median. Markers exclude native capture and physical output.
+- [ ] Measure app filtering, output selection, duplicate playback and lip sync in both directions. Re-run the 65-sample LAN trial when the installed apps are idle and quit. No automatic suppression of the source speaker.
+
 ## Recent desktop checks
 
 - [x] [Windows recovery build](https://github.com/Nirmit651/span/actions/runs/51831204068). The physical PC passed the WinForms minimize, click, cancellation, return and EOF exercise. The packaged test verified fresh decoded movement while moved aside and after restoring from minimized. This was local Windows capture.
@@ -29,7 +41,7 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] On `8502e31`, the Windows viewer controlled the separate Mac Chrome playback fixture while moved aside. A click paused it at **Clicks 1 · Space 0**. Entering full screen in the Mac workspace produced the hidden-source notice. After exiting, the same Windows viewer still showed the paused frame. One click resumed motion at **Clicks 2 · Space 0**, with control enabled and no warning. The Windows Return window button closed the viewer, both apps stayed connected and no restore warning appeared. This used a silent local test page.
 - [ ] Repeat on a public video with a real browser session. Check motion after an extended Space switch, minimize recovery and return. Screen lock is a separate test that must end sharing.
 - [x] The user confirmed shared clipboard and successful image copying. The direction and coverage of other file types were not reported.
-- [ ] Direct cross-edge file dragging failed in the user trial. The current workflow still requires accepting the transfer and starting a second drag. Keep single-gesture native drag and app-specific audio routing open.
+- [ ] Direct cross-edge file dragging failed in the user trial. A receiving drag now accepts the offer. Keep continuous cross-computer dragging and app audio isolation checks open.
 
 [Both hosted jobs for 956c107 passed](https://github.com/Nirmit651/span/actions/runs/51671177810). The physical Mac passed 56 tests with two hosted-only skips, including the helper coordinate remap check. The separate AppKit test detected a bare surface and verified checkbox state. A direct local click paused the silent browser fixture and Space resumed it. The staged Mac bundle passed signature verification and the Windows PC extracted all seven icon sizes. On the physical PC 50 tests passed, five failed and three were skipped. The native helper test passed separately on retry. Four local TLS tests rejected a certificate mismatch. Leave pinning and security protections enabled.
 

@@ -200,6 +200,11 @@ async function checkReceive() {
   // Keep desktop input outside this test. Focus only the offscreen test document.
   wc.debugger.attach()
   await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  // Record only the disposable page's event types, never desktop coordinates.
+  await wc.executeJavaScript(`window.trace=[]
+    for(const type of ['pointerdown','pointermove','pointerup','lostpointercapture'])
+      document.addEventListener(type,e=>window.trace.push([type,e.target.id,e.buttons,e.target.hasPointerCapture(e.pointerId)]))
+  `)
   assert.ok(
     await wc.executeJavaScript('document.hasFocus()'),
     'Disposable workspace did not receive focus',
@@ -232,20 +237,23 @@ async function checkReceive() {
       return {x,y}
     })()`)
     const mouse = async (type: 'mouseMove' | 'mouseDown' | 'mouseUp', dx: number) => {
-      wc.sendInputEvent({
-        type,
+      await wc.debugger.sendCommand('Input.dispatchMouseEvent', {
+        type: { mouseDown: 'mousePressed', mouseUp: 'mouseReleased', mouseMove: 'mouseMoved' }[
+          type
+        ],
         x: x + dx,
         y,
         button: 'left',
-        clickCount: 1,
-        modifiers: type === 'mouseUp' ? [] : ['leftbuttondown'],
+        buttons: type === 'mouseUp' ? 0 : 1,
+        clickCount: type === 'mouseMove' ? 0 : 1,
       })
-      await wait(75)
+      await wc.executeJavaScript('new Promise(resolve=>requestAnimationFrame(()=>resolve(true)))')
     }
     await mouse('mouseDown', 0)
     await mouse('mouseMove', 1)
     assert.deepEqual(ops, [])
     await mouse('mouseMove', -9)
+    if (!ops.length) console.log('Test events', await wc.executeJavaScript('window.trace'))
     assert.deepEqual(ops.splice(0), ['accept ' + n])
     await update(n, 'receive')
     return mouse
@@ -267,8 +275,13 @@ async function checkReceive() {
   await stale('mouseUp', -15)
   assert.deepEqual(ops, [])
   const esc = await drag(5)
-  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
-  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  for (const type of ['keyDown', 'keyUp'])
+    await wc.debugger.sendCommand('Input.dispatchKeyEvent', {
+      type,
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+    })
   await esc('mouseUp', -12)
   assert.deepEqual(ops, ['cancel 5'])
   console.log('Verified drag acceptance, fresh movement, early release, replacement and Escape')

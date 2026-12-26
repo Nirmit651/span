@@ -73,7 +73,7 @@ jobs:
       - run: npm run av
         timeout-minutes: 2
       - name: Verify PCM timing markers across quiet intervals
-        run: npm run av -- --pcm-test
+        run: npm run av -- --pcm-test --background
         timeout-minutes: 2
       - name: Round-trip text and image data on the disposable system clipboard
         run: npm run smoke -- --clipboard-test

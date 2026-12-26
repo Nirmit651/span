@@ -44,3 +44,19 @@ test('sender resumes on connection, failed connections close now, manual teardow
   t.mock.timers.tick(6000)
   assert.deepEqual(events, [true, false, 'stop', true])
 })
+test('sender-only interruptions also require a later frame even if viewer remains connected', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const events = []
+  const r = new MediaRecovery(
+    (v) => events.push(v),
+    () => events.push('stop'),
+  )
+  r.change('connected', true)
+  r.senderInterrupted(true)
+  r.frame()
+  r.senderInterrupted(false)
+  assert.deepEqual(events, [true])
+  r.frame()
+  t.mock.timers.tick(5000)
+  assert.deepEqual(events, [true, false])
+})

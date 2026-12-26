@@ -348,6 +348,12 @@ listen((op, s) => {
             s.dropped +
             ' dropped · ' +
             s.engine +
+            (s.freezes
+              ? ' · ' +
+                s.freezes +
+                ' freezes' +
+                (s.frozenMs !== undefined ? ' (' + s.frozenMs + ' ms)' : '')
+              : '') +
             (s.captureToDisplay !== undefined
               ? ' · ' + s.captureToDisplay + ' ms capture to display'
               : '') +

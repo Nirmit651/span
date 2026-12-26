@@ -7,6 +7,9 @@ import { Control } from '../src/edge.ts'
 import { sides } from '../src/input.ts'
 import { identity, Link } from '../src/link.ts'
 
+if (process.platform === 'darwin' && process.argv.includes('--check-receive'))
+  app.setActivationPolicy('prohibited')
+
 // Run the production probe and recognition path without starting discovery or opening a socket.
 app
   .whenReady()
@@ -173,9 +176,14 @@ app
 // Exercise real Chromium pointer capture. Intercept the native drag request before OS delivery.
 async function checkReceive() {
   const w = new BrowserWindow({
-    width: 540,
-    height: 680,
-    webPreferences: { preload: __dirname + '/preload.cjs' },
+    width: 720,
+    height: 728,
+    show: false,
+    webPreferences: {
+      preload: __dirname + '/preload.cjs',
+      offscreen: true,
+      backgroundThrottling: false,
+    },
   })
   const wc = w.webContents
   const ops: string[] = []
@@ -189,7 +197,13 @@ async function checkReceive() {
   ipcMain.handle('call', note)
   ipcMain.on('send', note)
   await w.loadFile(__dirname + '/desk.html')
-  w.focus()
+  // Keep desktop input outside this test. Focus only the offscreen test document.
+  wc.debugger.attach()
+  await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
+  assert.ok(
+    await wc.executeJavaScript('document.hasFocus()'),
+    'Disposable workspace did not receive focus',
+  )
   await wc.executeJavaScript(
     "document.querySelector('#workspace').hidden=document.querySelector('#linked').hidden=false",
   )
@@ -202,13 +216,20 @@ async function checkReceive() {
       done: 0,
       total: 10,
     })
-    await wait(60)
+    // Synchronize with the rendered offer even on a slow or scaled desktop.
+    await wc.executeJavaScript(
+      `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))`,
+    )
   }
   async function drag(n: number) {
     await update(n, 'offer')
     const { x, y } = await wc.executeJavaScript(`(() => {
-      const r=document.querySelector('#out').getBoundingClientRect()
-      return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
+      const out=document.querySelector('#out')
+      out.scrollIntoView({block:'center'})
+      const r=out.getBoundingClientRect()
+      const x=Math.round(r.x+r.width/2), y=Math.round(r.y+r.height/2)
+      if(document.elementFromPoint(x,y)!==out) throw Error('Drag target not visible')
+      return {x,y}
     })()`)
     const mouse = async (type: 'mouseMove' | 'mouseDown' | 'mouseUp', dx: number) => {
       wc.sendInputEvent({
@@ -219,7 +240,7 @@ async function checkReceive() {
         clickCount: 1,
         modifiers: type === 'mouseUp' ? [] : ['leftbuttondown'],
       })
-      await wait(45)
+      await wait(75)
     }
     await mouse('mouseDown', 0)
     await mouse('mouseMove', 1)

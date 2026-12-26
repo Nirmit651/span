@@ -219,6 +219,35 @@ test('Windows reanchors after drag-to-restore and still requires a real title dr
   assert.equal(run([max, restored, { ...at, width: 760 }, end]), undefined)
 })
 
+test('Windows can restore through intermediate sizes before the title starts tracking', () => {
+  const max = { ...probe(-400, 300), width: 1500, height: 1200, zoomed: true }
+  const partial = { ...probe(-441, 310), width: 950, moveSize: true }
+  const restored = { ...probe(-490, 310), moveSize: true }
+  const edge = probe(-988, 310)
+  const end = probe(-988, 310, false)
+  function run(steps) {
+    const tracker = new WindowDrag()
+    const result = steps.map((p) => tracker.sample(p, bounds, 'left', remote, 'full', true)).at(-1)
+    return [result, tracker.lastResult]
+  }
+  for (const zoomed of [true, false]) {
+    const [drop, note] = run([max, { ...partial, zoomed }, restored, edge, end])
+    assert.deepEqual(drop, { id: 31, origin: restored.origin, along: 310 / 800 })
+    assert.match(note, /detected/)
+  }
+  for (const changed of [{ title: false }, { id: 32 }, { scale: 1 }, { moveSize: false }]) {
+    assert.equal(run([max, partial, { ...restored, ...changed }, edge, end])[0], undefined)
+  }
+  assert.equal(run([max, partial, restored, end])[0], undefined)
+  assert.equal(run([max, partial, restored, edge, { ...end, id: 32 }])[0], undefined)
+  assert.equal(
+    run([max, partial, restored, edge, { ...edge, moveSize: true, width: 999 }, end])[0],
+    undefined,
+  )
+  assert.match(run([partial, restored, edge, end])[1], /size changed/)
+  assert.match(run([restored, edge, probe(-940, 310, false)])[1], /closer/)
+})
+
 test('Windows outline drag must finish with the same moved, unresized window', () => {
   const start = probe(-400, 330)
   const held = { ...probe(-990, 330), origin: start.origin, moveSize: true }

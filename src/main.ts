@@ -113,6 +113,7 @@ async function workspace() {
   let shareGeneration = 0
   let arrival: number | undefined
   let parkOnDisplay = false
+  let moveAsideOnDrop = true
   let token = '',
     status = '',
     warn = '',
@@ -556,7 +557,7 @@ async function workspace() {
       openVideo(randomUUID(), source, audioMode(request.audio))
       if (drop) {
         arrival = drop.along
-        parkOnDisplay = mac && control.available && shortcut
+        parkOnDisplay = mac && moveAsideOnDrop && control.available && shortcut
         const size = drop.snapped ? [drop.snapped.width, drop.snapped.height] : []
         control.write(
           ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
@@ -955,6 +956,7 @@ async function workspace() {
         const attempt = ++shareGeneration
         closeCue()
         control.drag.cancel()
+        control.drag.lastResult = ''
         control.directDrag = control.shareDrag = false
         if (data === true) {
           const peer = link.peer
@@ -964,7 +966,7 @@ async function workspace() {
               message: 'What should happen when you drop a window at the paired edge?',
               detail:
                 (mac && canControl
-                  ? 'Span moves the original aside, including after clicks. It restores minimized originals to keep streaming. '
+                  ? 'Some video players pause when hidden. Uncheck the box to keep the original visible. '
                   : '') +
                 (canControl
                   ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
@@ -972,6 +974,12 @@ async function workspace() {
               buttons: canControl
                 ? ['Cancel', 'Ask each time', 'Share and allow control']
                 : ['Cancel', 'Ask each time'],
+              ...(mac && canControl
+                ? {
+                    checkboxLabel: 'Move the original aside after dropping',
+                    checkboxChecked: moveAsideOnDrop,
+                  }
+                : {}),
               defaultId: 1,
               cancelId: 0,
             })
@@ -979,6 +987,8 @@ async function workspace() {
           if (attempt !== shareGeneration || !link.online || link.peer !== peer) return state()
           control.directDrag = canControl && choice.response === 2 && control.available
           control.shareDrag = choice.response === 1 || control.directDrag
+          if (mac && canControl && control.shareDrag && 'checkboxChecked' in choice)
+            moveAsideOnDrop = choice.checkboxChecked === true
           if (control.shareDrag && !mac) dragCue = fileTarget(!!link.peer?.mac, true)
         }
       }
@@ -1009,6 +1019,7 @@ async function workspace() {
       ...resources(),
       pointer: control.pointerTiming,
       recenter: control.recenterTiming,
+      windowDrop: !mac && control.shareDrag ? control.drag.lastResult : '',
     })
   }, 1500)
   const changed = (restore = true) => {

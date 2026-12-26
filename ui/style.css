@@ -574,11 +574,13 @@ h3 {
 #selectFiles {
   margin-right: auto;
 }
-#out {
+#out,
+.fileName.staged {
   cursor: grab;
   touch-action: none;
 }
-#out:active {
+#out:active,
+.fileName.staged:active {
   cursor: grabbing;
 }
 dialog {

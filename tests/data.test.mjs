@@ -351,6 +351,59 @@ test('malformed chunks, unrequested data and delayed request errors remove stagi
 import { FileQueue } from '../src/files.ts'
 import { webAddress } from '../src/web-link.ts'
 import { randomUUID } from 'node:crypto'
+test('an accepted batch survives a slow first file while untouched offers expire', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const dir = mkdtempSync(join(tmpdir(), 'span-queue-'))
+  const requests = [],
+    responses = []
+  const sender = new FileQueue((_, p) => !!responses.push(p))
+  const receiver = new FileQueue((_, p) => !!requests.push(p))
+  t.after(() => {
+    sender.reset()
+    receiver.reset()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const paths = ['large', 'next', 'untouched'].map((name, i) => {
+    const path = join(dir, name)
+    writeFileSync(path, i ? name : Buffer.alloc(131073, 4))
+    return path
+  })
+  sender.offer(paths)
+  for (const offer of responses.splice(0)) receiver.receive(offer)
+  const keys = receiver
+    .state()
+    .slice(0, 2)
+    .map((r) => r.offerNumber)
+  receiver.accept(keys, true)
+  receiver.accept(keys)
+  assert.deepEqual(
+    requests.map((p) => p.action),
+    ['next', 'queued'],
+  )
+  for (const p of requests.splice(0)) sender.receive(p)
+  assert.equal(responses.length, 1)
+  t.mock.timers.tick(70000)
+  receiver.receive(responses.shift())
+  sender.receive(requests.shift())
+  t.mock.timers.tick(70000)
+  assert.deepEqual(
+    receiver.state().map((r) => r.name),
+    ['large', 'next'],
+  )
+  assert.deepEqual(
+    sender.state().map((r) => r.name),
+    ['large', 'next'],
+  )
+  const copies = []
+  receiver.clipboard = (paths) => copies.push(paths.map((p) => readFileSync(p)))
+  for (let n = 0; n < 10 && (requests.length || responses.length); n++) {
+    for (const p of responses.splice(0)) receiver.receive(p)
+    for (const p of requests.splice(0)) sender.receive(p)
+  }
+  assert.deepEqual(copies, [paths.slice(0, 2).map((p) => readFileSync(p))])
+  assert.deepEqual(sender.state(), [])
+})
+
 test('cancelled and expired queue entries cannot copy or authorize a replacement', (t) => {
   const sent = [],
     copies = []

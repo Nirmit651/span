@@ -355,7 +355,7 @@ function render(s: any) {
     access ||
       (sending && s.parked
         ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
-          'Span restores the original if minimized.'
+          'Span restores the original if minimized. If playback pauses, uncheck Move the original aside.'
         : ''),
   )
   label(
@@ -398,6 +398,8 @@ function render(s: any) {
 listen((op, s) => {
   if (op === 'state') render(s)
   if (op === 'metrics') {
+    hide('windowDrop', !s.windowDrop)
+    if (s.windowDrop) label('windowDrop', 'Last window drag · ' + s.windowDrop)
     const r = s.recenter
     hide('recenterTiming', !r?.samples)
     if (r?.samples)

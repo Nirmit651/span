@@ -252,6 +252,41 @@ async function checkReceive() {
   assert.equal(right.peerDisplay?.side, 'right')
   assert.equal(frames, 8)
 
+  // Feed synthetic native samples through the real display conversion and
+  // synced layout. No system pointer movement, window capture or peer.
+  right.link.online = true
+  right.shareDrag = true
+  right.fileDrag = true
+  const sequence: string[] = []
+  right.dragHint = (ready) => sequence.push(ready ? 'cue' : 'hide')
+  right.offer = (drop) => sequence.push('offer ' + drop.id)
+  right.dropZone = (zone) => {
+    if (zone) sequence.push('file')
+  }
+  const area = right.bounds
+  const sample = (offset: number, down: boolean, zoomed = false) => {
+    const dip = { x: area.x + offset, y: area.y + Math.floor(area.height / 2) }
+    const { x, y } = process.platform === 'win32' ? screen.dipToScreenPoint(dip) : dip
+    right.detect([
+      x,
+      y,
+      Number(down),
+      42,
+      x - 100,
+      y - 15,
+      zoomed ? 900 : 500,
+      400,
+      Number(zoomed),
+      Number(down),
+    ])
+  }
+  if (process.platform === 'win32') sample(250, true, true)
+  sample(180, true)
+  sample(80, true)
+  sample(12, true)
+  sample(12, false)
+  assert.deepEqual(sequence, ['cue', 'hide', 'offer 42'])
+
   const w = new BrowserWindow({
     width: 720,
     height: 728,
@@ -305,14 +340,13 @@ async function checkReceive() {
       `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))`,
     )
   }
-  async function drag(n: number) {
-    await update(n, 'offer')
+  async function press(selector = '#out') {
     const { x, y } = await wc.executeJavaScript(`(() => {
-      const out=document.querySelector('#out')
+      const out=document.querySelector(${JSON.stringify(selector)})
       out.scrollIntoView({block:'center'})
       const r=out.getBoundingClientRect()
       const x=Math.round(r.x+r.width/2), y=Math.round(r.y+r.height/2)
-      if(document.elementFromPoint(x,y)!==out) throw Error('Drag target not visible')
+      if(!out.contains(document.elementFromPoint(x,y))) throw Error('Drag target not visible')
       return {x,y}
     })()`)
     const mouse = async (type: 'mouseMove' | 'mouseDown' | 'mouseUp', dx: number) => {
@@ -331,6 +365,11 @@ async function checkReceive() {
     await mouse('mouseDown', 0)
     await mouse('mouseMove', 1)
     assert.deepEqual(ops, [])
+    return mouse
+  }
+  async function drag(n: number) {
+    await update(n, 'offer')
+    const mouse = await press()
     await mouse('mouseMove', -9)
     if (!ops.length) console.log('Test events', await wc.executeJavaScript('window.trace'))
     assert.deepEqual(ops.splice(0), ['accept ' + n])
@@ -448,6 +487,52 @@ async function checkReceive() {
     'copyFiles 10,11,12',
     'receiveCopy 10,11,12,13',
   ])
+  const showRows = async (items: typeof rows) => {
+    wc.send('update', 'transfer', items)
+    await painted()
+  }
+  const arrived = [...rows, { ...rows[0], offerNumber: 14 }]
+  await showRows(rows)
+  const shifted = await press('#copyFiles')
+  await showRows(arrived)
+  await shifted('mouseUp', 1)
+  assert.deepEqual(ops, [])
+  // With a full list, adding another file no longer moves the toolbar.
+  const full = [...arrived, { ...rows[0], offerNumber: 15 }, { ...rows[0], offerNumber: 16 }]
+  await showRows(full)
+  const copy = await press('#copyFiles')
+  await showRows([...full, { ...rows[0], offerNumber: 17 }])
+  await copy('mouseUp', 1)
+  assert.deepEqual(ops.splice(0), ['copyFiles 10,11,12,14,15,16'])
+  await showRows(arrived)
+  const ready = await press()
+  await showRows([...arrived, { ...rows[0], mode: 'offer', offerNumber: 15 }])
+  await ready('mouseMove', -12)
+  await ready('mouseUp', -12)
+  assert.deepEqual(ops.splice(0), ['out 10,11,12,14'])
+  await showRows(rows)
+  const removed = await press()
+  await showRows(rows.slice(1))
+  await removed('mouseMove', -12)
+  await removed('mouseUp', -12)
+  assert.deepEqual(ops, [])
+  await showRows(arrived.slice(1))
+  await wc.executeJavaScript('chooseFile(0); chooseFile(2,{metaKey:true})')
+  const selection = await press('.fileName')
+  await selection('mouseMove', 12)
+  await selection('mouseUp', 12)
+  assert.deepEqual(ops.splice(0), ['out 11,14'])
+  const single = await press('.fileRow:nth-child(2) .fileName')
+  await single('mouseMove', 12)
+  await single('mouseUp', 12)
+  assert.deepEqual(ops.splice(0), ['out 12'])
+  wc.send('update', 'metrics', { windowDrop: 'Window drop detected.' })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(
+      "document.querySelector('#windowDrop:not([hidden])').textContent.includes('Window drop detected.')",
+    ),
+  )
   wc.send('update', 'state', {
     ...desktop,
     side: 'top',

@@ -83,6 +83,7 @@ export class Transfer {
   private offerNumber = 0
   private inFlight = 0
   private unrequested = 0
+  private canQueue = false
   private pace?: NodeJS.Timeout
   id = ''
   mode?: Mode
@@ -122,6 +123,7 @@ export class Transfer {
     clearTimeout(this.pace)
     this.pace = undefined
     this.inFlight = this.unrequested = 0
+    this.canQueue = false
     if (this.fd !== undefined) {
       closeSync(this.fd)
       this.fd = undefined
@@ -141,15 +143,28 @@ export class Transfer {
     if (id && notify) this.send('file', { id, action: 'cancel' })
     this.update()
   }
-  private tick() {
+  private tick(extended = false) {
     clearTimeout(this.timer)
-    this.timer = setTimeout(() => this.cancel(), this.mode === 'ready' ? 1800000 : 120000)
+    this.timer = setTimeout(
+      () => this.cancel(),
+      extended || this.mode === 'ready' ? 1800000 : 120000,
+    )
     this.timer.unref()
     this.update()
   }
   private emit(action: string, payload?: unknown) {
-    if (!this.send('file', { action, id: this.id, payload })) throw Error()
+    this.canQueue = action === 'offer'
+    if (!this.send('file', { action, id: this.id, payload, canQueue: this.canQueue || undefined }))
+      throw Error()
     this.tick()
+  }
+  // One bounded extension for an accepted item waiting behind another transfer.
+  // Older peers don't advertise support and must never receive a new command.
+  queue() {
+    if (!this.canQueue || this.mode !== 'offer') return
+    this.canQueue = false
+    if (this.send('file', { id: this.id, action: 'queued' })) this.tick(true)
+    else this.cancel(false)
   }
   prepare(paths: string[]) {
     if (this.mode) throw Error()
@@ -236,7 +251,7 @@ export class Transfer {
       }, 5)
     }
   }
-  receive({ action, id, payload }: any) {
+  receive({ action, id, payload, canQueue }: any) {
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) throw Error()
     try {
       if (action === 'offer') {
@@ -249,11 +264,16 @@ export class Transfer {
         this.list = payload
         this.offerNumber++
         this.mode = 'offer'
+        this.canQueue = canQueue === true
         this.tick()
         return
       }
       if (id !== this.id) return
       if (action === 'cancel') return this.cancel(false)
+      if (this.mode === 'send' && action === 'queued' && this.canQueue) {
+        this.canQueue = false
+        return this.tick(true)
+      }
       const e = this.list[this.index],
         path = this.paths[this.index]
       if (this.mode === 'send' && action === 'next') {
@@ -490,6 +510,7 @@ export class FileQueue {
       if (item.mode === 'offer') this.waiting.add(keys[i])
     })
     this.pump()
+    for (const key of this.waiting) this.rows.get(key)?.queue()
     this.update()
   }
   // Serialize receives so the four-chunk window and disk writes stay bounded.

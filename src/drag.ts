@@ -28,6 +28,8 @@ export class WindowDrag {
   private pressed = false
   private reached = false
   private outline = false
+  private restoring = false
+  lastResult = ''
   get ready() {
     return this.reached
   }
@@ -41,6 +43,7 @@ export class WindowDrag {
     this.pressed = false
     this.reached = false
     this.outline = false
+    this.restoring = false
   }
 
   sample(
@@ -75,13 +78,13 @@ export class WindowDrag {
       : point.x >= bounds.x && point.x < bounds.x + bounds.width
     const atEdge = aligned && gap >= 0 && gap <= 24
     const resized = start && (start.width !== p.width || start.height !== p.height)
-    // Dragging a maximized Windows title bar first restores it under the
-    // pointer. Measure a fresh drag from that frame, never from the resize.
+    // Windows can change size in stages while restoring a maximized window.
+    // Repeated changes require native move evidence and fresh travel afterwards.
     if (
       windows &&
       down &&
-      start?.zoomed &&
-      !p.zoomed &&
+      start &&
+      ((start.zoomed && !p.zoomed) || ((start.zoomed || this.restoring) && p.moveSize)) &&
       p.title &&
       start.id === id &&
       p.scale === start.scale &&
@@ -89,12 +92,18 @@ export class WindowDrag {
       !this.moved
     ) {
       this.start = p
+      this.restoring = true
       this.reached = this.outline = false
       return
     }
     // A Windows Snap resize is valid only after observing the same moving title bar at the edge.
     const snapped = windows && resized && !down && this.reached && atEdge
     if (!start || start.id !== id || (resized && !snapped) || start.scale !== p.scale) {
+      if (windows && start && (this.moving || p.moveSize || atEdge))
+        this.lastResult =
+          start.id !== id
+            ? 'Lost the original window. Try dragging its title bar again.'
+            : 'Window size changed. Restore it first, then drag again.'
       this.cancel()
       this.pressed = down
       return
@@ -116,7 +125,10 @@ export class WindowDrag {
     if (windows && down && p.moveSize && pointerTravel >= 24) this.outline = true
     const matching =
       travel >= 24 && Math.hypot(point.x - start.point.x - dx, point.y - start.point.y - dy) < 20
-    if (matching && (down || (windows && this.outline && !resized))) this.moved = true
+    if (matching && (down || (windows && this.outline && !resized))) {
+      this.moved = true
+      this.restoring = false
+    }
     // Only a local viewer can return early. Never widen the sharing zone for other apps.
     const size = (vertical(side) ? start.width : start.height) / start.scale
     const threshold = Math.max(48, Math.min(160, size / 4))
@@ -130,6 +142,15 @@ export class WindowDrag {
     if (down) {
       this.reached = eligible && along !== undefined
       return
+    }
+    if (windows && (atEdge || returning || this.moving)) {
+      if (eligible && along !== undefined) this.lastResult = 'Window drop detected.'
+      else if (!atEdge) this.lastResult = 'Release closer to the paired edge, within 24 px.'
+      else if (along === undefined)
+        this.lastResult = 'Drop inside the aligned part of the two displays.'
+      else
+        this.lastResult =
+          'Could not confirm window movement. Drag farther by the title bar before releasing.'
     }
     this.cancel()
     if (!eligible || along === undefined) return

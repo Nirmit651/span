@@ -7,7 +7,8 @@ const out = button('out')
 const selected = new Set<number>()
 let anchor: number | undefined
 let rows: FileRow[] = []
-let hold: { start: PointerEvent; keys: number[]; accepted: boolean } | undefined
+let hold:
+  { handle: HTMLButtonElement; start: PointerEvent; keys: number[]; accepted: boolean } | undefined
 
 function incoming() {
   return rows.filter((r) => r.mode !== 'send')
@@ -48,6 +49,11 @@ function createRow(r: FileRow) {
   name.title = r.name
   name.append(text)
   name.onclick = (e) => choose(key, e)
+  name.onpointerdown = (e) => {
+    if (e.shiftKey || e.ctrlKey || e.metaKey) return
+    const keys = selected.has(key) ? target() : [key]
+    if (staged(keys)) beginHold(name, e, keys)
+  }
   const bar = document.createElement('progress')
   bar.setAttribute('aria-label', 'Progress for ' + r.name)
   const info = document.createElement('small')
@@ -68,14 +74,15 @@ function createRow(r: FileRow) {
     }
   el.append(check, name, bar, info, clear)
   list.append(el)
-  return { el, check, bar, info, clear }
+  return { el, check, name, bar, info, clear }
 }
 const views = new Map<number, ReturnType<typeof createRow>>()
 function paint() {
   const items = incoming()
   for (const r of rows) {
     const id = r.offerNumber
-    const { el, check } = views.get(id)!
+    const { el, check, name } = views.get(id)!
+    name.classList.toggle('staged', r.mode === 'ready')
     check.checked = selected.has(id)
     el.classList.toggle('selected', check.checked)
   }
@@ -95,7 +102,6 @@ function paint() {
   button('receiveCopy').hidden = ready
   button('receiveCopy').textContent = 'Receive & copy' + group
   out.classList.toggle('primary', ready)
-  out.draggable = ready && !hold
   out.hidden = !ready && !offered && !hold
   out.textContent = hold?.accepted
     ? ready
@@ -148,8 +154,19 @@ button('selectFiles').onclick = () => {
   anchor = undefined
   paint()
 }
-for (const id of ['accept', 'receiveCopy', 'copyFiles'])
-  button(id).onclick = () => call(id, target())
+for (const id of ['accept', 'receiveCopy', 'copyFiles']) {
+  let pressed: number[] = []
+  button(id).onpointerdown = () => {
+    pressed = target()
+  }
+  button(id).onclick = (e) => {
+    // A newly arrived file wasn't part of the action the user pressed.
+    const keys = e.detail ? pressed : target()
+    pressed = []
+    if (keys.length && keys.every((key) => rows.some((r) => r.offerNumber === key)))
+      void call(id, keys)
+  }
+}
 list.onkeydown = (e) => {
   if (!e.ctrlKey && !e.metaKey) return
   if (e.key.toLowerCase() === 'a') {
@@ -163,34 +180,45 @@ list.onkeydown = (e) => {
 }
 function cancelHold() {
   if (!hold) return
-  const id = hold.start.pointerId
+  const {
+    handle,
+    start: { pointerId: id },
+  } = hold
   hold = undefined
-  if (out.hasPointerCapture(id)) out.releasePointerCapture(id)
+  if (handle.hasPointerCapture(id)) handle.releasePointerCapture(id)
   paint()
 }
-out.onpointerdown = (e) => {
-  if (out.draggable || !e.isTrusted || !e.isPrimary || e.button !== 0) return
-  e.preventDefault()
-  out.setPointerCapture(e.pointerId)
-  hold = { start: e, keys: target(), accepted: false }
+function staged(keys: number[]) {
+  return keys.every((id) => rows.some((r) => r.offerNumber === id && r.mode === 'ready'))
 }
-out.onpointermove = (e) => {
+function beginHold(handle: HTMLButtonElement, e: PointerEvent, keys: number[]) {
+  if (!keys.length || hold || !e.isTrusted || !e.isPrimary || e.button !== 0) return
+  handle.setPointerCapture(e.pointerId)
+  hold = { handle, start: e, keys, accepted: false }
+}
+out.onpointerdown = (e) => beginHold(out, e, target())
+window.addEventListener('pointermove', (e) => {
   if (!hold || !e.isTrusted || hold.start.pointerId !== e.pointerId) return
-  if (!out.hasPointerCapture(e.pointerId) || e.buttons !== 1 || !document.hasFocus())
+  if (!hold.handle.hasPointerCapture(e.pointerId) || e.buttons !== 1 || !document.hasFocus())
     return cancelHold()
-  if (!hold.accepted) {
-    if (Math.hypot(e.clientX - hold.start.clientX, e.clientY - hold.start.clientY) < 4) return
-    hold.accepted = true
-    void call('accept', hold.keys)
-  } else if (
-    hold.keys.every((id) => rows.some((r) => r.offerNumber === id && r.mode === 'ready'))
-  ) {
+  if (
+    !hold.accepted &&
+    Math.hypot(e.clientX - hold.start.clientX, e.clientY - hold.start.clientY) < 4
+  )
+    return
+  if (staged(hold.keys)) {
     const keys = hold.keys
     cancelHold()
     send('out', keys)
+  } else if (!hold.accepted) {
+    hold.accepted = true
+    void call('accept', hold.keys)
   }
-}
-out.onpointerup = out.onpointercancel = out.onlostpointercapture = cancelHold
+})
+for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
+  window.addEventListener(event, (e) => {
+    if (hold?.start.pointerId === e.pointerId) cancelHold()
+  })
 window.addEventListener('blur', cancelHold)
 window.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !hold) return
@@ -203,7 +231,3 @@ window.addEventListener('keydown', (e) => {
     )
   cancelHold()
 })
-out.ondragstart = (e) => {
-  e.preventDefault()
-  if (e.isTrusted && !hold && out.draggable) send('out', target())
-}

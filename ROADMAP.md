@@ -7,6 +7,8 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] On the physical pair at `7200a23`, the user reported smooth Mac-to-Windows control, improved Windows-to-Mac control with occasional jumps, and file transfers in both directions. These results predate the new file queue.
 - [x] Verified independent file rows, duplicate basenames, both transfer directions, selected receipt and clearing with local TLS peers. The offscreen Electron check exercises selection, copy commands, link controls and arrangement exchange.
 - [x] Added optional browser link handoff and a Windows release cue. Gesture tests cover restoration from maximized and outline movement.
+- [x] Added Mac placement choice for video, Windows multi-stage restore handling and a last-drag diagnostic. Replayed the left-edge gesture through the display conversion and cue callbacks with synthetic samples.
+- [x] Offscreen Electron tested dragging ready filenames and a selection, arrivals during a drag or copy, and removal during a hold. A simulated slow transfer verified that accepted siblings wait while untouched offers expire.
 - [ ] Physically retest multi-item copy and drag, synchronization across re-pairing, Windows title dragging to Mac, and opening a public link. Browser playback can pause if the source is hidden. No general hidden-video fix has been verified.
 
 ## Two-computer retest at `7200a23`

@@ -1,5 +1,11 @@
 # Verification protocol
 
+## Window and file regression pass
+
+1. Pair matching builds and arrange Windows to the right. Enable Window dragging on Windows. With file targets also enabled, drag a disposable editor by the title bar to within 12 logical pixels of the left edge. Hold for the cue, then release. Repeat from maximized. Confirm one Mac viewer opens per approved share. If it fails, record the text under **Settings → Diagnostics → Last window drag**. Resize the editor and drag an Explorer file to the same edge separately. Neither should offer the editor.
+2. On Mac, enable Window dragging with **Move the original aside after dropping** unchecked. Share the test video by its title bar and check that the source returns to its starting position and stays visible. Verify continuous motion on Windows for 30 seconds and pause and resume with clicks. Repeat with the box checked. Record whether playback actually continues while tucked away, separately from whether the viewer stays connected.
+3. Send three disposable files. Select the first and third, receive them, then drag a selected name into an empty folder. Verify exactly those two files by checksum. Send another item during a held drag. Verify it remains a separate offer. Clear one staged file and confirm only the surviving one can be dragged. Repeat in reverse.
+
 Record commit, OS builds, CPU and GPU models, network medium, refresh rates, logical and physical display sizes and scale factors. Use disposable profiles, non-sensitive applications and test files. Keep the source keyboard accessible. Stop immediately if input goes to an unintended target. No public artifact or screen recording is needed.
 
 ## Repeatable checks

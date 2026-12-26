@@ -317,7 +317,10 @@ async function receiveLocal() {
   const icon = nativeImage.createFromBuffer(bytes).resize({ width: 18 })
   const a: Transfer = new Transfer((_, p) => !!setTimeout(() => b.receive(p), 75))
   const b: Transfer = new Transfer((_, p) => !!setTimeout(() => a.receive(p), 75))
+  let finished = false
   const end = (code: number, message: string) => {
+    if (finished) return
+    finished = true
     b.update = () => {}
     a.cancel(false)
     b.cancel(false)
@@ -369,13 +372,21 @@ async function receiveLocal() {
   source.show()
   a.offerPng(bytes)
   console.log('Ready for a physical drag')
-  const result = await target.webContents.executeJavaScript(`new Promise(resolve=>{
+  const result = await target.webContents
+    .executeJavaScript(
+      `new Promise(resolve=>{
     const input=document.querySelector('input')
     input.onchange=async()=>{
       const file=input.files[0]
       if(file?.name==='Span image.png'&&file.size===${bytes.length})resolve(new Uint8Array(await file.arrayBuffer()))
     }
-  })`)
+  })`,
+    )
+    .catch((error) => {
+      // Closing the test disposes the file input while the drop promise is pending.
+      if (!finished) throw error
+    })
+  if (finished) return
   if (!bytes.equals(Buffer.from(result))) return end(1, 'Image bytes changed')
   end(0, 'Verified native drop into a local file input with identical PNG bytes')
 }

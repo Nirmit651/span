@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Local playback and drag fixtures
+
+- [x] The muted playback fixture started silent, stopped its markers on pause and completed five markers after restart on the Mac. Actual speaker playback is still open.
+- [x] On Mac, the offline file test reached **Ready** via **Receive**. **Clear** removed staging and exited. Computer Use did not start the held drag. The initial offer expired during testing, so the local fixture now renews the disposable offer until its five-minute deadline.
+- [ ] Complete `npm run drag -- --receive-local` with a physical pointer on each platform. Record whether the file input got matching bytes in one press. Then repeat with the paired apps.
+
 ## Background checks
 
 - [x] Compared three 4 MiB disposable transfers per version with 10 ms of simulated delay in each direction. Median acceptance to ready fell from 909 ms at `3b32507` to 223 ms with four paced requests. Each copy matched. This excluded TLS and real Wi-Fi.

@@ -12,9 +12,11 @@ A check records only the stated verification. Physical acceptance requires both 
 | Windows → Mac | 24.1 ms | 97.4 ms | 109.2 ms | 56 of 1,999 | 524.3 ms |
 | Mac → Windows | 16.2 ms | 91.0 ms | 102.4 ms | 33 of 1,999 | 524.4 ms |
 
-The runs lasted 29.1 and 17.3 seconds respectively. Both showed roughly two stalls per second. The traces include OS scheduling, network transit and the receiving event loop. They cannot isolate the cause or establish one-way latency.
+The runs lasted 29.1 and 17.3 seconds respectively. Both showed roughly two stalls per second. With Span closed, 12 of 128 Mac replies from the local gateway took over 40 ms, with a maximum of 94.4 ms. The traces include OS scheduling, network transit and the receiving event loop. They cannot isolate the cause or establish one-way latency.
 
 - [x] A physical drag on the Mac delivered an identical PNG to a local file input. The transfer used a simulated delay and separate native windows on one Mac.
+- [x] Choosing **Settings → Quit Span** on a temporary Mac workspace exited with status 0 and released TCP 47621.
+- [x] Three physical Mac right-edge entries triggered recognition after 68, 68 and 69 ms from the first observed edge sample. The offline test intercepted the transition before controller startup. This excludes travel before the first sample and time to show a cursor on a peer.
 - [ ] Check the new Settings → Quit Span on Windows after resolving the antivirus report. The X keeps the workspace in the tray. The Windows desktop build was not used for these packet tests.
 
 ## Audio diagnostics and build identification

@@ -132,6 +132,31 @@ app
         app.exit(2)
       }
     }, 5000)
+    if (process.argv.includes('--edge-only')) {
+      // Sample the real seam, but never open the controller or inject input.
+      const sample = control.crossing.sample.bind(control.crossing)
+      let start: number | undefined
+      let hits = 0
+      control.crossing.reset(true)
+      control.crossing.sample = (atEdge, down, now = performance.now()) => {
+        if (!atEdge || down) start = undefined
+        else start ??= now
+        if (sample(atEdge, down, now)) {
+          console.log('Edge recognized after', Math.round(now - start!), 'ms')
+          control.crossing.reset(true)
+          if (++hits === 3) app.exit(0)
+        }
+        return false
+      }
+      control.remote = control.bounds
+      control.allow = true
+      console.log('Touch the', side, 'edge three times without clicking. No control or network.')
+      setTimeout(() => {
+        console.error('Timed out after', hits, 'edge entries')
+        app.exit(1)
+      }, 180000)
+      return
+    }
     if (process.argv.includes('--files')) {
       const target = fileTarget(process.platform === 'win32')
       let shown = false

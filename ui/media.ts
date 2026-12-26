@@ -88,7 +88,10 @@ pc.ontrack = (event) => {
       (ms) => send('offset', ms),
       () => send('tone'),
     ).catch(() => stop('Audio probe unavailable'))
-  if (event.track.kind === 'audio' && !avTest) remoteAudio = event.track
+  if (event.track.kind === 'audio') {
+    remoteAudio = event.track
+    remoteAudio.enabled = soundActive
+  }
   if (video.srcObject === event.streams[0]) return
   video.srcObject = event.streams[0]
   video.onplaying = () => {
@@ -213,6 +216,9 @@ listen(async (op, data) => {
     }
     if (op === 'soundActive' && !sender) {
       soundActive = data === true
+      // Stopping capture cannot recall packets already queued at the viewer.
+      // Silence the receiver too, without changing the listener's mute setting.
+      if (remoteAudio) remoteAudio.enabled = soundActive
       if (!soundActive) sound()
     }
     if (op === 'returnHint')
@@ -294,7 +300,8 @@ setInterval(async () => {
         if (target !== undefined) metric.videoTargetMs = target
         if (decode !== undefined) metric.decodeMs = decode
       } else if (r.kind === 'audio') {
-        if (soundActive && remoteAudio && r.packetsReceived > lastAudioPackets) sound(remoteAudio)
+        if (!avTest && soundActive && remoteAudio && r.packetsReceived > lastAudioPackets)
+          sound(remoteAudio)
         lastAudioPackets = r.packetsReceived
         const { buffer } = audioTimes(r)
         if (buffer !== undefined) metric.audioBufferMs = buffer

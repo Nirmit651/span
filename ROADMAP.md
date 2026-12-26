@@ -6,6 +6,7 @@ A check records only the stated verification. Physical acceptance requires both 
 
 - [x] Mac offscreen TLS and WebRTC tests paused video for five stable frame-count samples, then observed a fresh frame and moving video. Automated tests also cover an interrupted connection while minimized and key repeats after focus loss.
 - [x] Switch app sound during an existing share. In a Mac loopback trial, detaching audio between requests produced a 440 ms audio lead by the fifth marker after restart. Keeping the clock running with silence removed the growing lead. The initial test sometimes sent the tail of a tone that began before restart, so it could count a partial tone as a late onset. Two Mac reruns with complete tones measured +59, +45, +44, +29, +27 ms and +38, +41, +56, +44, +44 ms after restart. These are software measurements with synthetic audio.
+- [x] A hosted Mac reported 1,805 ms of buffering and a late tone after switching sound off. The viewer now disables and re-enables its audio track on TLS messages. Mac loopback then measured +55, +53, +53, +53, +47 ms after restart with no detected tone in the silent interval. Hosted audio clocks can run well below real time.
 - [x] The Mac edge target delivered an embedded 8 × 8 PNG byte for byte through the preload bridge. The test used a synthetic browser drop with no filesystem path.
 - [ ] Verify the controls during actual window minimization, audio capture and output on the physical pair. Repeat a browser image drop at the edge in both directions. A separate receiving gesture is still required.
 

@@ -194,7 +194,7 @@ export async function smoke(native: boolean) {
   // Hosted audio clocks can run well below real time. Still require all five markers.
   setTimeout(
     () => finish(1, 'Media test timed out while ' + stage),
-    measureAv ? 120000 : avTest || checkParking ? 45000 : 20000,
+    measureAv ? 120000 : switchTest ? 85000 : avTest || checkParking ? 45000 : 20000,
   )
   let source
   if (native) {
@@ -312,7 +312,10 @@ export async function smoke(native: boolean) {
     if (!cmd) return finish(1, 'Bad test input')
     helper.stdin.write(cmd + '\n')
   }
-  b.onData = (p) => client.signal(p.data)
+  b.onData = (p) => {
+    if (switchTest && p.op === 'soundActive') client.wc.send('update', 'soundActive', p.data)
+    else client.signal(p.data)
+  }
   let samples = 0,
     presented = false,
     pulses = 0,
@@ -330,6 +333,8 @@ export async function smoke(native: boolean) {
   let previousPackets = 0
   function switchSound(enabled: boolean, version: number) {
     host.wc.send('update', 'appSound', { enabled, version })
+    a.send('soundActive', enabled)
+    console.log('App sound', audioPhase)
     samples = pulses = 0
     min = Infinity
     max = -Infinity

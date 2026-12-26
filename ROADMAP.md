@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Audio diagnostics and build identification
+
+- [x] In a Mac synthetic restart trial, the sound indicator detected tones and five complete markers lagged the picture by 48, 72, 53, 50 and 50 ms after restart. Unit tests distinguish silence, missing samples, old audio and a stopped stream. No physical speakers were involved.
+- [x] Development package records fingerprint the executable and bundled Span code separately for comparison with future security alerts. This does not resolve the earlier Norton report.
+- [ ] Compare native app audio, listener output and drift during paired playback. The Mac test runtime omitted estimated playout timestamps on both tracks. Buffering metrics alone cannot establish lip sync.
+
 ## Pointer response and file clipboard
 
 - [x] Reduced scheduled travel for isolated tiny corrections from 8 to 4 ms. On the Mac, 40 intercepted corrections took 5 ms median and 6 ms p95 from arrival to final helper command. A single earlier measurement took 10 ms. Replaying 2,000 Windows-to-Mac timestamps preserved 2.1 and 21.1 px p99 simulated steps for 150 and 1,500 px/s sweeps and a longest circle gap of 89.2 ms. This change does not remove network gaps.

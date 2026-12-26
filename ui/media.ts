@@ -198,7 +198,7 @@ async function start(data: any) {
 listen(async (op, data) => {
   try {
     if (op === 'pcm' && sender) {
-      capturedAudio?.write(data.version, data.bytes)
+      capturedAudio?.write(data.version, data.bytes, data.queuedAt)
       send('audioAck', data.version)
       return
     }
@@ -270,6 +270,11 @@ setInterval(async () => {
   if (pc.connectionState !== 'connected') return
   const report = await pc.getStats()
   const metric: Record<string, number | string> = {}
+  const appSound = capturedAudio?.diagnostics()
+  if (appSound) {
+    metric.appSound = appSound.sound
+    metric.lateAudioPackets = appSound.late
+  }
   if (generated) metric.generated = generated
   // In the disposable test only, locate the moving green stripe in decoded pixels.
   if (verifyPattern && video.videoWidth) {

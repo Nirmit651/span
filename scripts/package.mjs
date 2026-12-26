@@ -12,6 +12,7 @@ import {
 } from 'node:fs'
 import { join, basename, resolve } from 'node:path'
 import { createRequire } from 'node:module'
+import { recordBuild } from './build-record.mjs'
 const require = createRequire(import.meta.url)
 const pkg = require('../package.json')
 const mac = process.platform === 'darwin'
@@ -42,7 +43,7 @@ const res = join(staging, mac ? 'Contents/Resources' : 'resources')
 const app = join(res, 'app')
 mkdirSync(app, { recursive: true })
 // Never ship local diagnostics, test logs or stale files from a different build.
-for (const file of [
+const appFiles = [
   'main.cjs',
   'preload.cjs',
   'desk.js',
@@ -59,8 +60,8 @@ for (const file of [
   'tide.svg',
   'span.png',
   mac ? 'input' : 'input.exe',
-])
-  cpSync(join('dist', file), join(app, 'dist', file))
+]
+for (const file of appFiles) cpSync(join('dist', file), join(app, 'dist', file))
 const { name, productName, version, main } = pkg
 writeFileSync(join(app, 'package.json'), JSON.stringify({ name, productName, version, main }))
 const notices = []
@@ -127,4 +128,19 @@ renameSync(staging, out)
 if (installer) {
   await makeInstaller(root, out, version, signed, notarize)
   rmSync(root, { recursive: true })
-} else console.log('Development bundle:', out)
+} else {
+  const prefix = mac ? 'Contents/Resources/app/' : 'resources/app/'
+  const record = await recordBuild(
+    out,
+    'out/build-records',
+    process.platform,
+    version,
+    require('electron/package.json').version,
+    [
+      mac ? 'Contents/MacOS/Electron' : 'Span.exe',
+      prefix + 'package.json',
+      ...appFiles.map((file) => prefix + 'dist/' + file),
+    ],
+  )
+  console.log('Development bundle', out, '• Local SHA-256 record', record)
+}

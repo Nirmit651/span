@@ -63,7 +63,9 @@ export function appAudio(wc: WebContents, windowId: number, version: number) {
   child.stdout.on('data', (chunk) => {
     // Separate stdout and stderr pipes can deliver PCM before the ready signal.
     if (active && !wc.isDestroyed())
-      packets.push(chunk, (b) => wc.send('update', 'pcm', { version, bytes: new Uint8Array(b) }))
+      packets.push(chunk, (b) =>
+        wc.send('update', 'pcm', { version, queuedAt: Date.now(), bytes: new Uint8Array(b) }),
+      )
   })
   return { close, ack: () => packets.ack() }
 }

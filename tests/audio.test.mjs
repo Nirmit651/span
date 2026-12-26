@@ -36,6 +36,34 @@ function audioFixture(t) {
   return { pipe, sender }
 }
 
+test('app sound diagnostics distinguish quiet, stale, active and stopped audio', async (t) => {
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  t.mock.method(Date, 'now', () => now)
+  const { pipe, sender } = audioFixture(t)
+  pipe.write.mock.mockImplementation((bytes) => bytes[0] !== 0)
+  const audio = appSoundSender(sender, async () => pipe)
+  assert.equal(audio.diagnostics(), undefined)
+  await audio.set(1, true)
+  assert.equal(audio.diagnostics().sound, 'no recent samples')
+  now = 110
+  audio.write(1, [1], 0)
+  assert.equal(pipe.write.mock.callCount(), 0)
+  assert.deepEqual(audio.diagnostics(), { sound: 'no recent samples', late: 1 })
+  audio.write(1, [0], 100)
+  assert.equal(audio.diagnostics().sound, 'quiet')
+  audio.write(1, [1], 100)
+  assert.equal(audio.diagnostics().sound, 'detected')
+  now += 3000
+  assert.equal(audio.diagnostics().sound, 'no recent samples')
+  await audio.set(2, false)
+  assert.equal(audio.diagnostics(), undefined)
+  await audio.set(3, true)
+  assert.deepEqual(audio.diagnostics(), { sound: 'no recent samples', late: 0 })
+  audio.close()
+  assert.equal(audio.diagnostics(), undefined)
+})
+
 test('sound switches keep one clock, discard queued audio and reject stale packets', async (t) => {
   const { pipe, sender } = audioFixture(t)
   const audio = appSoundSender(sender, async () => pipe)

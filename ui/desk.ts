@@ -363,6 +363,8 @@ listen((op, s) => {
             s.dropped +
             ' dropped · ' +
             s.engine +
+            (s.appSound ? ' · App sound · ' + s.appSound : '') +
+            (s.lateAudioPackets ? ' · ' + s.lateAudioPackets + ' late audio packets skipped' : '') +
             (s.freezes
               ? ' · ' +
                 s.freezes +

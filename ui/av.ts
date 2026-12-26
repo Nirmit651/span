@@ -6,7 +6,23 @@ function clock() {
 // Match each color to a frequency so a missed pulse cannot pair with its neighbor.
 const colors = ['#f00', '#0f0', '#00f', '#fff']
 const bins = [8, 12, 16, 20]
-export async function pulseSource(stream: MediaStream, delayMs: number) {
+import { appTrack } from './app-audio.ts'
+
+async function pcmPulse(stream: MediaStream) {
+  const pipe = await appTrack()
+  stream.addTrack(pipe.track)
+  return (bin: number, delay: number) => {
+    for (let n = 0; n < 8; n++) {
+      const data = new Int16Array(1920)
+      for (let k = 0; k < 960; k++)
+        data[2 * k] = data[2 * k + 1] = Math.round(
+          9800 * Math.sin((2 * Math.PI * bin * (n * 960 + k)) / 512),
+        )
+      setTimeout(() => pipe.write(new Uint8Array(data.buffer)), delay + 20 * n)
+    }
+  }
+}
+async function directPulse(stream: MediaStream) {
   const audio = clock()
   await audio.resume()
   const out = audio.createMediaStreamDestination()
@@ -16,16 +32,22 @@ export async function pulseSource(stream: MediaStream, delayMs: number) {
   tone.connect(gain).connect(out)
   tone.start()
   stream.addTrack(out.stream.getAudioTracks()[0])
+  return (bin: number, delay: number) => {
+    const start = audio.currentTime + delay / 1000
+    tone.frequency.setValueAtTime((bin * audio.sampleRate) / 512, start)
+    gain.gain.setValueAtTime(0.3, start)
+    gain.gain.setValueAtTime(0, start + 0.16)
+  }
+}
+export async function pulseSource(stream: MediaStream, delayMs: number, pcmTest = false) {
+  const pulse = await (pcmTest ? pcmPulse : directPulse)(stream)
   let next = performance.now() + 1800,
     id = -1
   return (ctx: CanvasRenderingContext2D) => {
     const now = performance.now()
     if (now >= next) {
       id = (id + 1) % colors.length
-      const start = audio.currentTime + delayMs / 1000
-      tone.frequency.setValueAtTime((bins[id] * audio.sampleRate) / 512, start)
-      gain.gain.setValueAtTime(0.3, start)
-      gain.gain.setValueAtTime(0, start + 0.16)
+      pulse(bins[id], delayMs)
       next = now + 1200
     }
     ctx.fillStyle = id >= 0 && next - now > 1040 ? colors[id] : '#000'

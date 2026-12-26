@@ -31,7 +31,7 @@ async function checkReceiver(control: Control) {
     else console.log('First burst (ms)', ms)
     assert.deepEqual(
       commands,
-      [2, 4, 6, 8].map((n) => 'move ' + x(n) + ' 0.5 0'),
+      (mac ? [1, 2, 3, 4, 5, 6, 7, 8] : [2, 4, 6, 8]).map((n) => 'move ' + x(n) + ' 0.5 0'),
     )
   }
   times.sort((a, b) => a - b)
@@ -84,7 +84,10 @@ async function checkReceiver(control: Control) {
     control.receive('desktop', { type: 'move', x, y: 0.5, button: 0, interval: 24 })
   })
   console.log('Fine correction (ms)', Math.round(performance.now() - fineStart))
-  assert.deepEqual(commands, ['move ' + x / 2 + ' 0.5 0', 'move ' + x + ' 0.5 0'])
+  const steps = mac ? 4 : 2
+  assert.equal(commands.length, steps)
+  for (const [i, cmd] of commands.entries())
+    assert.ok(Math.abs(Number(cmd.split(' ')[1]) - (x * (i + 1)) / steps) < 1e-12)
   control.receive('leave', undefined)
 }
 

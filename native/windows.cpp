@@ -245,7 +245,18 @@ void probe(){
         <<" "<<reinterpret_cast<uintptr_t>(w)<<" "<<r.left<<" "<<r.top
         <<" "<<r.right-r.left<<" "<<r.bottom-r.top<<std::endl;
 }
-int main(){
+#ifdef SPAN_AUDIO
+#include "windows-audio.hpp"
+#endif
+int main(int argc,char** argv){
+#ifdef SPAN_AUDIO
+    if(argc==3&&std::string(argv[1])=="--app-audio"){
+        char* end=nullptr;
+        Id id=strtoull(argv[2],&end,10);
+        if(!id||*end)return 2;
+        return captureAppAudio(id);
+    }
+#endif
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     const HRESULT ole=OleInitialize(nullptr);
     // Private one-shot timer. No change to the system timer period. Wait only

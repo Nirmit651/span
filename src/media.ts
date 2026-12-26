@@ -75,12 +75,12 @@ export const sources = () =>
   desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })
 export function capturePolicy() {
   const s = session.defaultSession
-  s.setPermissionRequestHandler((wc, permission, cb) =>
-    cb(permission === 'display-capture' && captures.has(wc)),
-  )
-  s.setPermissionCheckHandler(
-    (wc, permission) => !!wc && permission === 'display-capture' && captures.has(wc),
-  )
+  const permitted = (wc: WebContents | null, permission: string) =>
+    !!wc &&
+    ((permission === 'display-capture' && captures.has(wc)) ||
+      (permission === 'speaker-selection' && viewers.has(wc)))
+  s.setPermissionRequestHandler((wc, permission, cb) => cb(permitted(wc, permission)))
+  s.setPermissionCheckHandler((wc, permission) => permitted(wc, permission))
   s.setDisplayMediaRequestHandler((req, cb) => {
     const entry = [...captures.entries()].find(
       ([wc]) => !wc.isDestroyed() && wc.mainFrame === req.frame,
@@ -95,6 +95,7 @@ export function capturePolicy() {
     })
   })
 }
+const viewers = new WeakSet<WebContents>()
 const captures = new Map<
   WebContents,
   { source: Electron.DesktopCapturerSource | Electron.WebFrameMain; audio: boolean }
@@ -104,6 +105,7 @@ export function mediaPanel(
   audio = false,
   synthetic = false,
   position?: Electron.Rectangle,
+  applicationAudio = false,
 ) {
   const sender = !!source || synthetic
   // Separate fixed ports also let a single host run the sender/receiver diagnostics.
@@ -124,6 +126,7 @@ export function mediaPanel(
     port,
   )
   const wc = w.webContents
+  if (!sender) viewers.add(wc)
   if (source) captures.set(wc, { source, audio })
   let ready = false
   let queued: unknown
@@ -137,8 +140,10 @@ export function mediaPanel(
     wc.send('update', 'start', {
       sender,
       audio,
+      applicationAudio,
       synthetic,
       avTest,
+      pcmTest: avTest && process.argv.includes('--pcm-test'),
       delayMs: process.argv.includes('--delay-audio') ? 200 : 0,
       measure: process.argv.includes('--lan-test') && process.argv.includes('--measure'),
     })

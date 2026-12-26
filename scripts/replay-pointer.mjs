@@ -1,5 +1,4 @@
-// Reproduce a measured arrival pattern without OS input. The two passes differ
-// only in whether the receiver can see the sender's movement intervals.
+// Replay measured arrivals with simulated timer intervals and no OS input.
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DesktopPointer } from '../src/pointer.ts'
@@ -13,7 +12,9 @@ for (const times of [sent, received]) {
 }
 const screen = { width: 2560, height: 1440 }
 for (const speed of [0.15, 1.5, 'circle']) {
-  for (const timed of [false, true]) {
+  for (const mode of ['legacy', 'timed', 'mac']) {
+    const timed = mode !== 'legacy'
+    const tickMs = mode === 'mac' ? 2.375 : 4.45
     let now = 0,
       next = Infinity,
       frame = 0,
@@ -40,17 +41,18 @@ for (const speed of [0.15, 1.5, 'circle']) {
       },
       (tick) => {
         run = tick
-        next = now + 4.45
+        next = now + tickMs
         return () => {
           next = Infinity
         }
       },
+      mode === 'mac' ? 2 : 4,
     )
     function advance(at) {
       while (Math.min(next, frame) <= at) {
         if (next < frame) {
           now = next
-          next += 4.45
+          next += tickMs
           run()
         } else {
           jumps.push(Math.abs(x - last))
@@ -78,7 +80,7 @@ for (const speed of [0.15, 1.5, 'circle']) {
       errors.sort((a, b) => a - b)
       console.log(
         '500 px circle',
-        timed ? 'timed' : 'legacy',
+        mode,
         'radial error px p99/max',
         errors[Math.floor((errors.length - 1) * 0.99)].toFixed(1),
         errors.at(-1).toFixed(1),
@@ -91,7 +93,7 @@ for (const speed of [0.15, 1.5, 'circle']) {
     console.log(
       speed * 1000,
       'px/s',
-      timed ? 'timed' : 'legacy',
+      mode,
       '120 Hz simulated step px p99/max',
       jumps[Math.floor((jumps.length - 1) * 0.99)].toFixed(1),
       jumps.at(-1).toFixed(1),

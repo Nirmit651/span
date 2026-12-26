@@ -512,7 +512,18 @@ void probe(){
     previous=down;
     if(!down)dragged=0;
 }
-int main(){@autoreleasepool {
+#ifdef SPAN_AUDIO
+#include "mac-audio.hpp"
+#endif
+int main(int argc,char** argv){@autoreleasepool {
+#ifdef SPAN_AUDIO
+    if(argc==3&&std::string(argv[1])=="--app-audio"){
+        char* end=nullptr;
+        Id id=strtoull(argv[2],&end,10);
+        if(!id||*end)return 2;
+        return captureAppAudio(id);
+    }
+#endif
     accessAtLaunch=AXIsProcessTrusted();
     std::cout<<(accessAtLaunch?"available":"permission")<<std::endl;
     std::string line;

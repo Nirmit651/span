@@ -1,3 +1,6 @@
+import { appTrack } from './app-audio.ts'
+import { MediaRecovery } from '../src/recovery.ts'
+import { viewerSound } from './sound.ts'
 import { directSDP, KeyState, locate, viewerPointer, type Action } from '../src/input.ts'
 import { observePulses, pulseSource } from './av.ts'
 const { send, listen } = window.span
@@ -7,14 +10,50 @@ const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
 let stream: MediaStream | undefined,
   sender = false,
   started = false
+let capturedAudio: Awaited<ReturnType<typeof appTrack>> | undefined
 let verifyPattern = false
 let avTest = false
 let generated = 0
 let controlEnabled = false
+let granted = false,
+  hiddenSource = false,
+  senderInterrupted = false,
+  blocked = false
+let message = 'Connecting…'
+const access = document.getElementById('access')!
+function updateViewer() {
+  const waiting = recovery.waiting || senderInterrupted
+  controlEnabled = granted && !waiting && !hiddenSource
+  if (!controlEnabled) keyboard.held.clear()
+  access.textContent = controlEnabled
+    ? blocked
+      ? 'Click to refocus or return window'
+      : 'Control enabled'
+    : 'View only'
+  stats.textContent = waiting
+    ? 'Reconnecting video…'
+    : hiddenSource
+      ? 'Restore the original on the Mac'
+      : message
+}
+function notice(s: string) {
+  message = s
+  updateViewer()
+}
+const sound = viewerSound(video, notice)
+const recovery = new MediaRecovery(
+  (waiting) => {
+    if (waiting && controlEnabled) resetInput()
+    send('interrupted', waiting)
+    updateViewer()
+  },
+  () => stop('Stream disconnected. Check the network and share the window again.'),
+)
 let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
 function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
+  recovery.frame()
   latency =
     m.captureTime !== undefined && m.expectedDisplayTime >= m.captureTime
       ? Math.round(m.expectedDisplayTime - m.captureTime)
@@ -26,25 +65,29 @@ video.requestVideoFrameCallback(() => send('presented'))
 const stop = (reason = '') => send('stop', reason)
 document.getElementById('stop')!.onclick = () => stop()
 pc.onconnectionstatechange = () => {
-  if (['failed', 'disconnected', 'closed'].includes(pc.connectionState)) stop('Stream disconnected')
+  recovery.change(pc.connectionState, !sender)
 }
 pc.ontrack = (event) => {
   if (avTest && event.track.kind === 'audio')
     void observePulses(video, event.track, (ms) => send('offset', ms)).catch(() =>
       stop('Audio probe unavailable'),
     )
+  if (event.track.kind === 'audio' && !avTest) sound(event.track)
+  if (video.srcObject === event.streams[0]) return
   video.srcObject = event.streams[0]
   video.onplaying = () => {
-    stats.textContent = ''
+    if (message === 'Connecting…' || message === 'Click to play audio') notice('')
   }
   video.play().catch(() => {
-    stats.textContent = 'Click to play audio'
+    notice('Click to play audio')
   })
 }
 video.onclick = () => {
   void video.play()
 }
 window.onpagehide = () => {
+  recovery.close()
+  capturedAudio?.close()
   stream?.getTracks().forEach((t) => t.stop())
   pc.close()
 }
@@ -72,7 +115,7 @@ async function start(data: any) {
       // A hidden Windows sender can throttle animation callbacks to one per second.
       stream = canvas.captureStream(0)
       const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
-      const pulse = avTest ? await pulseSource(stream, data.delayMs) : undefined
+      const pulse = avTest ? await pulseSource(stream, data.delayMs, data.pcmTest) : undefined
       let next = performance.now()
       const draw = () => {
         ctx.fillStyle = '#17372e'
@@ -96,10 +139,22 @@ async function start(data: any) {
         audio: data.audio,
       })
     }
+    if (data.applicationAudio) {
+      try {
+        capturedAudio = await appTrack()
+        stream.addTrack(capturedAudio.track)
+        send('appAudio')
+      } catch {
+        send('warning', 'App audio unavailable. Sharing video only.')
+      }
+    }
     if (data.audio && !stream.getAudioTracks().length)
       send('warning', 'System audio unavailable. Sharing video only.')
     for (const track of stream.getTracks()) {
-      track.onended = () => stop('Capture ended')
+      track.onended = () =>
+        track.kind === 'audio'
+          ? send('warning', 'Audio capture ended. Video is still shared.')
+          : stop('Capture ended')
       if (track.kind === 'video') track.contentHint = 'detail'
       const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
       if (track.kind === 'video') {
@@ -117,21 +172,33 @@ async function start(data: any) {
 }
 listen(async (op, data) => {
   try {
+    if (op === 'pcm' && sender) {
+      capturedAudio?.write(data)
+      send('audioAck')
+      return
+    }
+    if (op === 'audioFailed') {
+      capturedAudio?.close()
+      capturedAudio = undefined
+      send('warning', 'App audio unavailable. Sharing video only.')
+    }
     if (op === 'returnHint')
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
     if (op === 'verifyPattern') verifyPattern = true
-    if (op === 'sourceHidden') stats.textContent = data ? 'Restore the original on the Mac' : ''
-    if (op === 'access') {
-      controlEnabled = data === true
-      if (!controlEnabled) keyboard.held.clear()
-      document.getElementById('access')!.textContent = controlEnabled
-        ? 'Control enabled'
-        : 'View only'
-    }
-    if (op === 'keyboardBlocked' && controlEnabled) {
-      document.getElementById('access')!.textContent = data
-        ? 'Click to refocus or return window'
-        : 'Control enabled'
+    if (
+      op === 'sourceHidden' ||
+      op === 'senderInterrupted' ||
+      op === 'access' ||
+      op === 'keyboardBlocked'
+    ) {
+      if (op === 'sourceHidden') hiddenSource = data === true
+      if (op === 'senderInterrupted') senderInterrupted = data === true
+      if (op === 'keyboardBlocked') blocked = data === true
+      if (op === 'access') {
+        granted = data === true
+        if (!granted) blocked = false
+      }
+      updateViewer()
     }
     if (op === 'measureVideo' && !sender)
       requestAnimationFrame(() => {
@@ -144,6 +211,7 @@ listen(async (op, data) => {
     }
     if (op === 'pause') for (const t of stream?.getVideoTracks() ?? []) t.enabled = !data
     if (op === 'end') {
+      recovery.close()
       stream?.getTracks().forEach((t) => t.stop())
       pc.close()
     }
@@ -242,7 +310,12 @@ window.onkeydown = window.onkeyup = (e) => {
     stop()
     return
   }
-  if (!controlEnabled) return
+  if (
+    !controlEnabled ||
+    e.target instanceof HTMLSelectElement ||
+    e.target instanceof HTMLButtonElement
+  )
+    return
   e.preventDefault()
   keyboard.handle(e, input)
 }

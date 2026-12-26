@@ -100,3 +100,12 @@ test(
     assert.equal(run.status, 0, run.stderr)
   },
 )
+test(
+  'native app audio refuses an invalid source without emitting samples',
+  { skip: !existsSync(executable) },
+  () => {
+    const r = spawnSync(executable, ['--app-audio', '0'], { timeout: 3000 })
+    assert.equal(r.status, 2)
+    assert.equal(r.stdout.length, 0)
+  },
+)

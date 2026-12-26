@@ -7,8 +7,13 @@
 <link rel="stylesheet" href="style.css" />
 <body class="media">
   <header>
-    <small id="access" role="status">View only</small><span id="stats">Connecting…</span
-    ><button id="stop">Return window</button>
+    <small id="access" role="status">View only</small
+    ><span id="stats" role="status">Connecting…</span>
+    <button id="sound" hidden>Mute</button>
+    <select id="speaker" aria-label="Audio output on this computer" hidden>
+      <option value="">Default speaker</option>
+    </select>
+    <button id="stop">Return window</button>
   </header>
   <video autoplay playsinline></video>
   <script src="media.js"></script>

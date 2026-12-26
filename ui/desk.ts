@@ -99,7 +99,7 @@ function render(s: any) {
   if (stateChanged || !online) {
     generation++
     picker.close()
-    field('audio').checked = false
+    field('audio').value = 'local'
   }
   if (!online) {
     cancelPlacement()
@@ -410,7 +410,7 @@ picker.onclose = () => {
   choices = []
   field('filter').value = ''
   $('windows').replaceChildren()
-  field('audio').checked = false
+  field('audio').value = 'local'
 }
 function filterChoices() {
   const query = field('filter').value.trim().toLowerCase()
@@ -440,7 +440,7 @@ $('pick').onclick = async () => {
   for (const id of ['choices', 'share', 'audioRow']) hide(id, sending)
   hide('stop', !sending)
   if (!sending) {
-    for (const id of ['input', 'resize', 'audio']) field(id).checked = false
+    for (const id of ['input', 'resize']) field(id).checked = false
     field('share').disabled = true
     label('pickerHint', 'Finding windows…')
   }
@@ -457,7 +457,7 @@ $('share').onclick = () => {
   if (!chosen || active || !online) return
   void call('share', {
     ...chosen,
-    audio: field('audio').checked,
+    audio: field('audio').value,
     input: field('input').checked,
     resize: field('resize').checked,
   })

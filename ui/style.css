@@ -621,9 +621,22 @@ dialog #stop {
   user-select: none;
 }
 .media header span {
+  min-width: 0;
   flex: 1;
   color: #c5d4d8;
   font-size: 12px;
+}
+.media #speaker {
+  app-region: no-drag;
+  max-width: 145px;
+  background: #283d44;
+  color: white;
+  border-color: #42565e;
+  font-size: 13px;
+  padding: 5px;
+}
+.media header {
+  flex-wrap: wrap;
 }
 .media small {
   color: #e3edee;

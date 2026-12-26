@@ -439,7 +439,8 @@ export class Control {
         data,
         this.bounds,
         ({ x, y }) => this.input({ type: 'move', button: 0, x, y }),
-        this.schedule,
+        mac ? everyTick : this.schedule,
+        mac ? 2 : 4,
       )
       this.pointerTiming = this.pointer.timing
       this.target(0)

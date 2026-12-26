@@ -1,7 +1,7 @@
 import type { Point, Rect } from './input.ts'
 
-export function everyTick(run: () => void) {
-  const timer = setInterval(run, 4)
+export function everyTick(run: () => void, stepMs = 4) {
+  const timer = setInterval(run, stepMs)
   return () => clearInterval(timer)
 }
 
@@ -19,7 +19,15 @@ export class DesktopPointer {
   private path: Segment[] = []
   private remaining = 0
   private timed = false
-  constructor(start: Point, size: Rect, emit: (p: Point) => void, schedule = everyTick) {
+  private readonly stepMs: 2 | 4
+  constructor(
+    start: Point,
+    size: Rect,
+    emit: (p: Point) => void,
+    schedule = everyTick,
+    stepMs: 2 | 4 = 4,
+  ) {
+    this.stepMs = stepMs
     this.current = { x: start.x, y: start.y }
     this.size = size
     this.emit = emit
@@ -69,17 +77,20 @@ export class DesktopPointer {
     this.path.push({ x, y, ticks })
     this.remaining += ticks
     if (!ticks) return this.flush()
-    this.stop ??= this.schedule(() => this.tick())
+    this.stop ??= this.schedule(() => this.tick(), this.stepMs)
   }
   private tick() {
     // Drain a burst within the same time budget as 96 ms of source movement.
-    const rate = this.timed ? Math.min(2, 1 + Math.max(0, this.remaining - 2) / 6) : 1
+    // Durations are expressed in 4 ms units. Subdivide only on the Mac receiver.
+    const rate = this.timed
+      ? Math.min(2, 1 + Math.max(0, this.remaining - 2) / (this.stepMs === 2 ? 3 : 6))
+      : 1
     if (this.remaining > 24) {
       for (const point of this.path) point.ticks *= 24 / this.remaining
       this.remaining = 24
     }
-    let advance = rate
-    if (this.remaining <= advance + 0.25) return this.flush()
+    let advance = (rate * this.stepMs) / 4
+    if (this.remaining <= advance + this.stepMs / 16) return this.flush()
     this.remaining -= advance
     while (this.path[0].ticks <= advance) {
       const { x, y, ticks } = this.path.shift()!

@@ -1,3 +1,4 @@
+import { audioMode, appAudio, type AudioMode } from './audio.ts'
 import { fileTarget } from './drop.ts'
 import { lanTest } from './lan-test.ts'
 import { viewerBounds, type Drop } from './drag.ts'
@@ -100,6 +101,8 @@ async function workspace() {
     return link.online
   })
   let video: ReturnType<typeof mediaPanel> | undefined
+  let audioPipe: ReturnType<typeof appAudio> | undefined
+  let audioWindow = 0
   let shareGeneration = 0
   let arrival: number | undefined
   let parkOnDisplay = false
@@ -196,6 +199,14 @@ async function workspace() {
   link.onError = control.warn = warning
   let keyboardBlocked = false
   let sourceHidden = false
+  let mediaInterrupted = false
+  let viewerInterrupted = false
+  const blockedVideo = () => sourceHidden || mediaInterrupted || viewerInterrupted
+  function updateRecovery() {
+    if (!video?.sender) return
+    if (blockedVideo()) control.write('reset')
+    announceControl()
+  }
   control.keyboardBlocked = (blocked) => {
     if (!video?.sender || !controlWindow || keyboardBlocked === blocked) return
     keyboardBlocked = blocked
@@ -203,9 +214,9 @@ async function workspace() {
     if (!blocked && warn === inputWarning) warning('')
   }
   function announceControl() {
-    if (!controlWindow || sourceHidden) keyboardBlocked = false
+    if (!controlWindow || blockedVideo()) keyboardBlocked = false
     if (video?.sender)
-      link.send('access', { token, value: controlWindow && control.available && !sourceHidden })
+      link.send('access', { token, value: controlWindow && control.available && !blockedVideo() })
   }
   control.changed = () => {
     if (!control.available && (controlWindow || resizeWindow)) {
@@ -251,6 +262,9 @@ async function workspace() {
   function finish(notify = true) {
     const old = video
     if (!old) return
+    audioWindow = 0
+    audioPipe?.close()
+    audioPipe = undefined
     video = undefined
     viewerId = 0
     arrival = undefined
@@ -263,6 +277,7 @@ async function workspace() {
     if (warn === inputWarning) warn = ''
     keyboardBlocked = false
     sourceHidden = false
+    mediaInterrupted = viewerInterrupted = false
     control.sourceStatus = () => {}
     metrics = {}
     control.write('reset')
@@ -326,7 +341,7 @@ async function workspace() {
   function openVideo(
     id: string,
     source?: Electron.DesktopCapturerSource,
-    audio = false,
+    audio: AudioMode = 'local',
     along?: number,
   ) {
     shareGeneration++
@@ -336,9 +351,25 @@ async function workspace() {
       !source && typeof along === 'number' && along >= 0 && along <= 1
         ? viewerBounds(control.monitor.workArea, control.side, along)
         : undefined
-    const current = (video = mediaPanel(source, audio, false, position))
-    if (source) control.target(Number(source.id.split(':')[1]))
-    const sharing = 'Sharing one window' + (audio ? ' and all system audio' : '')
+    const current = (video = mediaPanel(
+      source,
+      audio === 'system',
+      false,
+      position,
+      audio === 'application',
+    ))
+    if (source) {
+      const id = Number(source.id.split(':')[1])
+      control.target(id)
+      if (audio === 'application') audioWindow = id
+    }
+    const sharing =
+      'Sharing one window' +
+      (audio === 'system'
+        ? ' and all system audio'
+        : audio === 'application'
+          ? ' with app audio'
+          : '')
     status = source ? sharing : 'Receiving one window'
     warn = ''
     const end = () => {
@@ -429,7 +460,7 @@ async function workspace() {
     request: {
       id: string
       name: string
-      audio?: boolean
+      audio?: AudioMode
       input?: boolean
       resize?: boolean
     },
@@ -454,7 +485,7 @@ async function workspace() {
         control.shareDrag = control.directDrag = false
         return warning('Window dragging stopped. Check permissions and the emergency shortcut.')
       }
-      openVideo(randomUUID(), source, request.audio === true)
+      openVideo(randomUUID(), source, audioMode(request.audio))
       if (drop) {
         arrival = drop.along
         parkOnDisplay = mac && control.available && shortcut
@@ -542,7 +573,7 @@ async function workspace() {
       if (d.type === 'offer') {
         if (video || control.receiving || control.portal)
           return link.send('stop', { token: data.token })
-        openVideo(data.token, undefined, false, data.along).signal(d)
+        openVideo(data.token, undefined, 'local', data.along).signal(d)
       } else if (d.type === 'answer' && video?.sender && data.token === token) {
         video.signal(d)
         announceControl()
@@ -563,12 +594,18 @@ async function workspace() {
     if (op === 'sourceHidden' && !video.sender && typeof d === 'boolean')
       video.wc.send('update', 'sourceHidden', d)
     if (op === 'stop') finish(false)
-    if (op === 'input' && video?.sender && !sourceHidden && controlWindow && control.available)
+    if (op === 'interrupted' && typeof d === 'boolean') {
+      if (video.sender) {
+        viewerInterrupted = d
+        updateRecovery()
+      } else video.wc.send('update', 'senderInterrupted', d)
+    }
+    if (op === 'input' && video?.sender && !blockedVideo() && controlWindow && control.available)
       control.input(d)
     if (
       op === 'resize' &&
       video?.sender &&
-      !sourceHidden &&
+      !blockedVideo() &&
       resizeWindow &&
       control.available &&
       Date.now() >= nextResize
@@ -591,6 +628,17 @@ async function workspace() {
       return
     }
     if (!video || sender !== video.wc) return
+    if (op === 'interrupted' && typeof data === 'boolean') {
+      mediaInterrupted = data
+      updateRecovery()
+      link.send('interrupted', { token, value: data })
+      return
+    }
+    if (op === 'appAudio' && video.sender && audioWindow && !audioPipe) {
+      audioPipe = appAudio(video.wc, audioWindow)
+      return
+    }
+    if (op === 'audioAck') return audioPipe?.ack()
     if (op === 'ready') video.start()
     if (op === 'stop') {
       finish()
@@ -601,7 +649,9 @@ async function workspace() {
       op === 'signal' ||
       (op === 'presented' && !video.sender) ||
       (op === 'resize' && !video.sender) ||
-      (op === 'input' && canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
+      (op === 'input' &&
+        !mediaInterrupted &&
+        canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
     )
       link.send(op, { token, value: data, along: op === 'signal' ? arrival : undefined })
     if (op === 'warning') warning(data)

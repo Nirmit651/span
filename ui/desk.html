@@ -206,8 +206,13 @@
       >
       <label><input type="checkbox" id="resize" />Allow resizing the original window</label>
       <label id="audioRow"
-        ><input type="checkbox" id="audio" />Share all system audio, including other apps</label
-      >
+        >Sound
+        <select id="audio">
+          <option value="local">Keep here</option>
+          <option value="application">Also send this app (all tabs and windows)</option>
+          <option value="system">Also send all system audio</option>
+        </select>
+      </label>
       <p id="accessHint"></p>
       <button class="primary" id="share" disabled>Share</button>
       <button class="danger" id="stop" hidden>Stop sharing</button>

@@ -137,7 +137,12 @@ async function start(data: any) {
             data.delayMs,
             data.pcmTest,
             data.videoOnly,
-            data.switchTest ? (bytes) => capturedAudio?.write(testSoundVersion, bytes) : undefined,
+            data.switchTest
+              ? () => {
+                  const version = testSoundVersion
+                  return (bytes) => capturedAudio?.write(version, bytes)
+                }
+              : undefined,
           )
         : undefined
       let next = performance.now()

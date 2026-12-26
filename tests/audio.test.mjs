@@ -2,6 +2,32 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AudioPackets, audioMode } from '../src/audio.ts'
 import { appSoundSender } from '../ui/app-audio.ts'
+import { pulseSource } from '../ui/av.ts'
+
+test('a timing flash cannot send the tail of a tone when enabled halfway through', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let now = 0
+  t.mock.method(performance, 'now', () => now)
+  const { pipe, sender } = audioFixture(t)
+  const audio = appSoundSender(sender, async () => pipe)
+  let version = 0
+  const flash = await pulseSource(null, 0, false, false, () => {
+    const id = version
+    return (bytes) => audio.write(id, bytes)
+  })
+  const canvas = { fillRect() {} }
+  now = 1800
+  flash(canvas)
+  t.mock.timers.tick(70)
+  await audio.set(++version, true)
+  t.mock.timers.tick(100)
+  assert.equal(pipe.write.mock.callCount(), 0)
+  now += 1200
+  flash(canvas)
+  t.mock.timers.tick(160)
+  assert.equal(pipe.write.mock.callCount(), 8)
+  audio.close()
+})
 
 function audioFixture(t) {
   const track = { enabled: true }

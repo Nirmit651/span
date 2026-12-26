@@ -8,14 +8,18 @@ const colors = ['#f00', '#0f0', '#00f', '#fff']
 const bins = [8, 12, 16, 20]
 import { appTrack } from './app-audio.ts'
 
-async function pcmPulse(stream: MediaStream, inject?: (bytes: Uint8Array) => void) {
+type PulseWriter = () => (bytes: Uint8Array) => void
+async function pcmPulse(stream: MediaStream, inject?: PulseWriter) {
   if (!inject) {
     const pipe = await appTrack()
     stream.addTrack(pipe.track)
-    inject = pipe.write
+    inject = () => pipe.write
   }
-  const write = inject
+  const writer = inject
   return (bin: number, delay: number) => {
+    // Stamp the entire tone at flash time. A switch mid-tone must not send
+    // the tail as a new onset and inflate the measured restart delay.
+    const write = writer()
     for (let n = 0; n < 8; n++) {
       const data = new Int16Array(1920)
       for (let k = 0; k < 960; k++)
@@ -48,7 +52,7 @@ export async function pulseSource(
   delayMs: number,
   pcmTest = false,
   videoOnly = false,
-  inject?: (bytes: Uint8Array) => void,
+  inject?: PulseWriter,
 ) {
   const pulse = videoOnly
     ? undefined

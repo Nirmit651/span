@@ -79,6 +79,8 @@ function manifest(paths: string[]) {
   return { list, files, versions }
 }
 export class Transfer {
+  // The peer chooses protocol IDs and could reuse one after cancellation.
+  private offerNumber = 0
   id = ''
   mode?: Mode
   list: Entry[] = []
@@ -101,6 +103,7 @@ export class Transfer {
   state() {
     if (!this.mode) return
     return {
+      offerNumber: this.offerNumber,
       mode: this.mode,
       name: this.list[0].name,
       count: this.list.length,
@@ -201,6 +204,7 @@ export class Transfer {
         this.id = id
         this.total = validate(payload)
         this.list = payload
+        this.offerNumber++
         this.mode = 'offer'
         this.tick()
         return

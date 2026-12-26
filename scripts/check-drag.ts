@@ -1,5 +1,5 @@
 import { fileTarget } from '../src/drop.ts'
-import { app, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, screen } from 'electron'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -11,6 +11,10 @@ import { identity, Link } from '../src/link.ts'
 app
   .whenReady()
   .then(async () => {
+    if (process.argv.includes('--check-receive')) {
+      await checkReceive()
+      return app.exit(0)
+    }
     const link = new Link(await identity(), true)
     const control = new Control(link)
     control.warn = (message) => {
@@ -165,3 +169,86 @@ app
     console.error(error)
     app.exit(2)
   })
+
+// Exercise real Chromium pointer capture. Intercept the native drag request before OS delivery.
+async function checkReceive() {
+  const w = new BrowserWindow({
+    width: 540,
+    height: 680,
+    webPreferences: { preload: __dirname + '/preload.cjs' },
+  })
+  const wc = w.webContents
+  const ops: string[] = []
+  const note = (
+    event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent,
+    op: string,
+    n: number,
+  ) => {
+    if (event.sender === wc && op !== 'ready') ops.push(op + ' ' + n)
+  }
+  ipcMain.handle('call', note)
+  ipcMain.on('send', note)
+  await w.loadFile(__dirname + '/desk.html')
+  w.focus()
+  await wc.executeJavaScript(
+    "document.querySelector('#workspace').hidden=document.querySelector('#linked').hidden=false",
+  )
+  const update = async (offerNumber: number, mode: string) => {
+    wc.send('update', 'transfer', {
+      mode,
+      offerNumber,
+      count: 1,
+      name: 'Disposable.txt',
+      done: 0,
+      total: 10,
+    })
+    await wait(60)
+  }
+  async function drag(n: number) {
+    await update(n, 'offer')
+    const { x, y } = await wc.executeJavaScript(`(() => {
+      const r=document.querySelector('#out').getBoundingClientRect()
+      return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)}
+    })()`)
+    const mouse = async (type: 'mouseMove' | 'mouseDown' | 'mouseUp', dx: number) => {
+      wc.sendInputEvent({
+        type,
+        x: x + dx,
+        y,
+        button: 'left',
+        clickCount: 1,
+        modifiers: type === 'mouseUp' ? [] : ['leftbuttondown'],
+      })
+      await wait(45)
+    }
+    await mouse('mouseDown', 0)
+    await mouse('mouseMove', 1)
+    assert.deepEqual(ops, [])
+    await mouse('mouseMove', -9)
+    assert.deepEqual(ops.splice(0), ['accept ' + n])
+    await update(n, 'receive')
+    return mouse
+  }
+  const first = await drag(1)
+  await update(1, 'ready')
+  assert.deepEqual(ops, [])
+  await first('mouseMove', -15)
+  await first('mouseMove', -25)
+  await first('mouseUp', -25)
+  assert.deepEqual(ops.splice(0), ['out 1'])
+  const early = await drag(2)
+  await early('mouseUp', -10)
+  await update(2, 'ready')
+  assert.equal(await wc.executeJavaScript("document.querySelector('#out').textContent"), 'Drag out')
+  const stale = await drag(3)
+  await update(4, 'offer')
+  await stale('mouseMove', -15)
+  await stale('mouseUp', -15)
+  assert.deepEqual(ops, [])
+  const esc = await drag(5)
+  wc.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+  wc.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' })
+  await esc('mouseUp', -12)
+  assert.deepEqual(ops, ['cancel 5'])
+  console.log('Verified drag acceptance, fresh movement, early release, replacement and Escape')
+}

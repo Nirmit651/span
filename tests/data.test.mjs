@@ -259,3 +259,18 @@ test('do not send a replacement file under the same name after an offer', async 
   assert.equal(sender.mode, undefined)
   assert.equal(readFileSync(path, 'utf8'), 'sample2')
 })
+
+test('replacing an offer invalidates a pending local gesture even with a reused peer ID', () => {
+  const receiver = new Transfer(() => true)
+  const offer = {
+    action: 'offer',
+    id: 'a'.repeat(36),
+    payload: [{ name: 'one.txt', dir: false, size: 1 }],
+  }
+  receiver.receive(offer)
+  const number = receiver.state().offerNumber
+  receiver.cancel(false)
+  receiver.receive({ ...offer, payload: [{ name: 'two.txt', dir: false, size: 1 }] })
+  assert.notEqual(receiver.state().offerNumber, number)
+  receiver.cancel(false)
+})

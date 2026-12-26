@@ -145,16 +145,13 @@ async function start(data: any) {
         stream.addTrack(capturedAudio.track)
         send('appAudio')
       } catch {
-        send('warning', 'App audio unavailable. Sharing video only.')
+        send('audioUnavailable')
       }
     }
-    if (data.audio && !stream.getAudioTracks().length)
-      send('warning', 'System audio unavailable. Sharing video only.')
+    if (data.audio && !stream.getAudioTracks().length) send('audioUnavailable')
     for (const track of stream.getTracks()) {
       track.onended = () =>
-        track.kind === 'audio'
-          ? send('warning', 'Audio capture ended. Video is still shared.')
-          : stop('Capture ended')
+        track.kind === 'audio' ? send('audioUnavailable') : stop('Capture ended')
       if (track.kind === 'video') track.contentHint = 'detail'
       const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
       if (track.kind === 'video') {
@@ -180,7 +177,7 @@ listen(async (op, data) => {
     if (op === 'audioFailed') {
       capturedAudio?.close()
       capturedAudio = undefined
-      send('warning', 'App audio unavailable. Sharing video only.')
+      send('audioUnavailable')
     }
     if (op === 'returnHint')
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'

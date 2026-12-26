@@ -6,6 +6,11 @@ export async function appTrack() {
   } as AudioContextOptions)
   await context.resume()
   const out = context.createMediaStreamDestination()
+  // Sparse loopback packets otherwise leave holes in the RTP clock after silence.
+  const silence = context.createConstantSource()
+  silence.offset.value = 0
+  silence.connect(out)
+  silence.start()
   let next = 0
   function write(bytes: Uint8Array) {
     if (bytes.byteLength !== 3840 || context.state !== 'running') return

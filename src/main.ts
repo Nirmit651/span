@@ -178,7 +178,8 @@ async function workspace() {
       access: control.available,
       active: !!video,
       sending: !!video?.sender,
-      status,
+      status:
+        status + (sourceHidden ? ' · Restore the original or switch back to its desktop.' : ''),
       warn:
         warn ||
         (control.returnPending
@@ -398,9 +399,6 @@ async function workspace() {
           if (sourceHidden === hidden) return
           sourceHidden = hidden
           if (hidden) control.write('reset')
-          status = hidden
-            ? sharing + ' · Restore the original or switch back to its desktop.'
-            : sharing
           announceControl()
           link.send('sourceHidden', { token, value: hidden })
           state()
@@ -623,8 +621,18 @@ async function workspace() {
     if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
     if (sender === wc) {
       if (op === 'ready') state()
-      if (op === 'out' && files.mode === 'ready')
-        wc.startDrag({ file: files.paths[0], files: files.paths, icon })
+      if (
+        op === 'out' &&
+        files.mode === 'ready' &&
+        desk.isFocused() &&
+        data === files.state()?.offerNumber
+      ) {
+        try {
+          wc.startDrag({ file: files.paths[0], files: files.paths, icon })
+        } catch {
+          warning('Drag could not start. Try Drag out again or use Copy files.')
+        }
+      }
       return
     }
     if (!video || sender !== video.wc) return
@@ -654,7 +662,13 @@ async function workspace() {
         canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
     )
       link.send(op, { token, value: data, along: op === 'signal' ? arrival : undefined })
-    if (op === 'warning') warning(data)
+    if (op === 'audioUnavailable' && video.sender) {
+      status = 'Sharing one window'
+      audioWindow = 0
+      audioPipe?.close()
+      audioPipe = undefined
+      warning('Audio unavailable. Sharing video only.')
+    }
     if (op === 'metrics') {
       if (data.frames > 0) clearTimeout(deadline)
       metrics = data
@@ -769,12 +783,12 @@ async function workspace() {
         clipboardPeer = link.peer
         control.write('readfiles')
       }
-      if (op === 'copyFiles' && files.mode === 'ready')
+      if (op === 'copyFiles' && files.mode === 'ready' && data === files.state()?.offerNumber)
         control.write(
           'copyfiles ' + files.paths.map((p) => Buffer.from(p).toString('hex')).join(' '),
         )
-      if (op === 'accept') files.accept()
-      if (op === 'cancel') files.cancel()
+      if (op === 'accept' && data === files.state()?.offerNumber) files.accept()
+      if (op === 'cancel' && data === files.state()?.offerNumber) files.cancel()
       if (op === 'input' && video?.sender) {
         controlWindow = !!data && control.available && shortcut
         if (!controlWindow) control.write('reset')

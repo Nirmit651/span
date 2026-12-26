@@ -356,6 +356,7 @@ listen((op, s) => {
     )
   }
   if (op === 'transfer') {
+    updateDrag(s)
     hide('transfer', !s)
     hide('sendFiles', !!s)
     if (s) {
@@ -367,7 +368,6 @@ listen((op, s) => {
     if (!s) return
     hide('copyFiles', s.mode !== 'ready')
     hide('accept', s.mode !== 'offer')
-    hide('out', s.mode !== 'ready')
     label('cancel', s.mode === 'ready' ? 'Clear' : 'Cancel')
     const action = (
       { offer: 'Offered', send: 'Sending', ready: 'Ready', receive: 'Receiving' } as Record<
@@ -388,8 +388,7 @@ listen((op, s) => {
     )
   }
 })
-for (const id of ['reject', 'network', 'stop', 'accept', 'cancel', 'copyFiles'])
-  $(id).onclick = () => call(id)
+for (const id of ['reject', 'network', 'stop']) $(id).onclick = () => call(id)
 for (const id of ['offerFiles', 'browse'])
   $(id).onclick = () => {
     modal('filePicker').close()
@@ -501,8 +500,68 @@ window.ondrop = (e) => {
     else drop(files)
   }
 }
-$('out').ondragstart = (e) => {
+const out = $('out')
+let transfer: { mode: string; offerNumber: number } | undefined
+let hold: { start: PointerEvent; accepted: boolean } | undefined
+for (const id of ['accept', 'cancel', 'copyFiles'])
+  $(id).onclick = () => call(id, transfer?.offerNumber)
+function updateDrag(s: typeof transfer) {
+  if (!s || s.offerNumber !== transfer?.offerNumber || s.mode === 'send') cancelHold()
+  transfer = s
+  drawDrag()
+}
+function drawDrag() {
+  const s = transfer
+  const ready = s?.mode === 'ready'
+  out.draggable = ready && !hold
+  out.hidden = !ready && s?.mode !== 'offer' && !hold
+  label(
+    'out',
+    ready
+      ? hold
+        ? 'Move to drop'
+        : 'Drag out'
+      : s?.mode === 'receive'
+        ? 'Keep holding…'
+        : 'Drag to receive',
+  )
+}
+function cancelHold() {
+  if (!hold) return
+  const id = hold.start.pointerId
+  hold = undefined
+  if (out.hasPointerCapture(id)) out.releasePointerCapture(id)
+  drawDrag()
+}
+out.onpointerdown = (e) => {
+  if (transfer?.mode !== 'offer' || !e.isTrusted || !e.isPrimary || e.button !== 0) return
   e.preventDefault()
-  send('out')
+  out.setPointerCapture(e.pointerId)
+  hold = { start: e, accepted: false }
+}
+out.onpointermove = (e) => {
+  if (!hold || !e.isTrusted || hold.start.pointerId !== e.pointerId) return
+  if (!out.hasPointerCapture(e.pointerId) || e.buttons !== 1 || !document.hasFocus())
+    return cancelHold()
+  if (!hold.accepted && transfer?.mode === 'offer') {
+    if (Math.hypot(e.clientX - hold.start.clientX, e.clientY - hold.start.clientY) < 4) return
+    hold.accepted = true
+    void call('accept', transfer.offerNumber)
+  } else if (hold.accepted && transfer?.mode === 'ready') {
+    // Require fresh movement with the same button still down after staging.
+    cancelHold()
+    send('out', transfer.offerNumber)
+  }
+}
+out.onpointerup = out.onpointercancel = out.onlostpointercapture = cancelHold
+window.addEventListener('blur', cancelHold)
+window.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !hold) return
+  if (hold.accepted && transfer?.mode !== 'ready') void call('cancel', transfer?.offerNumber)
+  cancelHold()
+})
+out.ondragstart = (e) => {
+  e.preventDefault()
+  if (e.isTrusted && !hold && transfer?.mode === 'ready') send('out', transfer.offerNumber)
 }
 send('ready')

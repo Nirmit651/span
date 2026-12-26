@@ -53,6 +53,9 @@ jobs:
       - name: Check the edge file target without opening any files
         run: npm run drag -- --check-target
         timeout-minutes: 1
+      - name: Check receiving a file by dragging the offer
+        run: npm run drag -- --check-receive
+        timeout-minutes: 1
       - name: Move through the desktop controller without clicking
         timeout-minutes: 1
         env:
@@ -68,6 +71,9 @@ jobs:
         if: runner.os == 'Windows'
         timeout-minutes: 2
       - run: npm run av
+        timeout-minutes: 2
+      - name: Verify PCM timing markers across quiet intervals
+        run: npm run av -- --pcm-test
         timeout-minutes: 2
       - name: Round-trip text and image data on the disposable system clipboard
         run: npm run smoke -- --clipboard-test

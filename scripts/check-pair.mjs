@@ -5,13 +5,16 @@ import { performance } from 'node:perf_hooks'
 import { randomBytes, createHash } from 'node:crypto'
 import { Transfer } from '../src/files.ts'
 import { tmpdir } from 'node:os'
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { spawn } from 'node:child_process'
+if (process.argv.slice(2).length > 1) throw Error('Choose one diagnostic mode at a time.')
 const rl = createInterface({ input: process.stdin, output: process.stdout })
 const link = new Link(await identity())
 const reverse = process.argv.includes('--reverse-motion')
-const motion = reverse || process.argv.includes('--motion')
+const fromPC = process.argv.includes('--motion-from-pc')
+const motion = reverse || fromPC || process.argv.includes('--motion')
+const sendsMotion = fromPC ? !link.mac : link.mac
 const sent = [],
   arrivals = []
 const phases = reverse ? [1, 2, 3, 2, 1] : ['baseline', 'echo', 'paced', 'echo', 'baseline']
@@ -42,6 +45,8 @@ const finish = () => {
   cleanup()
 }
 process.once('SIGINT', finish)
+// In an interactive terminal readline consumes Ctrl+C before the process does.
+rl.once('SIGINT', finish)
 let offered = false,
   asked = '',
   reconnecting = false,
@@ -134,8 +139,8 @@ link.onState = () => {
         if (!link.mac) reverseProbe()
         return
       }
-      console.log('Connected. Measuring synthetic Mac to Windows packet spacing.')
-      if (link.mac) {
+      console.log('Connected. Measuring synthetic packet spacing from', fromPC ? 'Windows' : 'Mac')
+      if (sendsMotion) {
         probeTimer = setInterval(() => {
           const i = sent.length
           sent.push(performance.now())
@@ -225,7 +230,7 @@ link.onData = ({ op, data }) => {
   }
   if (motion) {
     if (
-      !link.mac &&
+      !sendsMotion &&
       op === 'motion-probe' &&
       arrivals.length < samples &&
       data?.i === arrivals.length
@@ -244,7 +249,7 @@ link.onData = ({ op, data }) => {
         )
     }
     if (
-      link.mac &&
+      sendsMotion &&
       op === 'motion-result' &&
       sent.length === samples &&
       Array.isArray(data) &&
@@ -267,14 +272,15 @@ link.onData = ({ op, data }) => {
           gaps.filter((n) => n > 20).length,
         )
       }
+      mkdirSync('dist', { recursive: true })
       writeFileSync(
-        'dist/check-motion.json',
+        fromPC ? 'dist/check-motion-from-pc.json' : 'dist/check-motion.json',
         JSON.stringify({ sent: sent.map((t) => t - sent[0]), received: data }),
       )
       link.send('motion-done')
       setTimeout(finish, 500)
     }
-    if (!link.mac && op === 'motion-done') {
+    if (!sendsMotion && op === 'motion-done') {
       console.log('Measured', arrivals.length, 'synthetic packets')
       finish()
     }

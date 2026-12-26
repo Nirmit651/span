@@ -81,6 +81,9 @@ function manifest(paths: string[]) {
 export class Transfer {
   // The peer chooses protocol IDs and could reuse one after cancellation.
   private offerNumber = 0
+  private inFlight = 0
+  private unrequested = 0
+  private pace?: NodeJS.Timeout
   id = ''
   mode?: Mode
   list: Entry[] = []
@@ -114,6 +117,9 @@ export class Transfer {
   cancel(notify = true) {
     const id = this.id
     clearTimeout(this.timer)
+    clearTimeout(this.pace)
+    this.pace = undefined
+    this.inFlight = this.unrequested = 0
     if (this.fd !== undefined) {
       closeSync(this.fd)
       this.fd = undefined
@@ -187,10 +193,30 @@ export class Transfer {
         if (!path.startsWith(this.root + sep)) throw Error()
         return path
       })
-      this.emit('next')
+      // Empty files and directories each consume one empty chunk on the wire.
+      this.unrequested = this.list.reduce((n, e) => n + Math.max(1, Math.ceil(e.size / CHUNK)), 0)
+      this.tick()
+      this.requestChunk()
     } catch {
       this.cancel()
       this.error()
+    }
+  }
+  // Overlap round trips, but keep input responsive and stay below the link's byte budget.
+  private requestChunk() {
+    if (this.pace || this.inFlight >= 4 || !this.unrequested || this.mode !== 'receive') return
+    this.inFlight++
+    this.unrequested--
+    if (!this.send('file', { action: 'next', id: this.id })) {
+      this.cancel(false)
+      this.error()
+      return
+    }
+    if (this.unrequested) {
+      this.pace = setTimeout(() => {
+        this.pace = undefined
+        this.requestChunk()
+      }, 5)
     }
   }
   receive({ action, id, payload }: any) {
@@ -241,16 +267,27 @@ export class Transfer {
         return
       }
       if (this.mode === 'receive' && action === 'chunk' && e) {
-        if (typeof payload !== 'string' || payload.length > CHUNK * 1.4) throw Error()
+        if (!this.inFlight || typeof payload !== 'string' || payload.length > CHUNK * 1.4)
+          throw Error()
+        this.inFlight--
         const buf = Buffer.from(payload, 'base64')
-        if (buf.length !== Math.min(CHUNK, e.size - this.offset)) throw Error()
+        if (
+          buf.length !== Math.min(CHUNK, e.size - this.offset) ||
+          buf.toString('base64') !== payload
+        )
+          throw Error()
         if (e.dir) mkdirSync(path)
         else {
           this.fd ??= openSync(path, 'wx', 0o600)
           if (writeSync(this.fd, buf) !== buf.length) throw Error()
         }
         this.advance(buf.length)
-        this.emit('next')
+        // Request the finish marker only after the last successful write.
+        if (this.index === this.list.length) this.emit('next')
+        else {
+          this.tick()
+          this.requestChunk()
+        }
         return
       }
       if (this.mode === 'receive' && action === 'finish' && !e) {

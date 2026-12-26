@@ -12,6 +12,8 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
       size: '1920×1080',
       codec: 'video/H264',
       dropped: 2,
+      freezes: i < 60 ? 0 : 1,
+      frozenMs: i < 60 ? 0 : 480,
     }),
   )
   const input = [
@@ -24,7 +26,11 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
   const result = spawnSync(process.execPath, ['scripts/metrics.mjs'], { input, encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
   assert.ok(!result.stdout.includes('fingerprint'))
-  const { summary, cumulativeDrops } = JSON.parse(result.stdout)
+  const { summary, cumulativeDrops, cumulativeFreezes, cumulativeFrozenMs } = JSON.parse(
+    result.stdout,
+  )
+  assert.equal(cumulativeFreezes, 1)
+  assert.equal(cumulativeFrozenMs, 480)
   assert.equal(cumulativeDrops, 2)
   assert.deepEqual(summary.fps, { n: 60, median: 60, p95: 60 })
   assert.deepEqual(summary.audioMinusVideoMs, {

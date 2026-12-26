@@ -43,6 +43,8 @@ console.log(
       codecs: [...new Set(rows.map((row) => row.codec))],
       cumulativeFrames: rows.at(-1).frames,
       cumulativeDrops: rows.at(-1).dropped,
+      cumulativeFreezes: rows.at(-1).freezes,
+      cumulativeFrozenMs: rows.at(-1).frozenMs,
       summary,
     },
     null,

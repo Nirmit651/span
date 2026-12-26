@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Background checks
+
+- [x] Compared three 4 MiB disposable transfers per version with 10 ms of simulated delay in each direction. Median acceptance to ready fell from 909 ms at `3b32507` to 223 ms with four paced requests. Each copy matched. This excluded TLS and real Wi-Fi.
+- [x] Sent a 2 MiB plus 117 byte file in both directions over authenticated loopback. A marker arrived after the first chunk and before completion. Cancellation and malformed chunks were checked separately.
+- [x] Simulated headset removal mid-switch, unavailable speakers and late device notifications after playback ends. These tests do not exercise physical outputs.
+- [ ] Compare Wi-Fi file speeds during pointer use. Verify native dragging and physical speaker behavior on the updated pair.
+
 ## Dragging, pointer and media follow-up
 
 - [x] The Mac offscreen workspace test checks that dragging a received offer starts acceptance, waits for new movement after staging, and stops on release, replacement or Escape. Desktop pointer events interfered with the original visible test. The offscreen test intercepts the native drag request.

@@ -92,14 +92,7 @@ async function workspace() {
     desk.show()
     desk.focus()
   }
-  // Pace file requests so a fast sender cannot crowd out input or hit the receive budget.
-  const files: Transfer = new Transfer((op, data) => {
-    if (data.action !== 'next') return link.send(op, data)
-    setTimeout(() => {
-      if (files.id === data.id && files.mode === 'receive') link.send(op, data)
-    }, 5)
-    return link.online
-  })
+  const files = new Transfer((op, data) => link.send(op, data))
   let video: ReturnType<typeof mediaPanel> | undefined
   let audioPipe: ReturnType<typeof appAudio> | undefined
   let audioWindow = 0

@@ -141,6 +141,7 @@ test('cross-platform paths, totals, aliases and tree shape are validated', () =>
   assert.throws(() => validate([{ ...file('large'), size: 2 ** 30 }]))
 })
 test('no content before acceptance, multi-chunk folder copy, cancel and cleanup', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
   const dir = mkdtempSync(join(tmpdir(), 'sample-')),
     path = join(dir, 'sample.bin')
   const queue = []
@@ -158,7 +159,10 @@ test('no content before acceptance, multi-chunk folder copy, cancel and cleanup'
     rmSync(dir, { recursive: true, force: true })
   })
   const flush = () => {
-    while (queue.length) queue.shift()()
+    while (queue.length) {
+      queue.shift()()
+      t.mock.timers.tick(5)
+    }
   }
   writeFileSync(path, Buffer.alloc(400000, 22))
   writeFileSync(join(dir, 'empty'), '')
@@ -273,4 +277,63 @@ test('replacing an offer invalidates a pending local gesture even with a reused 
   receiver.receive({ ...offer, payload: [{ name: 'two.txt', dir: false, size: 1 }] })
   assert.notEqual(receiver.state().offerNumber, number)
   receiver.cancel(false)
+})
+
+test('a slow transfer has at most four outstanding chunks and stops immediately on cancellation', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const sent = []
+  const receiver = new Transfer((_, packet) => !!sent.push(packet.action))
+  t.after(() => receiver.cancel(false))
+  const id = 'b'.repeat(36)
+  const payload = Buffer.alloc(128 * 1024, 15).toString('base64')
+  receiver.receive({
+    action: 'offer',
+    id,
+    payload: [{ name: 'sample', size: 1024 * 1024, dir: false }],
+  })
+  t.mock.timers.tick(100)
+  assert.deepEqual(sent, [])
+  receiver.accept()
+  const staging = receiver.root
+  assert.deepEqual(sent, ['next'])
+  for (let n = 0; n < 12; n++) t.mock.timers.tick(5)
+  assert.deepEqual(sent, Array(4).fill('next'))
+  receiver.receive({ action: 'chunk', id, payload })
+  receiver.receive({ action: 'chunk', id, payload })
+  assert.equal(sent.length, 5)
+  assert.equal(receiver.done, 256 * 1024)
+  receiver.cancel()
+  receiver.receive({ action: 'chunk', id, payload })
+  t.mock.timers.tick(100)
+  assert.deepEqual(sent, [...Array(5).fill('next'), 'cancel'])
+  assert.equal(receiver.mode, undefined)
+  assert.equal(existsSync(staging), false)
+})
+
+test('malformed chunks, unrequested data and delayed request errors remove staging', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  for (const failure of ['extra', 'encoding', 'transport']) {
+    const id = 'a'.repeat(36)
+    let requests = 0,
+      errors = 0
+    const receiver = new Transfer((_, packet) => packet.action !== 'next' || ++requests !== 2)
+    receiver.error = () => errors++
+    receiver.receive({
+      action: 'offer',
+      id,
+      payload: [
+        { name: 'one.txt', size: 1, dir: false },
+        { name: 'two.txt', size: 1, dir: false },
+      ],
+    })
+    receiver.accept()
+    const root = receiver.root
+    receiver.receive({ action: 'chunk', id, payload: failure === 'encoding' ? 'YQ==!' : 'YQ==' })
+    if (failure === 'extra') receiver.receive({ action: 'chunk', id, payload: 'YQ==' })
+    t.mock.timers.tick(5)
+    assert.equal(errors, 1, failure)
+    assert.equal(receiver.mode, undefined)
+    assert.ok(!existsSync(root))
+    assert.equal(requests, failure === 'transport' ? 2 : 1)
+  }
 })

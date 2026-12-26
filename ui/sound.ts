@@ -8,13 +8,14 @@ export function viewerSound(video: HTMLVideoElement, notice: (s: string) => void
     sound.textContent = video.muted ? 'Unmute' : 'Mute'
   }
   sound.onclick = () => {
+    if (!running || sound.disabled) return
     video.muted = !video.muted
     label()
     if (!video.muted) void video.play().catch(() => notice('Click the video to play sound'))
     sound.blur()
   }
   async function list() {
-    if (!running || !video.setSinkId) return
+    if (!running || !video.setSinkId || speaker.disabled) return
     const id = ++version
     try {
       const devices = (await navigator.mediaDevices.enumerateDevices()).filter(
@@ -30,25 +31,40 @@ export function viewerSound(video: HTMLVideoElement, notice: (s: string) => void
         // A disappearing headset should not redirect sound to loudspeakers.
         video.muted = true
         label()
-        await video.setSinkId('')
-        notice('Output disconnected. Unmute to use the default speaker.')
+        speaker.disabled = sound.disabled = true
+        try {
+          await video.setSinkId('')
+          if (running && id === version)
+            notice('Output disconnected. Unmute to use the default speaker.')
+        } catch {
+          if (running && id === version)
+            notice('Output disconnected. Choose another speaker or reconnect it.')
+        } finally {
+          speaker.disabled = sound.disabled = false
+        }
       }
       speaker.value = video.sinkId
     } catch {
-      speaker.hidden = true
+      if (running && id === version) speaker.hidden = true
     }
   }
   speaker.onchange = async () => {
+    if (!running || speaker.disabled) return
+    const id = ++version
     speaker.disabled = true
     try {
       await video.setSinkId(speaker.value)
-      notice('')
+      if (running && id === version) notice('')
     } catch {
-      speaker.value = video.sinkId
-      notice('Output unavailable. Check sound settings.')
+      if (running && id === version) {
+        speaker.value = video.sinkId
+        notice('Output unavailable. Check sound settings.')
+      }
     } finally {
       speaker.disabled = false
       speaker.blur()
+      // A headset may have disappeared while the output switch was pending.
+      if (running && id === version) void list()
     }
   }
   return (track: MediaStreamTrack) => {
@@ -62,6 +78,7 @@ export function viewerSound(video: HTMLVideoElement, notice: (s: string) => void
       'ended',
       () => {
         running = false
+        version++
         navigator.mediaDevices.removeEventListener('devicechange', list)
         sound.hidden = speaker.hidden = true
         notice('Audio ended. Video is still connected.')

@@ -378,3 +378,46 @@ test('encrypted desktop sweeps in either direction settle before a click and sto
     assert.equal(output.length, count)
   }
 })
+
+import { Transfer } from '../src/files.ts'
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+test('TLS file delivery in both directions preserves bytes with interleaved control messages', async (t) => {
+  const peers = await pairedPeers(t)
+  const root = mkdtempSync(join(tmpdir(), 'span-test-'))
+  const path = join(root, 'disposable.bin')
+  const bytes = Buffer.alloc(2 * 1024 * 1024 + 117)
+  for (let i = 0; i < bytes.length; i++) bytes[i] = (i >>> 17) + (i % 193)
+  writeFileSync(path, bytes)
+  const files = peers.map((peer) => new Transfer((op, data) => peer.send(op, data)))
+  t.after(() => {
+    files.forEach((f) => f.cancel(false))
+    rmSync(root, { recursive: true, force: true })
+  })
+  for (const source of [0, 1]) {
+    const dest = 1 - source
+    let marker
+    peers[source].onData = ({ op, data }) => {
+      if (op === 'file') files[source].receive(data)
+    }
+    peers[dest].onData = ({ op, data }) => {
+      if (op === 'file') files[dest].receive(data)
+      if (op === 'marker') marker = files[dest].done
+    }
+    files[source].offer([path])
+    await until(() => files[dest].mode === 'offer', peers)
+    assert.equal(files[source].done, 0)
+    files[source].update = () => {
+      if (files[source].done === 128 * 1024) peers[source].send('marker')
+    }
+    files[dest].accept()
+    await until(() => files[dest].mode === 'ready', peers)
+    assert.equal(marker, 128 * 1024)
+    assert.deepEqual(readFileSync(files[dest].paths[0]), bytes)
+    assert.equal(files[source].mode, undefined)
+    files[dest].cancel(false)
+    files[source].update = () => {}
+  }
+  assert.deepEqual(readFileSync(path), bytes)
+})

@@ -532,6 +532,10 @@ int main(int argc,char** argv){@autoreleasepool {
             std::cout<<(park()?"parked":"parkfailed")<<std::endl;
             continue;
         }
+        if(line=="idle"){
+            if(!pendingReturn)std::cout<<"idle"<<std::endl;
+            continue;
+        }
         if(line=="return"){releaseAll();returnSource();continue;}
         if(line=="retryreturn"){if(pendingReturn)returnSource();continue;}
         if(line=="unpark"){unpark();continue;}

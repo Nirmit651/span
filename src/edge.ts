@@ -1,5 +1,5 @@
 import { screen, BrowserWindow } from 'electron'
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { mac, panel } from './media.ts'
@@ -29,7 +29,8 @@ import {
 
 export class Control {
   link: Link
-  helper = spawn(join(__dirname, mac ? 'input' : 'input.exe'))
+  private helper?: ChildProcessWithoutNullStreams
+  private polling?: ReturnType<typeof setInterval>
   available = false
   failed = false
   side: Side = mac ? 'right' : 'left'
@@ -85,11 +86,26 @@ export class Control {
   returnHint = (_ready: boolean) => {}
   constructor(link: Link) {
     this.link = link
-    this.helper.stdin.on('error', () => this.fail())
-    this.helper.on('error', () => this.fail())
-    this.helper.on('exit', () => this.fail())
-    createInterface({ input: this.helper.stdout }).on('line', (line) => {
-      if (this.failed) return
+  }
+  start() {
+    if (this.failed || this.helper) return
+    const helper = (this.helper = spawn(join(__dirname, mac ? 'input' : 'input.exe')))
+    const lost = () => {
+      if (this.helper === helper) this.fail()
+    }
+    helper.stdin.on('error', lost)
+    helper.on('error', lost)
+    helper.on('exit', lost)
+    const messages = createInterface({ input: helper.stdout })
+    messages.on('error', lost)
+    messages.on('line', (line) => {
+      if (this.helper !== helper || this.failed) return
+      if (line === 'idle' && !this.link.online) return this.stop()
+      if (line === 'releasefailed') {
+        this.fail()
+        this.warn('The system could not release all input. Check held keys and buttons locally.')
+        return
+      }
       if (line === 'copied')
         this.warn('Files copied. Paste before clearing the transfer or disconnecting.')
       if (line === 'copyfailed')
@@ -120,6 +136,7 @@ export class Control {
         }, 1500).unref()
       }
       if (['parked', 'unparked', 'parkfailed', 'restorefailed'].includes(line)) {
+        if (this.returnPending && !this.link.online) this.write('idle')
         this.returnPending = false
         this.parked = line === 'parked'
         this.changed()
@@ -164,7 +181,7 @@ export class Control {
       if (line.startsWith('motion ')) this.motion(line.split(' ').slice(1).map(Number))
       if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
     })
-    setInterval(() => {
+    this.polling = setInterval(() => {
       if (this.pulseSince && performance.now() - this.pulseSince > 500) {
         this.pulseSince = 0
         this.nativeTimer = false
@@ -183,13 +200,24 @@ export class Control {
       if (this.shareDrag || this.fileDrag || this.viewerId() || this.remote) this.write('probe')
     }, 16)
   }
+  disconnect() {
+    // The Mac helper may still owe a hidden window its original position.
+    this.write('idle')
+  }
+  stop() {
+    clearInterval(this.polling)
+    const helper = this.helper
+    this.helper = undefined
+    this.available = false
+    this.pulseSince = 0
+    if (helper?.stdin.writable) helper.stdin.end('reset\n')
+  }
   fail() {
     // Exit and pipe errors can arrive before the last buffered stdout lines.
     if (this.failed) return
     this.failed = true
-    this.pulseSince = 0
+    this.stop()
     this.returnPending = false
-    this.available = false
     this.allow = this.shareDrag = this.directDrag = this.fileDrag = false
     this.link.enabled = false
     this.link.disconnect()
@@ -204,7 +232,7 @@ export class Control {
     return screen.getAllDisplays().find((d) => d.id === this.display) ?? screen.getPrimaryDisplay()
   }
   write(s: string) {
-    if (this.failed || !this.helper.stdin.writable) return
+    if (this.failed || !this.helper?.stdin.writable) return
     if (this.helper.stdin.writableLength > 65536) {
       this.helper.stdin.end('reset\n')
       this.fail()

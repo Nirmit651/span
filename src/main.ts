@@ -9,6 +9,7 @@ import {
   BrowserWindow,
   dialog,
   globalShortcut,
+  systemPreferences,
   ipcMain,
   Menu,
   nativeImage,
@@ -133,7 +134,8 @@ async function workspace() {
       desk.hide()
     }
   })
-  const shortcut = globalShortcut.register('Control+Shift+F12', () => panic())
+  const releaseKey = 'Control+Shift+F12'
+  let shortcut = false
   function state() {
     if (wc.isDestroyed() || quitting) return
     wc.send('update', 'state', {
@@ -169,7 +171,10 @@ async function workspace() {
       resize: resizeWindow,
       parked: control.parked,
       screen: permissions(),
-      access: control.available,
+      access:
+        mac && !link.online
+          ? systemPreferences.isTrustedAccessibilityClient(false)
+          : control.available,
       active: !!video,
       sending: !!video?.sender,
       status:
@@ -305,9 +310,15 @@ async function workspace() {
   link.onState = () => {
     if (wasOnline !== link.online) {
       wasOnline = link.online
-      if (!wasOnline) reset()
-      else {
+      if (!wasOnline) {
+        reset()
+        control.disconnect()
+        if (shortcut) globalShortcut.unregister(releaseKey)
+        shortcut = false
+      } else {
         warn = ''
+        shortcut = globalShortcut.register(releaseKey, panic)
+        control.start()
         control.advertise()
       }
     }
@@ -888,7 +899,7 @@ async function workspace() {
     quitting = true
     link.close()
     files.cancel(false)
-    control.helper.stdin.end('reset\n')
+    control.stop()
     globalShortcut.unregisterAll()
     tray.destroy()
   })

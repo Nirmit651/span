@@ -10,7 +10,13 @@ bool allowed(Pixel,bool){return focus;}
 bool prepareClick(Box,Pixel){frame.x=32;return focus;}
 bool resizeWindow(Box,int,int){return false;}
 bool restoreWindow(Box,int,int,int,int){return false;}
-bool press(int,bool){return true;}
+int failures=0,released=0;
+bool press(int key,bool down){
+    if(down)return true;
+    if(key==42&&failures){failures--;return false;}
+    released++;
+    return true;
+}
 bool mouse(Position,std::string op,int,int){
     if(op=="up")completed++;
     if(op=="cancel")cancelled++;
@@ -85,4 +91,19 @@ int main(){
     focus=false;
     process("up 0.5 0.5 0");
     assert(buttons.empty()&&completed==1&&cancelled==3);
+    focus=true;
+    process("key 42 1");
+    process("key 43 1");
+    process("down 0.5 0.5 0");
+    failures=1;
+    process("reset");
+    assert(keys.empty()&&buttons.empty()&&released==2&&cancelled==4);
+    process("key 42 1");
+    failures=10;
+    process("target 3 0 0 1440 900");
+    assert(target==2&&keys.count(42)&&released==2);
+    failures=0;
+    process("reset");
+    process("key 43 1");
+    assert(keys.empty()&&released==3);
 }

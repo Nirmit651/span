@@ -94,6 +94,7 @@ app
       return app.exit(2)
     }
     link.online = true
+    control.start()
     let pressed = false
     let responding = false
     const detect = control.detect.bind(control)

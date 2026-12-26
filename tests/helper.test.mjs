@@ -3,6 +3,15 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
 const executable = process.platform === 'win32' ? 'dist/input.exe' : 'dist/input'
+test('native session acknowledges shutdown after reset', { skip: !existsSync(executable) }, () => {
+  const result = spawnSync(executable, [], {
+    input: 'reset\nidle\n',
+    encoding: 'utf8',
+    timeout: 3000,
+  })
+  assert.equal(result.status, 0)
+  assert.match(result.stdout, /^(available|permission)\r?\nidle\r?\n$/)
+})
 test(
   'native helper rejects invalid geometry and exits at EOF without input',
   { skip: !existsSync(executable) },

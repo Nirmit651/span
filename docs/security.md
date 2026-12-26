@@ -21,6 +21,8 @@ When the clipboard adapter identifies sensitive, unsupported or oversized conten
 
 Stop testing on both computers. Leave protections on and quarantined files in place. Do not restore, exclude or relaunch a flagged build. In [Norton Security History](https://support.norton.com/sp/en/us/home/current/solutions/v20240108181911461), check the event details and the Quarantine category separately. Record the process, affected file, detection, action, time and alert ID privately. A process status alone does not establish quarantine. Compare any reported file digest with the build inventory. A clean checkout or successful dependency audit cannot establish that the binary is safe.
 
+In the workspace, the input helper and [emergency shortcut](https://www.electronjs.org/docs/latest/api/global-shortcut) start only after both peers authenticate. A second consent step grants control. Disconnect resets input and releases the shortcut. The helper exits after processing the return of any moved window. A hidden Mac window can delay that return. The offline Mac permissions display uses a [non-prompting check](https://www.electronjs.org/docs/latest/api/system-preferences#systempreferencesistrustedaccessibilityclientprompt-macos).
+
 If the native input helper exits unexpectedly, Span stops sharing, disables discovery and blocks reconnection for that session. This can also happen after a crash. A security product stopping the main process can prevent Span from showing any warning at all.
 
 ## Before distribution

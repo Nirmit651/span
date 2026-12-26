@@ -201,7 +201,9 @@ function render(s: any) {
           (s.screen && s.access
             ? ''
             : ' — Check Privacy & Security in System Settings, then restart Span.')
-      : 'Input helper ' + (s.access ? 'available' : 'unavailable'),
+      : !online && !s.helperFailed
+        ? 'Input helper starts after pairing.'
+        : 'Input helper ' + (s.access ? 'available' : 'unavailable'),
   )
   label(
     'addresses',

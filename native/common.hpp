@@ -75,12 +75,18 @@ struct Motion {
         return true;
     }
 } motion;
-void releaseAll(){
+bool releaseFailed=false;
+bool releaseAll(){
     motion.id=0;
-    for(int k : keys) press(k,false);
-    // Forced button release must never commit a pending accessibility action.
-    for(int b : buttons) mouse(last,"cancel",b,0);
-    keys.clear(); buttons.clear();
+    // Retry only rejected releases once. Never replay a press or commit a pending click.
+    for(int attempt=0;attempt<2;attempt++){
+        std::erase_if(keys,[](int k){return press(k,false);});
+        std::erase_if(buttons,[](int b){return mouse(last,"cancel",b,0);});
+        if(keys.empty()&&buttons.empty())return true;
+    }
+    if(!releaseFailed)std::cout<<"releasefailed"<<std::endl;
+    releaseFailed=true;
+    return false;
 }
 bool run(std::istringstream& line){
     std::string op;
@@ -127,7 +133,7 @@ bool run(std::istringstream& line){
         return warp(p);
     }
     if(op=="target"){
-        releaseAll();
+        if(!releaseAll())return false;
         return bool(line>>target>>desktop.x>>desktop.y>>desktop.w>>desktop.h);
     }
     Box box;
@@ -163,6 +169,7 @@ bool run(std::istringstream& line){
     return true;
 }
 void process(const std::string& command){
+    if(releaseFailed&&command!="reset")return;
     std::istringstream line(command);
     static bool keyboardBlocked=false;
     const bool key=command.starts_with("key ");

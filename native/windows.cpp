@@ -204,7 +204,8 @@ bool mouse(Position location,std::string op,int a,int b){
         if(op=="cancel"){parked.pressed=nullptr;return true;}
         return parkedMouse(p,op,a,b);
     }
-    if(!SetCursorPos(p.x,p.y))return false;
+    // Cancellation must release at the current position, even if a warp is denied.
+    if(op!="cancel"&&!SetCursorPos(p.x,p.y))return false;
     if(op=="move")return true;
     INPUT i={};i.type=INPUT_MOUSE;
     if(op=="wheel"){
@@ -265,6 +266,7 @@ int main(int argc,char** argv){
     std::cout<<"available"<<std::endl;
     std::string line;
     while(std::getline(std::cin,line)){
+        if(line=="idle"){std::cout<<"idle"<<std::endl;continue;}
         if(line=="pulse"){
             // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, absent in older SDK headers.
             if(!timer)timer=CreateWaitableTimerExW(nullptr,nullptr,0x2,TIMER_MODIFY_STATE|SYNCHRONIZE);

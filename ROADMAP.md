@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Session lifecycle and input release
+
+- [x] Defer the workspace helper and emergency shortcut until authentication. Simulated lifecycle tests cover shutdown, stale helper output and unexpected termination. A native Mac check confirmed the idle acknowledgment. A C++ fixture checked rejected releases, including a persistent failure during a target change.
+- [x] Handle split native audio readiness lines and reject unrelated messages. Tested with simulated pipes.
+- [ ] Verify first pairing and reconnection on both physical machines, including the shortcut, off-desktop return and real speaker output. Resolve any [security detections](docs/security.md) before resuming desktop testing. No detection cause has been established.
+
 ## Packaged Wi-Fi measurement with sparse audio
 
 Both machines ran the same media code on the local network with disposable, pinned identities. Mac used the `2ebdbaa` package and Windows `de0cb07`. The first handshake failed. Both peers then verified the new identity and both logs ended in PASS. The 1920 × 1080 H.264 pattern ran simultaneously in both directions with `--av-test --pcm-test --background --measure`. Reported video metrics cover the last 60 valid samples. Frame totals and marker counts include startup.

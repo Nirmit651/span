@@ -100,6 +100,7 @@ process.on('uncaughtException', (error) => {
 app.whenReady().then(async () => {
   const link = new Link(await identity(), true)
   const control = new Control(link)
+  control.start()
   const b = control.bounds
   control.allow = true
   const finish = () =>

@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import type { WebContents } from 'electron'
 
@@ -36,7 +37,6 @@ export function appAudio(wc: WebContents, windowId: number) {
   ])
   const packets = new AudioPackets()
   let active = true
-  let ready = false
   function close() {
     if (!active) return
     active = false
@@ -54,12 +54,11 @@ export function appAudio(wc: WebContents, windowId: number) {
   child.on('exit', fail)
   child.stdin.on('error', () => {})
   child.stdout.on('error', fail)
-  child.stderr.on('error', fail)
-  child.stderr.on('data', (chunk) => {
-    if (active && !ready && chunk.toString().includes('ready')) {
-      clearTimeout(timeout)
-      ready = true
-    }
+  // Pipe chunks can split the native readiness line, including Windows CRLF.
+  const status = createInterface({ input: child.stderr, crlfDelay: Infinity })
+  status.on('error', fail)
+  status.on('line', (line) => {
+    if (line === 'ready') clearTimeout(timeout)
   })
   child.stdout.on('data', (chunk) => {
     // Separate stdout and stderr pipes can deliver PCM before the ready signal.

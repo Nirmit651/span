@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { Transfer } from '../src/files.ts'
 import { fileTarget } from '../src/drop.ts'
-import { app, BrowserWindow, ipcMain, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, nativeImage, screen } from 'electron'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -14,6 +17,7 @@ if (process.platform === 'darwin' && process.argv.includes('--check-receive'))
 app
   .whenReady()
   .then(async () => {
+    if (process.argv.includes('--receive-local')) return receiveLocal()
     if (process.argv.includes('--check-receive')) {
       await checkReceive()
       return app.exit(0)
@@ -285,4 +289,93 @@ async function checkReceive() {
   await esc('mouseUp', -12)
   assert.deepEqual(ops, ['cancel 5'])
   console.log('Verified drag acceptance, fresh movement, early release, replacement and Escape')
+}
+
+// Deliberately separate native windows. No discovery, OS input injection or file uploads.
+async function receiveLocal() {
+  const { x, y, width, height } = screen.getPrimaryDisplay().workArea
+  const left = x + Math.max(0, Math.floor((width - 940) / 2)),
+    top = y + Math.max(0, Math.floor((height - 350) / 2))
+  const source = new BrowserWindow({
+    x: left,
+    y: top,
+    width: 540,
+    height: 350,
+    show: false,
+    webPreferences: { preload: join(__dirname, 'preload.cjs') },
+  })
+  const target = new BrowserWindow({
+    x: left + 550,
+    y: top,
+    width: 390,
+    height: 350,
+    show: false,
+    webPreferences: { sandbox: true },
+  })
+  const wc = source.webContents
+  const bytes = readFileSync(join(__dirname, 'span.png'))
+  const icon = nativeImage.createFromBuffer(bytes).resize({ width: 18 })
+  const a: Transfer = new Transfer((_, p) => !!setTimeout(() => b.receive(p), 75))
+  const b: Transfer = new Transfer((_, p) => !!setTimeout(() => a.receive(p), 75))
+  const end = (code: number, message: string) => {
+    b.update = () => {}
+    a.cancel(false)
+    b.cancel(false)
+    console.log(message)
+    app.exit(code)
+  }
+  for (const w of [source, target]) {
+    w.webContents.on('will-navigate', (e) => e.preventDefault())
+    w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    w.on('close', () => end(1, 'Local test closed'))
+    w.removeMenu()
+  }
+  setTimeout(() => end(1, 'Local test timed out'), 300000)
+  a.error = b.error = () => end(1, 'Transfer failed')
+  b.update = () => {
+    wc.send('update', 'transfer', b.state())
+    if (b.mode) console.log('Transfer', b.mode)
+    else if (!a.mode) a.offerPng(bytes)
+  }
+  ipcMain.handle('call', ({ sender }, op, n) => {
+    if (sender !== wc || n !== b.state()?.offerNumber) return
+    if (op === 'accept') b.accept()
+    if (op === 'cancel') end(1, 'Transfer cancelled')
+  })
+  ipcMain.on('send', ({ sender }, op, n) => {
+    if (
+      sender !== wc ||
+      op !== 'out' ||
+      b.mode !== 'ready' ||
+      !source.isFocused() ||
+      n !== b.state()?.offerNumber
+    )
+      return
+    console.log('Starting native drag')
+    wc.startDrag({ file: b.paths[0], files: b.paths, icon })
+  })
+  await Promise.all([
+    source.loadFile(join(__dirname, 'desk.html')),
+    target.loadFile(join(__dirname, '../scripts/drop-test.html')),
+  ])
+  await wc.executeJavaScript(`{
+    for(const e of document.querySelectorAll('#pair, #devicesView, #settings, footer, .features, .actions, #copyFiles'))e.style.display='none'
+    for(const e of document.querySelectorAll('#workspace,#linked,#session'))e.hidden=false
+    document.title='Span · Local drag test'
+    document.querySelector('#status').textContent='Offline test'
+    document.querySelector('#session').textContent='Drag the image to the upload field. Keep holding while it loads.'
+  }`)
+  target.showInactive()
+  source.show()
+  a.offerPng(bytes)
+  console.log('Ready for a physical drag')
+  const result = await target.webContents.executeJavaScript(`new Promise(resolve=>{
+    const input=document.querySelector('input')
+    input.onchange=async()=>{
+      const file=input.files[0]
+      if(file?.name==='Span image.png'&&file.size===${bytes.length})resolve(new Uint8Array(await file.arrayBuffer()))
+    }
+  })`)
+  if (!bytes.equals(Buffer.from(result))) return end(1, 'Image bytes changed')
+  end(0, 'Verified native drop into a local file input with identical PNG bytes')
 }

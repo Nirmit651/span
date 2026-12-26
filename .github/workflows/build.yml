@@ -72,6 +72,9 @@ jobs:
         timeout-minutes: 2
       - run: npm run av
         timeout-minutes: 2
+      - name: Check playback marker controls offscreen
+        run: npx --no-install electron scripts/check-markers.cjs
+        timeout-minutes: 1
       - name: Verify PCM timing markers across quiet intervals
         run: npm run av -- --pcm-test --background
         timeout-minutes: 2

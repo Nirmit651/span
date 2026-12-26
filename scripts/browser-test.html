@@ -13,9 +13,18 @@
     video {
       display: block;
       width: 100%;
-      height: 68vh;
+      height: 62vh;
       object-fit: cover;
       cursor: pointer;
+    }
+    button {
+      cursor: pointer;
+      padding: 9px 16px;
+      border: 0;
+      border-radius: 9px;
+      font: 600 16px system-ui;
+      color: #063531;
+      background: #44cfb2;
     }
     output {
       display: block;
@@ -26,6 +35,7 @@
   <video muted autoplay playsinline></video>
   <output>Starting test</output>
   <p>Click the moving picture to pause or resume. Press Space to compare.</p>
+  <button type="button">Play 5 soft test beeps</button>
   <script>
     const video = document.querySelector('video')
     const statusLine = document.querySelector('output')
@@ -35,11 +45,63 @@
     const ctx = canvas.getContext('2d')
     let clicks = 0,
       keys = 0
+    const sound = document.querySelector('button')
+    let audio,
+      nextBeep,
+      flashUntil = 0,
+      count = 0
+    function stopBeeps() {
+      const old = audio
+      audio = undefined
+      flashUntil = count = 0
+      if (old) void old.close()
+      sound.textContent = 'Play 5 soft test beeps'
+    }
+    sound.onclick = async () => {
+      sound.blur()
+      if (audio) return stopBeeps()
+      if (video.paused) return
+      try {
+        const clock = (audio = new AudioContext())
+        nextBeep = Infinity
+        await clock.resume()
+        if (audio !== clock) return
+        sound.textContent = 'Stop test beeps'
+        nextBeep = performance.now() + 500
+      } catch {
+        stopBeeps()
+        sound.textContent = 'Audio unavailable · Retry'
+      }
+    }
+    function beep(t) {
+      if (!audio || video.paused || t < nextBeep) return
+      if (count === 5) return stopBeeps()
+      const start = audio.currentTime
+      const tone = audio.createOscillator()
+      const volume = audio.createGain()
+      tone.frequency.value = 750
+      volume.gain.setValueAtTime(0, start)
+      volume.gain.linearRampToValueAtTime(0.045, start + 0.005)
+      volume.gain.linearRampToValueAtTime(0, start + 0.12)
+      tone.connect(volume).connect(audio.destination)
+      tone.start(start)
+      tone.stop(start + 0.13)
+      flashUntil = t + 150
+      nextBeep = t + 1000
+      count++
+    }
     function paint(t) {
+      beep(t)
       ctx.fillStyle = '#0b8376'
       ctx.fillRect(0, 0, 960, 540)
       ctx.fillStyle = '#44cfb2'
       ctx.fillRect(430 + 320 * Math.sin(t / 500), 0, 100, 540)
+      if (t < flashUntil) {
+        ctx.fillStyle = 'white'
+        ctx.beginPath()
+        ctx.arc(480, 270, 44, 0, 2 * Math.PI)
+        ctx.fill()
+      }
       requestAnimationFrame(paint)
     }
     paint(0)
@@ -51,13 +113,22 @@
       if (video.paused) video.play().catch(() => (statusLine.textContent = 'Playback unavailable'))
       else video.pause()
     }
-    video.onplay = video.onpause = update
+    video.onplay = () => {
+      sound.disabled = false
+      update()
+    }
+    video.onpause = () => {
+      stopBeeps()
+      sound.disabled = true
+      update()
+    }
+    window.onpagehide = stopBeeps
     video.onclick = () => {
       clicks++
       toggle()
     }
     window.onkeydown = (event) => {
-      if (event.code !== 'Space' || event.repeat) return
+      if (event.code !== 'Space' || event.repeat || event.target === sound) return
       event.preventDefault()
       keys++
       toggle()

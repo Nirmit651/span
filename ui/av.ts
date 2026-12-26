@@ -78,7 +78,7 @@ export async function pulseSource(
 export async function observePulses(
   video: HTMLVideoElement,
   track: MediaStreamTrack,
-  report: (ms: number) => void,
+  report: (offset: { expected: number; observed: number }) => void,
   heard?: () => void,
 ) {
   const audio = clock()
@@ -92,6 +92,7 @@ export async function observePulses(
   canvas.width = canvas.height = 1
   const ctx = canvas.getContext('2d', { willReadFrequently: true })!
   let flash = -Infinity,
+    observed = -Infinity,
     tone = -Infinity,
     lit = false,
     loud = false,
@@ -99,7 +100,7 @@ export async function observePulses(
     videoId = -1
   function pair() {
     if (audioId === videoId && Math.abs(tone - flash) < 1000) {
-      report(Math.round(tone - flash))
+      report({ expected: Math.round(tone - flash), observed: Math.round(tone - observed) })
       tone = flash = -Infinity
     }
   }
@@ -121,6 +122,8 @@ export async function observePulses(
     const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data
     const on = Math.max(r, g, b) > 180
     if (on && !lit) {
+      // On startup the pixel can be read long after the callback's predicted display time.
+      observed = performance.now()
       flash = m.expectedDisplayTime
       videoId = Math.min(r, g, b) > 180 ? 3 : r > 180 ? 0 : g > 180 ? 1 : 2
       pair()

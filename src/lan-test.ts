@@ -8,6 +8,7 @@ import { command, directSDP } from './input.ts'
 import {
   avTest,
   videoOnly,
+  logMarker,
   mac,
   mediaPanel,
   panel,
@@ -268,7 +269,7 @@ export async function lanTest() {
     if (op === 'metrics' && avTest && sender === tx.wc)
       console.log('Synthetic sender generated / encoded', data.generated, data.frames)
     if (op === 'offset' && sender === rx.wc && avTest) {
-      console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
+      logMarker(++pulses, data)
       complete()
     }
     if (op === 'metrics' && sender === rx.wc) {

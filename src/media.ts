@@ -170,6 +170,11 @@ export function mediaPanel(
   return { w, wc, start, signal, sender, port }
 }
 
+export function logMarker(index: number, offset: { expected: number; observed: number }) {
+  console.log('Decoded marker', index, 'audio minus video (ms)', offset.expected)
+  console.log('Observed marker', index, 'audio minus flash (ms)', offset.observed)
+}
+
 export async function smoke(native: boolean) {
   if (listenTest && (backgroundTest || videoOnly || switchTest || measureAv))
     throw Error('Run the listening check on its own with npm run av -- --listen-test')
@@ -486,7 +491,7 @@ export async function smoke(native: boolean) {
     )
       return finish(1, 'Received a tone after app sound stopped')
     if (avTest && sender === client.wc && op === 'offset') {
-      console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
+      logMarker(++pulses, data)
       return checkPlayback()
     }
     if (op === 'ready') {

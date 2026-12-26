@@ -86,8 +86,8 @@ pc.ontrack = (event) => {
     void observePulses(
       video,
       event.track,
-      (ms) => {
-        if (!listenTest || (!video.muted && !video.paused)) send('offset', ms)
+      (offset) => {
+        if (!listenTest || (!video.muted && !video.paused)) send('offset', offset)
       },
       () => send('tone'),
     ).catch(() => stop('Audio probe unavailable'))

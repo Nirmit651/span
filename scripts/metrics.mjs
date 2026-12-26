@@ -2,11 +2,14 @@
 import { createInterface } from 'node:readline'
 
 const samples = [],
-  offsets = []
+  offsets = [],
+  observations = []
 for await (const line of createInterface({ input: process.stdin })) {
   if (line.includes('Verified movement in peer video')) break
   const marker = /^Decoded marker \d+ audio minus video \(ms\) (-?\d+)$/.exec(line)
   if (marker) offsets.push(Number(marker[1]))
+  const observed = /^Observed marker \d+ audio minus flash \(ms\) (-?\d+)$/.exec(line)
+  if (observed) observations.push(Number(observed[1]))
   if (!line.startsWith('{')) continue
   const row = JSON.parse(line)
   if (row.frames > 10 && row.response === 0 && row.pattern >= 0) samples.push(row)
@@ -40,16 +43,19 @@ for (const field of [
   'audioBufferMs',
 ])
   summary[field] = stats(rows.map((row) => row[field]))
-if (offsets.length) {
-  summary.audioMinusVideoMs = {
-    ...stats(offsets),
-    first: offsets[0],
-    last: offsets.at(-1),
-    min: Math.min(...offsets),
-    max: Math.max(...offsets),
-    absoluteP95: stats(offsets.map(Math.abs)).p95,
+function timing(values) {
+  if (!values.length) return
+  return {
+    ...stats(values),
+    first: values[0],
+    last: values.at(-1),
+    min: Math.min(...values),
+    max: Math.max(...values),
+    absoluteP95: stats(values.map(Math.abs)).p95,
   }
 }
+summary.audioMinusVideoMs = timing(offsets)
+summary.audioMinusObservedFlashMs = timing(observations)
 console.log(
   JSON.stringify(
     {

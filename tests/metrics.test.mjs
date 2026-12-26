@@ -26,6 +26,8 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
     ...[-470, -10, 20, 30, 55].map(
       (n, i) => 'Decoded marker ' + (i + 1) + ' audio minus video (ms) ' + n,
     ),
+    'Observed marker 1 audio minus flash (ms) -25',
+    'Observed marker 2 audio minus flash (ms) 61',
   ].join('\r\n')
   const result = spawnSync(process.execPath, ['scripts/metrics.mjs'], { input, encoding: 'utf8' })
   assert.equal(result.status, 0, result.stderr)
@@ -42,6 +44,8 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
   assert.ok(!('audioJitterMs' in summary))
   assert.ok(!('audioBufferMs' in summary))
   assert.deepEqual(summary.fps, { n: 60, median: 60, p95: 60 })
+  assert.equal(summary.audioMinusObservedFlashMs.first, -25)
+  assert.equal(summary.audioMinusObservedFlashMs.absoluteP95, 61)
   assert.deepEqual(summary.audioMinusVideoMs, {
     n: 5,
     median: 20,

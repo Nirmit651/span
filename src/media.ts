@@ -37,6 +37,7 @@ if (
 )
   throw Error('Use --video-only with --av-test and no audio options')
 const measureAv = avTest && process.argv.includes('--measure')
+const switchTest = avTest && process.argv.includes('--switch-test')
 const backgroundTest = avTest && process.argv.includes('--background')
 if (mac && backgroundTest) app.setActivationPolicy('prohibited')
 export function resources() {
@@ -117,7 +118,6 @@ export function mediaPanel(
   audio = false,
   synthetic = false,
   position?: Electron.Rectangle,
-  applicationAudio = false,
 ) {
   const sender = !!source || synthetic
   // Separate fixed ports also let a single host run the sender/receiver diagnostics.
@@ -152,7 +152,8 @@ export function mediaPanel(
     wc.send('update', 'start', {
       sender,
       audio,
-      applicationAudio,
+      allowAppSound: (!!source && !audio) || (synthetic && switchTest),
+      switchTest,
       synthetic,
       avTest,
       videoOnly,
@@ -169,6 +170,11 @@ export function mediaPanel(
 export async function smoke(native: boolean) {
   if (avTest && (native || process.argv.includes('--frame-test')))
     throw Error('Use --av-test by itself')
+  const checkResume = process.argv.includes('--resume-test')
+  if (switchTest && (videoOnly || measureAv || process.argv.includes('--delay-audio')))
+    throw Error('Use --switch-test with --av-test alone or --background')
+  if (checkResume && (!videoOnly || measureAv))
+    throw Error('Use --resume-test with --av-test --video-only')
   const checkParking = process.argv.includes('--park-test')
   const frame = process.argv.includes('--frame-test')
   const input = process.argv.includes('--check-input')
@@ -294,6 +300,7 @@ export async function smoke(native: boolean) {
     })
   a.onData = (p) => {
     if (p.op === 'signal') return host.signal(p.data)
+    if (checkResume && p.op === 'pause') return host.wc.send('update', 'pause', p.data)
     const activation = frame && p.op === 'input' && p.data.type === 'down' && client.w.isFocused()
     if (!helper || (!fixture.isFocused() && !activation)) return finish(1, 'Fixture lost focus')
     const cmd =
@@ -311,15 +318,61 @@ export async function smoke(native: boolean) {
     pulses = 0,
     min = Infinity,
     max = -Infinity
+  let resume: 'playing' | 'paused' | 'restoring' | 'resumed' = 'playing'
+  let pausedFrames = 0,
+    stableSamples = 0,
+    suspended = false
+  function pause(value: boolean) {
+    client.wc.send('update', 'viewerPaused', value)
+    b.send('pause', value)
+  }
+  let audioPhase: 'silent' | 'on' | 'off' | 'restart' = 'silent'
+  let previousPackets = 0
+  function switchSound(enabled: boolean, version: number) {
+    host.wc.send('update', 'appSound', { enabled, version })
+    samples = pulses = 0
+    min = Infinity
+    max = -Infinity
+  }
   // The last marker can arrive after the final one-second stats sample.
   function checkPlayback() {
     if (samples < (measureAv ? 65 : 4) || max - min <= 3 || testingInput) return
+    if (switchTest) {
+      if (audioPhase === 'silent') {
+        stage = 'starting app sound on the existing video'
+        audioPhase = 'on'
+        return switchSound(true, 1)
+      }
+      if (audioPhase === 'on' && pulses >= 2) {
+        stage = 'checking for silence while video continues'
+        audioPhase = 'off'
+        return switchSound(false, 2)
+      }
+      if (audioPhase === 'off') {
+        if (stableSamples < 3) return
+        stage = 'restarting app sound'
+        audioPhase = 'restart'
+        return switchSound(true, 3)
+      }
+    }
     const required = measureAv ? 50 : 5
     if (avTest && !videoOnly && pulses < required) {
       stage = 'matching audio and video markers (' + pulses + '/' + required + ')'
       return
     }
     if (!presented) return finish(1, 'Missing first displayed frame notification')
+    if (switchTest)
+      return finish(0, 'Verified silent start, audio on, off and restart with moving video')
+    if (checkResume && resume === 'playing') {
+      stage = 'waiting for video to pause'
+      resume = 'paused'
+      pause(true)
+      return
+    }
+    if (checkResume) {
+      if (resume !== 'resumed') return
+      return finish(0, 'Verified video suspension, fresh-frame recovery and resumed movement')
+    }
     if (checkParking && helper) {
       if (placement === 'initial') {
         placement = 'moving'
@@ -399,7 +452,20 @@ export async function smoke(native: boolean) {
       return
     }
     const local = sender === host.wc ? host : client
+    if (checkResume && op === 'interrupted' && sender === client.wc) {
+      if (data === true && resume === 'paused') suspended = true
+      else if (data === false && resume === 'restoring') resume = 'resumed'
+      else return finish(1, 'Unexpected viewer input state during pause')
+    }
     if (op === 'presented' && sender === client.wc) presented = true
+    if (
+      switchTest &&
+      op === 'tone' &&
+      sender === client.wc &&
+      audioPhase === 'off' &&
+      stableSamples >= 1
+    )
+      return finish(1, 'Received a tone after app sound stopped')
     if (avTest && sender === client.wc && op === 'offset') {
       console.log('Decoded marker', ++pulses, 'audio minus video (ms)', data)
       return checkPlayback()
@@ -421,6 +487,7 @@ export async function smoke(native: boolean) {
       if (checkParking) (local === host ? client : host).signal(data)
       else (local === host ? a : b).send('signal', data)
     }
+    if (op === 'audioUnavailable' && switchTest) return finish(1, 'Audio switch failed')
     if (op === 'stop') finish(1, data || 'Stopped')
     if (op === 'metrics') {
       console.log(
@@ -432,7 +499,26 @@ export async function smoke(native: boolean) {
         }),
       )
       if (videoOnly && data.audioPackets !== undefined) return finish(1, 'Unexpected audio track')
+      if (switchTest && local === client) {
+        const packets = data.audioPackets ?? 0
+        if (audioPhase === 'silent' && packets) return finish(1, 'Audio sent before opt-in')
+        if (audioPhase === 'off') stableSamples = packets > previousPackets ? stableSamples + 1 : 0
+        previousPackets = packets
+      }
       if (placement === 'moving' || placement === 'returning') return
+      if (checkResume && local === client && resume === 'paused') {
+        stableSamples = data.frames === pausedFrames ? stableSamples + 1 : 0
+        pausedFrames = data.frames
+        if (!suspended || stableSamples < 5) return
+        stage = 'waiting for fresh pictures after a five-second pause'
+        resume = 'restoring'
+        samples = 0
+        min = Infinity
+        max = -Infinity
+        pause(false)
+        return
+      }
+      if (checkResume && resume === 'restoring') return
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)
         max = Math.max(max, data.pattern)

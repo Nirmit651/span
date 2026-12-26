@@ -1,5 +1,5 @@
 import { playoutTimes } from '../src/playout.ts'
-import { appTrack } from './app-audio.ts'
+import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
 import { directSDP, KeyState, locate, viewerPointer, type Action } from '../src/input.ts'
@@ -11,7 +11,14 @@ const pc = new RTCPeerConnection({ iceServers: [], bundlePolicy: 'max-bundle' })
 let stream: MediaStream | undefined,
   sender = false,
   started = false
-let capturedAudio: Awaited<ReturnType<typeof appTrack>> | undefined
+let capturedAudio: ReturnType<typeof appSoundSender> | undefined
+let testSoundVersion = 0
+let lastAudioPackets = 0
+let remoteAudio: MediaStreamTrack | undefined
+let soundActive = true
+let pictureReady = false
+let minimized = false
+let videoSender: RTCRtpSender | undefined
 let verifyPattern = false
 let avTest = false
 let generated = 0
@@ -23,17 +30,17 @@ let message = 'Connecting…'
 const access = document.getElementById('access')!
 function updateViewer() {
   const waiting = recovery.waiting
-  controlEnabled = granted && !waiting && !hiddenSource
-  if (!controlEnabled) keyboard.held.clear()
+  controlEnabled = pictureReady && granted && !waiting && !hiddenSource
+  if (!controlEnabled) keyboard.reset()
   access.textContent = controlEnabled
     ? blocked
       ? 'Click to refocus or return window'
       : 'Control enabled'
     : 'View only'
-  stats.textContent = waiting
-    ? 'Reconnecting video…'
-    : hiddenSource
-      ? 'Restore the original on the Mac'
+  stats.textContent = hiddenSource
+    ? 'Restore the original on the Mac'
+    : waiting
+      ? 'Waiting for live video…'
       : message
 }
 function notice(s: string) {
@@ -55,7 +62,12 @@ let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
 function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
-  recovery.frame()
+  recovery.frame(m.receiveTime ?? m.presentationTime)
+  if (!pictureReady && !recovery.waiting) {
+    pictureReady = true
+    updateViewer()
+    send('presented')
+  }
   latency =
     m.captureTime !== undefined && m.expectedDisplayTime >= m.captureTime
       ? Math.round(m.expectedDisplayTime - m.captureTime)
@@ -63,7 +75,6 @@ function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
   video.requestVideoFrameCallback(measureFrame)
 }
 video.requestVideoFrameCallback(measureFrame)
-video.requestVideoFrameCallback(() => send('presented'))
 const stop = (reason = '') => send('stop', reason)
 document.getElementById('stop')!.onclick = () => stop()
 pc.onconnectionstatechange = () => {
@@ -71,10 +82,13 @@ pc.onconnectionstatechange = () => {
 }
 pc.ontrack = (event) => {
   if (avTest && event.track.kind === 'audio')
-    void observePulses(video, event.track, (ms) => send('offset', ms)).catch(() =>
-      stop('Audio probe unavailable'),
-    )
-  if (event.track.kind === 'audio' && !avTest) sound(event.track)
+    void observePulses(
+      video,
+      event.track,
+      (ms) => send('offset', ms),
+      () => send('tone'),
+    ).catch(() => stop('Audio probe unavailable'))
+  if (event.track.kind === 'audio' && !avTest) remoteAudio = event.track
   if (video.srcObject === event.streams[0]) return
   video.srcObject = event.streams[0]
   video.onplaying = () => {
@@ -118,7 +132,13 @@ async function start(data: any) {
       stream = canvas.captureStream(0)
       const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
       const pulse = avTest
-        ? await pulseSource(stream, data.delayMs, data.pcmTest, data.videoOnly)
+        ? await pulseSource(
+            stream,
+            data.delayMs,
+            data.pcmTest,
+            data.videoOnly,
+            data.switchTest ? (bytes) => capturedAudio?.write(testSoundVersion, bytes) : undefined,
+          )
         : undefined
       let next = performance.now()
       const draw = () => {
@@ -143,15 +163,6 @@ async function start(data: any) {
         audio: data.audio,
       })
     }
-    if (data.applicationAudio) {
-      try {
-        capturedAudio = await appTrack()
-        stream.addTrack(capturedAudio.track)
-        send('appAudio')
-      } catch {
-        send('audioUnavailable')
-      }
-    }
     if (data.audio && !stream.getAudioTracks().length) send('audioUnavailable')
     for (const track of stream.getTracks()) {
       track.onended = () =>
@@ -159,6 +170,7 @@ async function start(data: any) {
       if (track.kind === 'video') track.contentHint = 'detail'
       const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
       if (track.kind === 'video') {
+        videoSender = tx.sender
         const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
         if (codecs.some((c) => c.mimeType === 'video/H264'))
           tx.setCodecPreferences(
@@ -168,31 +180,49 @@ async function start(data: any) {
           )
       }
     }
+    if (data.allowAppSound) {
+      const tx = pc.addTransceiver('audio', { direction: 'sendonly', streams: [stream] })
+      capturedAudio = appSoundSender(tx.sender)
+    }
     await negotiate()
   }
 }
 listen(async (op, data) => {
   try {
     if (op === 'pcm' && sender) {
-      capturedAudio?.write(data)
-      send('audioAck')
+      capturedAudio?.write(data.version, data.bytes)
+      send('audioAck', data.version)
       return
     }
-    if (op === 'audioFailed') {
-      capturedAudio?.close()
-      capturedAudio = undefined
-      send('audioUnavailable')
+    if (op === 'audioFailed') send('audioUnavailable', data)
+    if (op === 'appSound' && sender) {
+      try {
+        if (!capturedAudio) throw Error()
+        if (await capturedAudio.set(data.version, data.enabled)) {
+          if (avTest) testSoundVersion = data.version
+          else send('appAudio', data.version)
+        }
+      } catch {
+        send('audioUnavailable', data.version)
+      }
+    }
+    if (op === 'soundActive' && !sender) {
+      soundActive = data === true
+      if (!soundActive) sound()
     }
     if (op === 'returnHint')
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
     if (op === 'verifyPattern') verifyPattern = true
     if (
+      op === 'viewerPaused' ||
       op === 'sourceHidden' ||
       op === 'senderInterrupted' ||
       op === 'access' ||
       op === 'keyboardBlocked'
     ) {
       if (op === 'sourceHidden') hiddenSource = data === true
+      if (op === 'viewerPaused') minimized = data === true
+      if (!sender) recovery.visibility(hiddenSource || minimized)
       if (op === 'senderInterrupted' && !sender) recovery.senderInterrupted(data === true)
       if (op === 'keyboardBlocked') blocked = data === true
       if (op === 'access') {
@@ -210,9 +240,12 @@ listen(async (op, data) => {
       await pc.setRemoteDescription(data)
       if (!sender) await negotiate()
     }
-    if (op === 'pause') for (const t of stream?.getVideoTracks() ?? []) t.enabled = !data
+    // Detach video only. Disabling a track would transmit black frames during the pause.
+    if (op === 'pause' && videoSender && stream)
+      await videoSender.replaceTrack(data ? null : stream.getVideoTracks()[0])
     if (op === 'end') {
       recovery.close()
+      capturedAudio?.close()
       stream?.getTracks().forEach((t) => t.stop())
       pc.close()
     }
@@ -256,6 +289,8 @@ setInterval(async () => {
         if (target !== undefined) metric.videoTargetMs = target
         if (decode !== undefined) metric.decodeMs = decode
       } else if (r.kind === 'audio') {
+        if (soundActive && remoteAudio && r.packetsReceived > lastAudioPackets) sound(remoteAudio)
+        lastAudioPackets = r.packetsReceived
         const { buffer } = audioTimes(r)
         if (buffer !== undefined) metric.audioBufferMs = buffer
       }
@@ -317,7 +352,7 @@ video.onwheel = (e) => {
 video.oncontextmenu = (e) => e.preventDefault()
 const keyboard = new KeyState()
 function resetInput() {
-  keyboard.held.clear()
+  keyboard.reset()
   input({ type: 'reset' })
 }
 window.onblur = video.onpointercancel = resetInput

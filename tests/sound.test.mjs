@@ -54,10 +54,26 @@ async function viewer(t) {
       else delete globalThis[name]
     })
   }
-  viewerSound(video, (s) => notices.push(s))(track)
+  const attach = viewerSound(video, (s) => notices.push(s))
+  attach(track)
   await settle()
-  return { video, sound, speaker, devices, track, notices }
+  return { video, sound, speaker, devices, track, notices, attach }
 }
+
+test('pausing app sound hides controls and preserves viewer mute on restart', async (t) => {
+  const { video, sound, speaker, track, notices, attach } = await viewer(t)
+  sound.onclick()
+  attach()
+  assert.equal(sound.hidden, true)
+  assert.equal(speaker.hidden, true)
+  attach(track)
+  await settle()
+  assert.equal(sound.hidden, false)
+  assert.equal(speaker.hidden, false)
+  assert.equal(video.muted, true)
+  assert.equal(sound.textContent, 'Unmute')
+  assert.deepEqual(notices, [])
+})
 
 test('speaker picker excludes inputs and mutes before falling back on unplug', async (t) => {
   const { video, sound, speaker, devices, notices } = await viewer(t)

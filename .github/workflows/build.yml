@@ -78,8 +78,11 @@ jobs:
       - name: Verify PCM timing markers across quiet intervals
         run: npm run av -- --pcm-test --background
         timeout-minutes: 2
-      - name: Verify video-only playback without an audio track
-        run: npm run av -- --video-only --background
+      - name: Verify video pause and fresh-frame recovery without an audio track
+        run: npm run av -- --video-only --background --resume-test
+        timeout-minutes: 2
+      - name: Start, stop and restart synthetic app sound during a live share
+        run: npm run av -- --switch-test --background
         timeout-minutes: 2
       - name: Round-trip text and image data on the disposable system clipboard
         run: npm run smoke -- --clipboard-test

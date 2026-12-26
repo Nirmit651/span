@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Live shares and edge images
+
+- [x] Mac offscreen TLS and WebRTC tests paused video for five stable frame-count samples, then observed a fresh frame and moving video. Automated tests also cover an interrupted connection while minimized and key repeats after focus loss.
+- [x] Switch app sound during an existing share. In a Mac loopback trial, detaching audio between requests produced a 440 ms audio lead by the fifth marker after restart. Keeping the clock running with silence produced offsets of +198, +46, +51, +51 and +55 ms after restart. These are software measurements with synthetic audio.
+- [x] The Mac edge target delivered an embedded 8 × 8 PNG byte for byte through the preload bridge. The test used a synthetic browser drop with no filesystem path.
+- [ ] Verify the controls during actual window minimization, audio capture and output on the physical pair. Repeat a browser image drop at the edge in both directions. A separate receiving gesture is still required.
+
 ## Session lifecycle and input release
 
 - [x] Defer the workspace helper and emergency shortcut until authentication. Simulated lifecycle tests cover shutdown, stale helper output and unexpected termination. A native Mac check confirmed the idle acknowledgment. A C++ fixture checked rejected releases, including a persistent failure during a target change.

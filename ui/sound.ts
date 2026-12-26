@@ -67,23 +67,26 @@ export function viewerSound(video: HTMLVideoElement, notice: (s: string) => void
       if (running && id === version) void list()
     }
   }
-  return (track: MediaStreamTrack) => {
-    if (running) return
+  let current: MediaStreamTrack | undefined
+  function end(event?: Event) {
+    if (!running) return
+    running = false
+    version++
+    current?.removeEventListener('ended', end)
+    current = undefined
+    navigator.mediaDevices.removeEventListener('devicechange', list)
+    sound.hidden = speaker.hidden = true
+    if (event) notice('Audio ended. Video is still connected.')
+  }
+  return (track?: MediaStreamTrack) => {
+    if (!track) return end()
+    if (running || track.readyState === 'ended') return
+    current = track
     running = true
     sound.hidden = false
     label()
     navigator.mediaDevices.addEventListener('devicechange', list)
+    track.addEventListener('ended', end, { once: true })
     void list()
-    track.addEventListener(
-      'ended',
-      () => {
-        running = false
-        version++
-        navigator.mediaDevices.removeEventListener('devicechange', list)
-        sound.hidden = speaker.hidden = true
-        notice('Audio ended. Video is still connected.')
-      },
-      { once: true },
-    )
   }
 }

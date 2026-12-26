@@ -30,7 +30,7 @@ export class AudioPackets {
 
 // Only the locally selected window ID can reach the capture process. There
 // is no "try system audio instead" path on capture failure.
-export function appAudio(wc: WebContents, windowId: number) {
+export function appAudio(wc: WebContents, windowId: number, version: number) {
   const child = spawn(join(__dirname, process.platform === 'darwin' ? 'input' : 'input.exe'), [
     '--app-audio',
     String(windowId),
@@ -47,7 +47,7 @@ export function appAudio(wc: WebContents, windowId: number) {
   function fail() {
     if (!active) return
     close()
-    if (!wc.isDestroyed()) wc.send('update', 'audioFailed')
+    if (!wc.isDestroyed()) wc.send('update', 'audioFailed', version)
   }
   const timeout = setTimeout(fail, 6000)
   child.on('error', fail)
@@ -63,7 +63,7 @@ export function appAudio(wc: WebContents, windowId: number) {
   child.stdout.on('data', (chunk) => {
     // Separate stdout and stderr pipes can deliver PCM before the ready signal.
     if (active && !wc.isDestroyed())
-      packets.push(chunk, (b) => wc.send('update', 'pcm', new Uint8Array(b)))
+      packets.push(chunk, (b) => wc.send('update', 'pcm', { version, bytes: new Uint8Array(b) }))
   })
   return { close, ack: () => packets.ack() }
 }

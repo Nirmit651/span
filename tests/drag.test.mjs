@@ -1,6 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { FileEdge, WindowDrag, viewerBounds } from '../src/drag.ts'
+import { embeddedPng } from '../ui/image.ts'
+
+test('only read bounded, embedded PNGs and tolerate cancelled drops', async () => {
+  let reads = 0
+  const read = () => {
+    reads++
+  }
+  const png = { type: 'image/png', size: 1, arrayBuffer: read }
+  for (const override of [
+    { size: 3900001 },
+    { size: 0 },
+    { type: 'text/uri-list' },
+    { type: 'image/svg+xml' },
+  ])
+    assert.equal(await embeddedPng({ ...png, ...override }), undefined)
+  assert.equal(reads, 0)
+  assert.equal(
+    await embeddedPng({
+      ...png,
+      arrayBuffer: async () => {
+        throw Error('Cancelled')
+      },
+    }),
+    undefined,
+  )
+  const bytes = Uint8Array.of(137, 80, 78, 71)
+  assert.deepEqual(await embeddedPng(new File([bytes], 'test.png', { type: 'image/png' })), bytes)
+})
 
 const bounds = { x: -1000, y: 0, width: 1000, height: 800 }
 const remote = { width: 600, height: 400, side: 'left', scale: 1, alignment: 'center' }

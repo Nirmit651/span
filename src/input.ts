@@ -149,13 +149,22 @@ export function keyboardCode(e: Pick<KeyboardEvent, 'code' | 'key'>) {
 // A viewer can gain focus mid-shortcut. The first event then has flags but no modifier keydown.
 export class KeyState {
   held = new Set<string>()
+  private pressed = new Set<string>()
+  reset() {
+    this.held.clear()
+    this.pressed.clear()
+  }
   handle(
-    e: Pick<KeyboardEvent, 'type' | 'code' | 'key' | keyof typeof modifiers>,
+    e: Pick<KeyboardEvent, 'type' | 'code' | 'key' | keyof typeof modifiers | 'repeat'>,
     emit: (a: Action) => void,
   ) {
     const down = e.type === 'keydown'
     const code = keyboardCode(e).replace(/^(Control|Meta|Alt|Shift)Right$/, '$1Left')
-    if (!code) return
+    if (!codes.includes(code)) return
+    // A key held through blur or a pause must be pressed again before it can repeat.
+    if (down && e.repeat && !this.pressed.has(code)) return
+    if (down) this.pressed.add(code)
+    else this.pressed.delete(code)
     const key = (code: string, down: boolean) => emit({ type: 'key', code, down })
     const temporary: string[] = []
     for (const prop of Object.keys(modifiers) as (keyof typeof modifiers)[]) {

@@ -421,3 +421,20 @@ test('TLS file delivery in both directions preserves bytes with interleaved cont
   }
   assert.deepEqual(readFileSync(path), bytes)
 })
+
+test('a held key cannot repeat into a restored or newly focused viewer', () => {
+  const k = new KeyState()
+  const keys = []
+  const press = (repeat) =>
+    k.handle({ type: 'keydown', code: 'ArrowRight', repeat }, (a) => keys.push(a))
+  press(true)
+  assert.equal(keys.length, 0)
+  press(false)
+  press(true)
+  assert.equal(keys.length, 2)
+  k.reset()
+  press(true)
+  assert.equal(keys.length, 2)
+  press(false)
+  assert.equal(keys.length, 3)
+})

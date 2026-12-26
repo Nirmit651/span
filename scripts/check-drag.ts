@@ -80,10 +80,26 @@ app
       sample(start, 1)
       sample(edge, 1)
       assert.ok(target.accepts(wc))
+      // A browser can supply embedded image bytes with no filesystem path.
+      const png = nativeImage
+        .createFromPath(join(__dirname, 'span.png'))
+        .resize({ width: 8 })
+        .toPNG()
+      const dropped = once(ipcMain, 'drop', { signal: AbortSignal.timeout(3000) })
+      await wc.executeJavaScript(`(() => {
+        const dataTransfer = new DataTransfer()
+        const bytes = Uint8Array.from(atob('${png.toString('base64')}'), c => c.charCodeAt(0))
+        dataTransfer.items.add(new File([bytes], 'embedded.png', {type:'image/png'}))
+        window.dispatchEvent(new DragEvent('drop', {dataTransfer, cancelable:true}))
+      })()`)
+      const [event, paths, image] = await dropped
+      assert.ok(target.accepts(event.sender))
+      assert.deepEqual(paths, [])
+      assert.deepEqual(Buffer.from(image), png)
       sample(start, 1)
       assert.equal(target.accepts(wc), false)
       console.log(
-        'Verified file target visibility, release grace period and immediate cancellation',
+        'Verified file target visibility, release grace period, embedded PNG bytes and immediate cancellation',
       )
       app.exit(0)
       return

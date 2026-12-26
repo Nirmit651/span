@@ -77,7 +77,7 @@ test('audio accepts a fragmented readiness line and rejects a misleading substri
   const spawn = mockHelper(t)
   const { appAudio } = await import('../src/audio.ts')
   const wc = { isDestroyed: () => false, send: t.mock.fn() }
-  const pipe = appAudio(wc, 11)
+  const pipe = appAudio(wc, 11, 1)
   const first = spawn.calls[0].result
   first.stderr.write('re')
   first.stderr.write('ady\r')
@@ -86,8 +86,11 @@ test('audio accepts a fragmented readiness line and rejects a misleading substri
   assert.equal(wc.send.mock.callCount(), 0)
   assert.equal(first.kill.mock.callCount(), 0)
   pipe.close()
-  appAudio(wc, 12)
+  appAudio(wc, 12, 2)
+  first.stdout.write(Buffer.alloc(3840))
+  first.emit('exit', 0)
+  assert.equal(wc.send.mock.callCount(), 0)
   spawn.calls[1].result.stderr.write('not ready\n')
   t.mock.timers.tick(6100)
-  assert.deepEqual(wc.send.mock.calls[0].arguments, ['update', 'audioFailed'])
+  assert.deepEqual(wc.send.mock.calls[0].arguments, ['update', 'audioFailed', 2])
 })

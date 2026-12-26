@@ -1,6 +1,71 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AudioPackets, audioMode } from '../src/audio.ts'
+import { appSoundSender } from '../ui/app-audio.ts'
+
+function audioFixture(t) {
+  const track = { enabled: true }
+  const pipe = { track, write: t.mock.fn(), clear: t.mock.fn(), close: t.mock.fn() }
+  const sender = { replaceTrack: t.mock.fn(async () => {}) }
+  return { pipe, sender }
+}
+
+test('sound switches keep one clock, discard queued audio and reject stale packets', async (t) => {
+  const { pipe, sender } = audioFixture(t)
+  const audio = appSoundSender(sender, async () => pipe)
+  assert.equal(sender.replaceTrack.mock.callCount(), 0)
+  assert.equal(await audio.set(1, true), true)
+  audio.write(1, 'first')
+  assert.equal(await audio.set(2, false), false)
+  assert.equal(pipe.track.enabled, false)
+  assert.equal(pipe.clear.mock.callCount(), 1)
+  audio.write(2, 'disabled')
+  assert.equal(await audio.set(1, true), false)
+  assert.equal(await audio.set(3, true), true)
+  assert.equal(pipe.track.enabled, true)
+  audio.write(1, 'late')
+  audio.write(3, 'second')
+  audio.close()
+  audio.write(3, 'ended')
+  assert.equal(await audio.set(4, true), false)
+  assert.deepEqual(
+    pipe.write.mock.calls.map((c) => c.arguments[0]),
+    ['first', 'second'],
+  )
+  assert.equal(sender.replaceTrack.mock.callCount(), 1)
+  assert.equal(pipe.close.mock.callCount(), 1)
+})
+
+test('stopping while audio starts cannot reactivate capture', async (t) => {
+  for (const duringAttach of [false, true]) {
+    const { pipe, sender } = audioFixture(t)
+    const pending = Promise.withResolvers()
+    if (duringAttach) sender.replaceTrack = () => pending.promise
+    const audio = appSoundSender(sender, async () => (duringAttach ? pipe : pending.promise))
+    const starting = audio.set(1, true)
+    await Promise.resolve()
+    await audio.set(2, false)
+    pending.resolve(pipe)
+    assert.equal(await starting, false)
+    assert.equal(pipe.close.mock.callCount(), 1)
+    if (!duringAttach) assert.equal(sender.replaceTrack.mock.callCount(), 0)
+  }
+})
+
+test('a failed audio attachment disposes of its graph and permits a fresh attempt', async (t) => {
+  const { pipe, sender } = audioFixture(t)
+  const next = audioFixture(t).pipe
+  const attempts = [pipe, next]
+  sender.replaceTrack.mock.mockImplementationOnce(async () => {
+    throw Error('Unavailable')
+  })
+  const audio = appSoundSender(sender, async () => attempts.shift())
+  await assert.rejects(audio.set(1, true), /Unavailable/)
+  assert.equal(pipe.close.mock.callCount(), 1)
+  assert.equal(await audio.set(2, true), true)
+  audio.close()
+  assert.equal(next.close.mock.callCount(), 1)
+})
 test('app capture never escalates to system capture on unknown or stale input', () => {
   for (const value of [undefined, true, 'all', 'app', {}, 'local'])
     assert.equal(audioMode(value), 'local')

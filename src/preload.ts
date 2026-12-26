@@ -5,6 +5,7 @@ const api = {
   listen: (handle: (op: string, data: any) => void) =>
     ipcRenderer.on('update', (_, op, data) => handle(op, data)),
   pathsAvailable: (file: File) => !!webUtils.getPathForFile(file),
+  dropPng: (bytes?: Uint8Array) => ipcRenderer.send('drop', [], bytes),
   drop: (files: File[]) =>
     ipcRenderer.send(
       'drop',

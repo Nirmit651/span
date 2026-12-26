@@ -1,5 +1,6 @@
 import { diagram, vertical, placement, type Layout } from '../src/layout.ts'
 import { opposite, type Side } from '../src/input.ts'
+import { embeddedPng } from './image.ts'
 const $ = (id: string) => document.getElementById(id)!
 const label = (id: string, text: string) => ($(id).textContent = text)
 const hide = (id: string, hidden: boolean) => ($(id).hidden = hidden)
@@ -80,6 +81,7 @@ $('forget').onclick = () => {
 let code = '',
   displayKey = '',
   devicesKey = '',
+  soundSession = '',
   active = false,
   sending = false,
   online = false
@@ -265,6 +267,10 @@ function render(s: any) {
       ' edge' +
       (active ? ' (paused during window sharing)' : ' until disconnect'),
   )
+  soundSession = s.soundSession || ''
+  hide('appSoundRow', !sending || !soundSession)
+  field('appSound').checked = !!s.soundEnabled
+  field('appSound').disabled = s.sourceHidden && !s.soundEnabled
   hide('parkRow', !sending)
   if (sending) {
     field('input').checked = s.input
@@ -414,6 +420,10 @@ for (const id of ['offerFiles', 'browse'])
 $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip', 'fileDrag'])
   $(id).onchange = () => call(id, field(id).checked)
+$('appSound').onchange = () => {
+  if (sending && soundSession)
+    void call('appSound', { session: soundSession, enabled: field('appSound').checked })
+}
 for (const id of ['input', 'resize', 'park'])
   $(id).onchange = () => {
     if (sending) void call(id, field(id).checked)
@@ -481,11 +491,7 @@ $('share').onclick = () => {
 }
 async function offerImage(file: File) {
   const current = generation
-  let bytes
-  try {
-    if (file.type === 'image/png' && file.size <= 3900000)
-      bytes = new Uint8Array(await file.arrayBuffer())
-  } catch {}
+  const bytes = await embeddedPng(file)
   if (!online || generation !== current) return
   if (!bytes) {
     label('warning', 'Use a PNG under 3.9 MB or save the image and drag the file.')

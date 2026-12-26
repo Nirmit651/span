@@ -97,6 +97,9 @@ async function workspace() {
   let video: ReturnType<typeof mediaPanel> | undefined
   let audioPipe: ReturnType<typeof appAudio> | undefined
   let audioWindow = 0
+  let soundEnabled = false
+  let soundVersion = 0
+  let soundReady = false
   let shareGeneration = 0
   let arrival: number | undefined
   let parkOnDisplay = false
@@ -168,6 +171,9 @@ async function workspace() {
       directDrag: control.directDrag,
       clip: localClip,
       input: controlWindow,
+      soundSession: audioWindow && soundReady ? token : '',
+      soundEnabled,
+      sourceHidden,
       resize: resizeWindow,
       parked: control.parked,
       screen: permissions(),
@@ -201,7 +207,8 @@ async function workspace() {
   let sourceHidden = false
   let mediaInterrupted = false
   let viewerInterrupted = false
-  const blockedVideo = () => sourceHidden || mediaInterrupted || viewerInterrupted
+  let viewerPaused = false
+  const blockedVideo = () => sourceHidden || mediaInterrupted || viewerInterrupted || viewerPaused
   function updateRecovery() {
     if (!video?.sender) return
     if (blockedVideo()) control.write('reset')
@@ -259,10 +266,27 @@ async function workspace() {
   control.returnHint = (ready) => {
     if (viewerId) video?.wc.send('update', 'returnHint', ready)
   }
+  function setAppSound(enabled: boolean) {
+    if (!video?.sender || !audioWindow || !soundReady) return
+    if (enabled && sourceHidden) {
+      soundEnabled = false
+      status = 'Sharing one window'
+      warning('Restore the original before sharing app sound.')
+      return
+    }
+    soundEnabled = enabled
+    audioPipe?.close()
+    audioPipe = undefined
+    status = enabled ? 'Sharing one window with app audio' : 'Sharing one window'
+    video.wc.send('update', 'appSound', { version: ++soundVersion, enabled })
+    link.send('soundActive', { token, value: enabled })
+    state()
+  }
   function finish(notify = true) {
     const old = video
     if (!old) return
     audioWindow = 0
+    soundReady = soundEnabled = false
     audioPipe?.close()
     audioPipe = undefined
     video = undefined
@@ -277,7 +301,7 @@ async function workspace() {
     if (warn === inputWarning) warn = ''
     keyboardBlocked = false
     sourceHidden = false
-    mediaInterrupted = viewerInterrupted = false
+    mediaInterrupted = viewerInterrupted = viewerPaused = false
     control.sourceStatus = () => {}
     metrics = {}
     control.write('reset')
@@ -357,17 +381,12 @@ async function workspace() {
       !source && typeof along === 'number' && along >= 0 && along <= 1
         ? viewerBounds(control.monitor.workArea, control.side, along)
         : undefined
-    const current = (video = mediaPanel(
-      source,
-      audio === 'system',
-      false,
-      position,
-      audio === 'application',
-    ))
+    const current = (video = mediaPanel(source, audio === 'system', false, position))
     if (source) {
       const id = Number(source.id.split(':')[1])
       control.target(id)
-      if (audio === 'application') audioWindow = id
+      if (audio !== 'system') audioWindow = id
+      soundEnabled = audio === 'application'
     }
     const sharing =
       'Sharing one window' +
@@ -432,9 +451,15 @@ async function workspace() {
     }
     current.w.on('closed', end)
     current.wc.on('render-process-gone', end)
-    current.w.on('minimize', () => link.send('pause', { token, value: true }))
-    current.w.on('restore', () => link.send('pause', { token, value: false }))
     if (!source) {
+      const pause = (value: boolean) => {
+        if (current !== video) return
+        if (value) mediaInterrupted = true
+        current.wc.send('update', 'viewerPaused', value)
+        link.send('pause', { token, value })
+      }
+      current.w.on('minimize', () => pause(true))
+      current.w.on('restore', () => pause(false))
       viewerId = Number(current.w.getMediaSourceId().split(':')[1])
       const requestSize = () => {
         if (current === video && !current.w.isMinimized()) current.wc.send('update', 'measureVideo')
@@ -593,6 +618,13 @@ async function workspace() {
       return
     }
     if (!video || data.token !== token) return
+    if (op === 'presented' && video.sender && audioWindow && !soundReady) {
+      soundReady = true
+      if (soundEnabled) setAppSound(true)
+      else state()
+    }
+    if (op === 'soundActive' && !video.sender && typeof d === 'boolean')
+      video.wc.send('update', 'soundActive', d)
     if (op === 'presented' && video.sender && parkOnDisplay) {
       parkOnDisplay = false
       if (control.available && !resizeWindow) control.write('park')
@@ -628,8 +660,11 @@ async function workspace() {
         control.write(cmd)
       }
     }
-    if (op === 'pause' && video?.sender && typeof d === 'boolean')
+    if (op === 'pause' && video?.sender && typeof d === 'boolean' && viewerPaused !== d) {
+      viewerPaused = d
+      updateRecovery()
       video.wc.send('update', 'pause', d)
+    }
   }
   ipcMain.on('send', ({ sender }, op, data) => {
     if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
@@ -656,12 +691,30 @@ async function workspace() {
       link.send('interrupted', { token, value: data })
       return
     }
-    if (op === 'appAudio' && video.sender && audioWindow && !audioPipe) {
-      audioPipe = appAudio(video.wc, audioWindow)
+    if (
+      op === 'appAudio' &&
+      video.sender &&
+      audioWindow &&
+      soundEnabled &&
+      soundReady &&
+      data === soundVersion &&
+      !audioPipe
+    ) {
+      if (sourceHidden) {
+        setAppSound(false)
+        return warning('Restore the original before sharing app sound.')
+      }
+      audioPipe = appAudio(video.wc, audioWindow, soundVersion)
       return
     }
-    if (op === 'audioAck') return audioPipe?.ack()
-    if (op === 'ready') video.start()
+    if (op === 'audioAck' && data === soundVersion) return audioPipe?.ack()
+    if (op === 'ready') {
+      video.start()
+      if (!video.sender) {
+        mediaInterrupted = video.w.isMinimized()
+        if (mediaInterrupted) video.wc.send('update', 'viewerPaused', true)
+      }
+    }
     if (op === 'stop') {
       finish()
       if (data) warning(data)
@@ -677,10 +730,10 @@ async function workspace() {
     )
       link.send(op, { token, value: data, along: op === 'signal' ? arrival : undefined })
     if (op === 'audioUnavailable' && video.sender) {
-      status = 'Sharing one window'
-      audioWindow = 0
-      audioPipe?.close()
-      audioPipe = undefined
+      if (audioWindow) {
+        if (!soundEnabled || data !== soundVersion) return
+        setAppSound(false)
+      } else status = 'Sharing one window'
       warning('Audio unavailable. Sharing video only.')
     }
     if (op === 'metrics') {
@@ -688,12 +741,13 @@ async function workspace() {
       metrics = data
     }
   })
-  ipcMain.on('drop', ({ sender }, paths) => {
+  ipcMain.on('drop', ({ sender }, paths, png) => {
     if (!link.online || files.mode) return
     if (sender !== wc) {
       if (!landing?.accepts(sender) || !control.fileDrag || video) return
       control.dropZone()
       desk.showInactive()
+      if (png instanceof Uint8Array) return files.offerPng(png)
     }
     if (
       !Array.isArray(paths) ||
@@ -702,7 +756,7 @@ async function workspace() {
       !paths.every((p) => typeof p === 'string' && isAbsolute(p))
     )
       return warning(
-        'Drop up to 256 files or folders from Finder or Explorer. Save web images first.',
+        'Drop up to 256 files or folders, or one embedded PNG up to 3.9 MB. Save other web images first.',
       )
     files.offer(paths)
   })
@@ -749,6 +803,13 @@ async function workspace() {
         }
       }
       if (op === 'share') await share(data)
+      if (
+        op === 'appSound' &&
+        data?.session === token &&
+        typeof data.enabled === 'boolean' &&
+        soundEnabled !== data.enabled
+      )
+        setAppSound(data.enabled)
       if (op === 'showViewer' && video && !video.sender) {
         if (video.w.isMinimized()) video.w.restore()
         video.w.show()

@@ -8,9 +8,13 @@ const colors = ['#f00', '#0f0', '#00f', '#fff']
 const bins = [8, 12, 16, 20]
 import { appTrack } from './app-audio.ts'
 
-async function pcmPulse(stream: MediaStream) {
-  const pipe = await appTrack()
-  stream.addTrack(pipe.track)
+async function pcmPulse(stream: MediaStream, inject?: (bytes: Uint8Array) => void) {
+  if (!inject) {
+    const pipe = await appTrack()
+    stream.addTrack(pipe.track)
+    inject = pipe.write
+  }
+  const write = inject
   return (bin: number, delay: number) => {
     for (let n = 0; n < 8; n++) {
       const data = new Int16Array(1920)
@@ -18,7 +22,7 @@ async function pcmPulse(stream: MediaStream) {
         data[2 * k] = data[2 * k + 1] = Math.round(
           9800 * Math.sin((2 * Math.PI * bin * (n * 960 + k)) / 512),
         )
-      setTimeout(() => pipe.write(new Uint8Array(data.buffer)), delay + 20 * n)
+      setTimeout(() => write(new Uint8Array(data.buffer)), delay + 20 * n)
     }
   }
 }
@@ -44,8 +48,13 @@ export async function pulseSource(
   delayMs: number,
   pcmTest = false,
   videoOnly = false,
+  inject?: (bytes: Uint8Array) => void,
 ) {
-  const pulse = videoOnly ? undefined : await (pcmTest ? pcmPulse : directPulse)(stream)
+  const pulse = videoOnly
+    ? undefined
+    : pcmTest || inject
+      ? await pcmPulse(stream, inject)
+      : await directPulse(stream)
   let next = performance.now() + 1800,
     id = -1
   return (ctx: CanvasRenderingContext2D) => {
@@ -66,6 +75,7 @@ export async function observePulses(
   video: HTMLVideoElement,
   track: MediaStreamTrack,
   report: (ms: number) => void,
+  heard?: () => void,
 ) {
   const audio = clock()
   await audio.resume()
@@ -95,6 +105,7 @@ export async function observePulses(
     const peak = Math.max(...levels)
     const on = peak > -32
     if (on && !loud) {
+      heard?.()
       tone = performance.now()
       audioId = levels.indexOf(peak)
       pair()

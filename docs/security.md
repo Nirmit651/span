@@ -17,6 +17,12 @@ Only use Span on a private network between computers you control. Pairing grants
 
 When the clipboard adapter identifies sensitive, unsupported or oversized content it skips outgoing synchronization and protects that copy against incoming updates. This depends on format information exposed by the OS and runtime. The adapter cannot make a read and a later write atomic. Copying during that interval can race with a write.
 
+## When a security tool flags Span
+
+Stop testing on both computers. Leave protections on and quarantined files in place. Do not restore, exclude or relaunch a flagged build. In [Norton Security History](https://support.norton.com/sp/en/us/home/current/solutions/v20240108181911461), check the event details and the Quarantine category separately. Record the process, affected file, detection, action, time and alert ID privately. A process status alone does not establish quarantine. Compare any reported file digest with the build inventory. A clean checkout or successful dependency audit cannot establish that the binary is safe.
+
+If the native input helper exits unexpectedly, Span stops sharing, disables discovery and blocks reconnection for that session. This can also happen after a crash. A security product stopping the main process can prevent Span from showing any warning at all.
+
 ## Before distribution
 
 1. Review all lockfile changes. Run `npm ci`, `npm audit --audit-level=high`, `npm run build`, `npm test`, `npm run smoke` and `npm run package` on each supported architecture. Review Electron security updates, runtime licenses and the generated Third-party notices.txt. The packager copies the pinned Electron distribution and bundles compiled project files. Review ASAR integrity and Electron fuses before public distribution.

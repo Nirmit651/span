@@ -31,6 +31,7 @@ export class Control {
   link: Link
   helper = spawn(join(__dirname, mac ? 'input' : 'input.exe'))
   available = false
+  failed = false
   side: Side = mac ? 'right' : 'left'
   alignment: Alignment = 'full'
   peerDisplay?: Layout
@@ -88,6 +89,7 @@ export class Control {
     this.helper.on('error', () => this.fail())
     this.helper.on('exit', () => this.fail())
     createInterface({ input: this.helper.stdout }).on('line', (line) => {
+      if (this.failed) return
       if (line === 'copied')
         this.warn('Files copied. Paste before clearing the transfer or disconnecting.')
       if (line === 'copyfailed')
@@ -182,18 +184,18 @@ export class Control {
     }, 16)
   }
   fail() {
+    // Exit and pipe errors can arrive before the last buffered stdout lines.
+    if (this.failed) return
+    this.failed = true
+    this.pulseSince = 0
     this.returnPending = false
-    const advertised = this.allow
     this.available = false
     this.allow = this.shareDrag = this.directDrag = this.fileDrag = false
+    this.link.enabled = false
+    this.link.disconnect()
     this.release()
-    if (advertised) this.link.send('display', null)
     this.changed()
-    this.warn(
-      this.parked
-        ? 'Input helper stopped. Drag the original back from the bottom right and restart Span.'
-        : 'Input helper stopped. Restart Span to restore control.',
-    )
+    if (this.parked) this.warn('Move the shared window back from the bottom right.')
   }
   get bounds() {
     return this.monitor.bounds
@@ -202,7 +204,7 @@ export class Control {
     return screen.getAllDisplays().find((d) => d.id === this.display) ?? screen.getPrimaryDisplay()
   }
   write(s: string) {
-    if (!this.helper.stdin.writable) return
+    if (this.failed || !this.helper.stdin.writable) return
     if (this.helper.stdin.writableLength > 65536) {
       this.helper.stdin.end('reset\n')
       this.fail()

@@ -122,6 +122,7 @@ function render(s: any) {
     online ? 'Connected' : code ? 'Pairing' : s.enabled ? 'Discovery on' : 'Disconnected',
   )
   $('status').classList.toggle('online', online)
+  hide('network', !!s.helperFailed)
   $('network').querySelector('span')!.textContent = !s.enabled
     ? 'Reconnect'
     : online
@@ -136,7 +137,13 @@ function render(s: any) {
   machine('there', otherMac, online || code ? other : 'Other computer')
   label('confirm', s.accepted ? 'Waiting for confirmation…' : 'Codes match')
   field('confirm').disabled = s.accepted
-  if (!online) {
+  if (s.helperFailed) {
+    label('pairTitle', 'Input helper stopped')
+    label(
+      'pairHint',
+      'Span disconnected. Quit Span and check for security alerts before reopening.',
+    )
+  } else if (!online) {
     label(
       'pairTitle',
       code
@@ -182,7 +189,7 @@ function render(s: any) {
     : !s.access
       ? s.mac
         ? 'Enable Accessibility for Span in System Settings.'
-        : 'Input helper unavailable. Restart Span.'
+        : 'Input helper unavailable.'
       : ''
   label(
     'permissions',

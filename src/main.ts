@@ -140,6 +140,7 @@ async function workspace() {
       online: link.online,
       temporary,
       enabled: link.enabled,
+      helperFailed: control.failed,
       pausedByLock,
       peer: link.peer,
       peers: [...link.peers.values()].filter((p) => !link.trusted || p.id === link.trusted),
@@ -709,7 +710,7 @@ async function workspace() {
       link.onTrust('')
       link.disconnect()
     }
-    if (op === 'network') {
+    if (op === 'network' && !control.failed) {
       pausedByLock = false
       link.enabled = !link.enabled
       link.peers.clear()

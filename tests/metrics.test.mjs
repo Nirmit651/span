@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { playoutTimes } from '../src/playout.ts'
 
 test('benchmark retains signed startup offsets while excluding video warm-up and sensitive setup', () => {
   const rows = Array.from({ length: 65 }, (_, i) =>
@@ -12,6 +13,8 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
       size: '1920×1080',
       codec: 'video/H264',
       dropped: 2,
+      videoBufferMs: i < 5 ? 500 : 40,
+      decodeMs: 1.4,
       freezes: i < 60 ? 0 : 1,
       frozenMs: i < 60 ? 0 : 480,
     }),
@@ -32,6 +35,9 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
   assert.equal(cumulativeFreezes, 1)
   assert.equal(cumulativeFrozenMs, 480)
   assert.equal(cumulativeDrops, 2)
+  assert.deepEqual(summary.videoBufferMs, { n: 60, median: 40, p95: 40 })
+  assert.equal(summary.decodeMs.median, 1.4)
+  assert.ok(!('audioBufferMs' in summary))
   assert.deepEqual(summary.fps, { n: 60, median: 60, p95: 60 })
   assert.deepEqual(summary.audioMinusVideoMs, {
     n: 5,
@@ -43,4 +49,36 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
     max: 55,
     absoluteP95: 470,
   })
+})
+
+test('playout samples exclude stale, missing and restarted WebRTC counters', () => {
+  const report = playoutTimes()
+  const a = {
+    id: 'a',
+    jitterBufferEmittedCount: 30,
+    jitterBufferDelay: 9,
+    jitterBufferMinimumDelay: 1,
+    jitterBufferTargetDelay: 2,
+    framesDecoded: 28,
+    totalDecodeTime: 0.1,
+  }
+  const b = {
+    id: 'a',
+    jitterBufferEmittedCount: 90,
+    jitterBufferDelay: 15,
+    jitterBufferMinimumDelay: 2.2,
+    jitterBufferTargetDelay: 5,
+    framesDecoded: 78,
+    totalDecodeTime: 0.175,
+  }
+  assert.deepEqual(report(a), {})
+  assert.deepEqual(report(b), { buffer: 100, minimum: 20, target: 50, decode: 1.5 })
+  assert.equal(report(b).buffer, undefined)
+  assert.equal(report(a).decode, undefined)
+  assert.deepEqual(report({ ...b, id: 'b' }), {})
+  const audio = playoutTimes()
+  audio({ id: 'audio', jitterBufferEmittedCount: 0, jitterBufferDelay: 0 })
+  const r = audio({ id: 'audio', jitterBufferEmittedCount: 48000, jitterBufferDelay: 480 })
+  assert.equal(r.buffer, 10)
+  assert.equal(r.decode, undefined)
 })

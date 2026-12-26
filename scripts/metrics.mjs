@@ -24,7 +24,19 @@ function stats(input) {
   }
 }
 const summary = {}
-for (const field of ['fps', 'captureToDisplay', 'rtt', 'mbps', 'cpu', 'mb'])
+for (const field of [
+  'fps',
+  'captureToDisplay',
+  'rtt',
+  'mbps',
+  'cpu',
+  'mb',
+  'videoBufferMs',
+  'videoMinimumMs',
+  'videoTargetMs',
+  'decodeMs',
+  'audioBufferMs',
+])
   summary[field] = stats(rows.map((row) => row[field]))
 if (offsets.length) {
   summary.audioMinusVideoMs = {

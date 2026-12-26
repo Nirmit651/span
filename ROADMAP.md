@@ -2,11 +2,25 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Packaged Wi-Fi measurement with sparse audio
+
+Both machines ran the same media code on the local network with disposable, pinned identities. Mac used the `2ebdbaa` package and Windows `de0cb07`. The first handshake failed. Both peers then verified the new identity and both logs ended in PASS. The 1920 × 1080 H.264 pattern ran simultaneously in both directions with `--av-test --pcm-test --background --measure`. Reported video metrics cover the last 60 valid samples. Frame totals and marker counts include startup.
+
+| Receiver | Frames / drops / freezes | Median fps | Estimated video delay p50 / p95 | Median RTT / Mbps | Median CPU / working set | Audio minus video median / absolute p95 | Markers |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Mac | 3955 / 0 / 0 | 60 | 142 / 144 ms | 6 ms / 0.23 | 3.9% / 924 MiB | +54 / 129 ms | 54 |
+| Windows | 3844 / 0 / 0 | 60 | 339 / 356 ms | 7 ms / 0.34 | 2.8% / 1042 MiB | −169 / 188 ms | 53 |
+
+Windows audio led the picture by 185 ms at the final marker. A smooth frame count still left substantial latency. These are offscreen estimates with simulated PCM. The measurements exclude native audio capture, speaker output and visible application rendering.
+
+- [ ] Separate network jitter, buffering and decode times. Repeat with and without audio under the same conditions. Compare visible playback and check real speaker sync.
+
 ## Local playback and drag fixtures
 
 - [x] The muted playback fixture started silent, stopped its markers on pause and completed five markers after restart on the Mac. Actual speaker playback is still open.
 - [x] On Mac, the offline file test reached **Ready** via **Receive**. **Clear** removed staging and exited. Computer Use did not start the held drag. The initial offer expired during testing, so the local fixture now renews the disposable offer until its five-minute deadline.
-- [ ] Complete `npm run drag -- --receive-local` with a physical pointer on each platform. Record whether the file input got matching bytes in one press. Then repeat with the paired apps.
+- [x] On Mac the user confirmed one continuous press in `npm run drag -- --receive-local`. The log confirmed native drag start and an identical PNG in the HTML file input. This test uses an offline sender with 75 ms delay each way.
+- [ ] Repeat with a physical Windows pointer and then with the paired apps.
 
 ## Background checks
 

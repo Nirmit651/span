@@ -1,3 +1,4 @@
+import { playoutTimes } from '../src/playout.ts'
 import { appTrack } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
@@ -48,6 +49,8 @@ const recovery = new MediaRecovery(
   },
   () => stop('Stream disconnected. Check the network and share the window again.'),
 )
+const videoTimes = playoutTimes()
+const audioTimes = playoutTimes()
 let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
@@ -241,6 +244,18 @@ setInterval(async () => {
   }
   if (latency !== undefined) metric.captureToDisplay = latency
   report.forEach((r) => {
+    if (!sender && r.type === 'inbound-rtp') {
+      if (r.kind === 'video') {
+        const { buffer, minimum, target, decode } = videoTimes(r)
+        if (buffer !== undefined) metric.videoBufferMs = buffer
+        if (minimum !== undefined) metric.videoMinimumMs = minimum
+        if (target !== undefined) metric.videoTargetMs = target
+        if (decode !== undefined) metric.decodeMs = decode
+      } else if (r.kind === 'audio') {
+        const { buffer } = audioTimes(r)
+        if (buffer !== undefined) metric.audioBufferMs = buffer
+      }
+    }
     if (r.kind === 'audio' && r.type === (sender ? 'outbound-rtp' : 'inbound-rtp'))
       metric.audioPackets = r.packetsReceived ?? r.packetsSent ?? 0
     if (r.type === 'candidate-pair' && r.state === 'succeeded' && r.nominated)

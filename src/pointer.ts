@@ -9,8 +9,10 @@ type Segment = Point & { ticks: number }
 
 // A delayed arc must follow the samples around it, even if its endpoints coincide.
 export class DesktopPointer {
-  readonly timing = { samples: 0, gaps: 0, peak: 0, pauses: 0 }
+  readonly timing = { samples: 0, gaps: 0, peak: 0, pauses: 0, periodic: false }
   private lastArrival?: number
+  private lastStall = -Infinity
+  private repeats = 0
   private current: Point
   private size: Rect
   private emit: (p: Point) => void
@@ -46,6 +48,14 @@ export class DesktopPointer {
       if (interval >= 40) this.timing.pauses++
       if (excess > 20) this.timing.gaps++
       this.timing.peak = Math.max(this.timing.peak, Math.round(excess))
+      // Five delayed arrivals in the same half-second rhythm as the Wi-Fi traces.
+      // Do not classify a user pausing between movements as a network stall.
+      if (interval < 40 && excess >= 40) {
+        const spacing = now - this.lastStall
+        this.lastStall = now
+        this.repeats = Math.abs(spacing - 524) <= 25 ? this.repeats + 1 : 0
+        if (this.repeats >= 4) this.timing.periodic = true
+      }
     }
     this.lastArrival = now
     let ticks: number
@@ -55,10 +65,13 @@ export class DesktopPointer {
     )
     if (typeof interval === 'number' && interval > 0 && interval <= 32) {
       this.timed = true
-      // Finish a one-pixel correction in 4 ms. Keep one timer boundary
-      // so a delayed packet burst can't bypass the speed limit.
       ticks = interval / 4
-      if (!this.path.length && distance <= 1) ticks = Math.min(ticks, 1)
+      // A slow nudge shouldn't spend the whole gap since the previous move
+      // in interpolation. Preserve queued paths and high-rate samples.
+      if (!this.path.length) {
+        if (distance <= 1) ticks = Math.min(ticks, 1)
+        else if (interval >= 16) ticks = Math.min(ticks, Math.max(2, distance))
+      }
     } else {
       // Legacy peers and the first move after a pause have no usable timing.
       this.timed = false

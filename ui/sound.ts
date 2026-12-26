@@ -63,8 +63,8 @@ export function viewerSound(video: HTMLVideoElement, notice: (s: string) => void
     } finally {
       speaker.disabled = false
       speaker.blur()
-      // A headset may have disappeared while the output switch was pending.
-      if (running && id === version) void list()
+      // A restarted track couldn't refresh while this switch disabled the picker.
+      if (running) void list()
     }
   }
   let current: MediaStreamTrack | undefined

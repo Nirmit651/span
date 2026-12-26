@@ -118,6 +118,26 @@ test('device removal during an output change is rechecked after the switch', asy
   assert.match(notices.at(-1), /disconnected/)
 })
 
+test('a pending output switch is rechecked after app sound stops and restarts', async (t) => {
+  const { speaker, video, devices, notices, attach, track } = await viewer(t)
+  const pending = Promise.withResolvers()
+  video.setSinkId = async (id) => {
+    if (id) await pending.promise
+    video.sinkId = id
+  }
+  speaker.value = 'headphones'
+  const switching = speaker.onchange()
+  attach()
+  devices.outputs = []
+  attach(track)
+  pending.resolve()
+  await switching
+  await settle()
+  assert.equal(video.muted, true)
+  assert.equal(video.sinkId, '')
+  assert.match(notices.at(-1), /disconnected/)
+})
+
 test('a rejected output choice leaves the previous output selected and track end wins over late callbacks', async (t) => {
   const { speaker, sound, video, track, notices } = await viewer(t)
   video.setSinkId = async () => {

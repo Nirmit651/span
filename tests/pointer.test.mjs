@@ -51,6 +51,50 @@ test('a slow one-pixel Windows correction settles on Mac in 4 ms without losing 
   }
 })
 
+test('isolated two-pixel changes finish within 8 ms on either receiver and never overshoot', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  for (const tick of [2, 4]) {
+    const positions = []
+    const p = new DesktopPointer(
+      start,
+      pc,
+      ({ x }) => positions.push(x * pc.width),
+      undefined,
+      tick,
+    )
+    for (const target of [1.625, 0, 2, 0]) {
+      positions.length = 0
+      p.move({ x: target / pc.width, y: 0.5, interval: 24 })
+      t.mock.timers.tick(8)
+      assert.equal(positions.at(-1), target)
+      assert.equal(positions.length, 8 / tick)
+      assert.ok(positions.every((x) => x >= 0 && x <= 2))
+    }
+  }
+})
+
+test('recurring half-second stalls are distinguished from pauses and irregular jitter', () => {
+  function replay(spacings, interval = 8) {
+    const p = new DesktopPointer(
+      start,
+      pc,
+      () => {},
+      () => () => {},
+    )
+    let time = 0
+    for (const spacing of spacings) {
+      time += spacing
+      p.move({ ...start, interval: spacing - 92 }, time - 92)
+      p.move({ ...start, interval }, time)
+    }
+    return p.timing.periodic
+  }
+  assert.equal(replay([524, 524, 521, 530, 523]), true)
+  assert.equal(replay([524, 524, 521, 530, 523], 92), false)
+  assert.equal(replay([524, 524, 950, 270, 360]), false)
+  assert.equal(replay([524, 524, 524]), false)
+})
+
 test('fine corrections on Windows use one tick and still coalesce a network burst', (t) => {
   const { pointer, pixels } = receiver(t)
   for (let i = 1; i <= 20; i++) pointer.move({ x: i / pc.width, y: 0.5, interval: 24 })
@@ -176,7 +220,7 @@ test('receiver timing distinguishes sender pauses from excess arrival delay', ()
   ]) {
     pointer.move({ ...start, interval }, when)
   }
-  assert.deepEqual(pointer.timing, { samples: 4, pauses: 1, gaps: 1, peak: 90 })
+  assert.deepEqual(pointer.timing, { samples: 4, pauses: 1, gaps: 1, peak: 90, periodic: false })
   pointer.cancel()
 })
 test('Mac subdivides timed travel without extending the duration or changing click order', (t) => {

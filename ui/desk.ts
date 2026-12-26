@@ -341,7 +341,10 @@ listen((op, s) => {
     if (p?.samples)
       label(
         'pointerTiming',
-        `Pointer · ${p.samples} intervals · ${p.pauses} source pauses · ${p.gaps} arrival delays over 20 ms · ${p.peak} ms peak delay`,
+        `Pointer · ${p.samples} intervals · ${p.pauses} source pauses · ${p.gaps} arrival delays over 20 ms · ${p.peak} ms peak delay` +
+          (p.periodic
+            ? '. Delays repeated about every half second. If the Mac uses Wi-Fi, compare with AirDrop receiving off, then restore it.'
+            : ''),
       )
     label(
       'diagnostics',

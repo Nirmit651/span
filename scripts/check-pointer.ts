@@ -72,31 +72,39 @@ async function checkReceiver(control: Control) {
   control.receive('enter', { x: 0, y: 0.5 })
   assert.equal(control.pointerTiming?.samples, 0)
   // Measure just the time from arrival to the final fractional command.
-  const x = 0.625 / control.bounds.width
-  const steps = mac ? 2 : 1
-  times.length = 0
-  for (let i = 0; i < 40; i++) {
-    const from = i % 2 ? x : 0,
-      to = x - from
-    const fineStart = performance.now()
-    commands.length = 0
-    await new Promise<void>((resolve) => {
-      control.write = (cmd) => {
-        if (cmd === 'pulse') return write(cmd)
-        commands.push(cmd)
-        if (cmd === 'move ' + to + ' 0.5 0') resolve()
-      }
-      control.receive('desktop', { type: 'move', x: to, y: 0.5, button: 0, interval: 24 })
-    })
-    times.push(Math.round(performance.now() - fineStart))
-    assert.equal(commands.length, steps)
-    for (const [n, cmd] of commands.entries())
-      assert.ok(
-        Math.abs(Number(cmd.split(' ')[1]) - (from + ((to - from) * (n + 1)) / steps)) < 1e-12,
-      )
+  for (const pixels of [0.625, 1.625]) {
+    const x = pixels / control.bounds.width
+    const steps = (mac ? 2 : 1) * Math.ceil(pixels)
+    times.length = 0
+    for (let i = 0; i < 40; i++) {
+      const from = i % 2 ? x : 0,
+        to = x - from
+      const fineStart = performance.now()
+      commands.length = 0
+      await new Promise<void>((resolve) => {
+        control.write = (cmd) => {
+          if (cmd === 'pulse') return write(cmd)
+          commands.push(cmd)
+          if (cmd === 'move ' + to + ' 0.5 0') resolve()
+        }
+        control.receive('desktop', { type: 'move', x: to, y: 0.5, button: 0, interval: 24 })
+      })
+      times.push(Math.round(performance.now() - fineStart))
+      assert.equal(commands.length, steps)
+      for (const [n, cmd] of commands.entries())
+        assert.ok(
+          Math.abs(Number(cmd.split(' ')[1]) - (from + ((to - from) * (n + 1)) / steps)) < 1e-12,
+        )
+    }
+    times.sort((a, b) => a - b)
+    console.log(
+      pixels,
+      'px, 40 fine corrections (ms) p50 / p95 / max',
+      times[19],
+      times[37],
+      times[39],
+    )
   }
-  times.sort((a, b) => a - b)
-  console.log('40 fine corrections (ms) p50 / p95 / max', times[19], times[37], times[39])
   control.receive('leave', undefined)
 }
 

@@ -39,6 +39,8 @@ if (
 const measureAv = avTest && process.argv.includes('--measure')
 const switchTest = avTest && process.argv.includes('--switch-test')
 const backgroundTest = avTest && process.argv.includes('--background')
+const listenTest =
+  avTest && process.argv.includes('--listen-test') && !process.argv.includes('--lan-test')
 if (mac && backgroundTest) app.setActivationPolicy('prohibited')
 export function resources() {
   const rows = app.getAppMetrics()
@@ -156,8 +158,9 @@ export function mediaPanel(
       switchTest,
       synthetic,
       avTest,
+      listenTest,
       videoOnly,
-      pcmTest: avTest && process.argv.includes('--pcm-test'),
+      pcmTest: listenTest || (avTest && process.argv.includes('--pcm-test')),
       delayMs: process.argv.includes('--delay-audio') ? 200 : 0,
       measure: process.argv.includes('--lan-test') && process.argv.includes('--measure'),
     })
@@ -168,6 +171,8 @@ export function mediaPanel(
 }
 
 export async function smoke(native: boolean) {
+  if (listenTest && (backgroundTest || videoOnly || switchTest || measureAv))
+    throw Error('Run the listening check on its own with npm run av -- --listen-test')
   if (avTest && (native || process.argv.includes('--frame-test')))
     throw Error('Use --av-test by itself')
   const checkResume = process.argv.includes('--resume-test')
@@ -180,7 +185,7 @@ export async function smoke(native: boolean) {
   const input = process.argv.includes('--check-input')
   if (checkParking && (mac ? native || !frame || !input : !native || frame || input))
     throw Error('Use --park-test with Mac --frame-test --check-input or Windows --native-test')
-  const fixture = panel('fixture', { width: 800, height: 540, show: true })
+  const fixture = panel('fixture', { width: 800, height: 540, show: !listenTest })
   const fixtureContents = fixture.webContents
   let finished = false
   const finish = (status: number, reason: string) => {
@@ -194,7 +199,15 @@ export async function smoke(native: boolean) {
   // Hosted audio clocks can run well below real time. Still require all five markers.
   setTimeout(
     () => finish(1, 'Media test timed out while ' + stage),
-    measureAv ? 120000 : switchTest ? 85000 : avTest || checkParking ? 45000 : 20000,
+    listenTest
+      ? 180000
+      : measureAv
+        ? 120000
+        : switchTest
+          ? 85000
+          : avTest || checkParking
+            ? 45000
+            : 20000,
   )
   let source
   if (native) {
@@ -225,6 +238,7 @@ export async function smoke(native: boolean) {
   stage = 'starting the WebRTC sender'
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
     client = mediaPanel()
+  if (listenTest) client.w.once('closed', () => finish(1, 'Listening check closed'))
   const verifyInput = (native || frame) && input
   let restoredForClick = false
   let checkingMinimize = false

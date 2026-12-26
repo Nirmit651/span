@@ -21,6 +21,7 @@ let minimized = false
 let videoSender: RTCRtpSender | undefined
 let verifyPattern = false
 let avTest = false
+let listenTest = false
 let generated = 0
 let controlEnabled = false
 let granted = false,
@@ -85,7 +86,9 @@ pc.ontrack = (event) => {
     void observePulses(
       video,
       event.track,
-      (ms) => send('offset', ms),
+      (ms) => {
+        if (!listenTest || (!video.muted && !video.paused)) send('offset', ms)
+      },
       () => send('tone'),
     ).catch(() => stop('Audio probe unavailable'))
   if (event.track.kind === 'audio') {
@@ -125,6 +128,12 @@ async function start(data: any) {
   sender = data.sender
   avTest = data.avTest === true
   if (avTest) video.muted = true
+  listenTest = avTest && data.listenTest === true && !sender
+  if (listenTest) {
+    video.volume = 0.1
+    document.title = 'Span • Speaker check'
+    document.getElementById('stop')!.textContent = 'End test'
+  }
   if (sender) {
     if (data.synthetic) {
       const canvas = document.createElement('canvas')
@@ -305,7 +314,12 @@ setInterval(async () => {
         if (target !== undefined) metric.videoTargetMs = target
         if (decode !== undefined) metric.decodeMs = decode
       } else if (r.kind === 'audio') {
-        if (!avTest && soundActive && remoteAudio && r.packetsReceived > lastAudioPackets)
+        if (
+          (!avTest || listenTest) &&
+          soundActive &&
+          remoteAudio &&
+          r.packetsReceived > lastAudioPackets
+        )
           sound(remoteAudio)
         lastAudioPackets = r.packetsReceived
         const { buffer } = audioTimes(r)

@@ -2,6 +2,22 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Follow-up on Wi-Fi, fine movement and speaker output
+
+- [x] Repeated each 2,000-packet terminal trial on the same physical Wi-Fi pair after temporarily turning off AirDrop receiving and restoring it on the Mac. The earlier run is below. No receiver code change was in use during the retest.
+
+| Direction | Arrival gaps over 40 ms | Arrival p99 | Longest gap |
+| --- | ---: | ---: | ---: |
+| Windows → Mac | 6 of 1,999 | 29.6 ms | 119.3 ms |
+| Mac → Windows | 7 of 1,999 | 31.3 ms | 71.2 ms |
+
+The Mac separately sent 180 pings per condition to the local gateway. Replies over 40 ms fell from 16 to zero with AirDrop receiving off and stayed at zero immediately after restoration. The respective maxima were 91.5, 21.0 and 28.2 ms. This is an observation on one setup. Neither the cause nor a lasting improvement is established.
+
+- [x] Settings flags a run of five stalls spaced roughly 524 ms apart. Replaying the earlier traces triggered the diagnostic in both directions. The latest Mac-to-Windows trace did not. Span changes no system settings.
+- [x] Timed isolated 1.625-unit corrections at a 24 ms sender interval on the Mac receiver. The previous median was 21 ms. Two updated runs each measured 9 ms median and 10 ms p95 over 40 corrections. The 0.625-unit median stayed at 5 ms. The receiver test stops before OS injection. Replaying the earlier timed sweeps preserved the measured p99 step sizes and circle gaps.
+- [x] In the local Mac speaker test, the listener confirmed five markers sounded synchronized on the expected output. Audio minus video at the software probes was +11, +14, +19, +17 and +12 ms. The test used synthetic PCM and video over local WebRTC. It excludes real app capture, network transit between computers and acoustic delay.
+- [ ] Confirm the new receiver with a real mouse, test app audio across computers and retest headphone changes on physical devices after the Windows security review.
+
 ## Physical Wi-Fi checks and workspace exit
 
 - [x] At `0816171`, both physical computers discovered each other in the terminal test. After comparing the temporary codes, the peers recovered from a deliberate socket disconnect with the same pin. Across 50 round trips, median RTT was 6.2 ms and p95 was 13.1 ms. Each received a 512 KiB random file with a matching SHA-256 digest.

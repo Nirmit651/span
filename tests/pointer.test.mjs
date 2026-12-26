@@ -176,8 +176,18 @@ test('Mac subdivides timed travel without extending the duration or changing cli
   assert.deepEqual(points, [0.125, 0.25, 0.375, 0.5])
   for (let i = 1; i <= 12; i++) p.move({ x: 0.5 + i / 32, y: 0.5, interval: 8 })
   t.mock.timers.tick(2)
-  assert.equal(points.at(-1), 0.5 + 1 / 64)
+  assert.equal(points.at(-1), 0.5 + 1.75 / 128)
   p.flush()
   t.mock.timers.tick(100)
   assert.deepEqual(points.slice(5), [0.875])
+})
+
+test('a delayed Mac sweep catches up without doubling speed or drifting', (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] })
+  const steps = [0]
+  const p = new DesktopPointer(start, mac, ({ x }) => steps.push(x * mac.width), undefined, 2)
+  for (let i = 1; i <= 12; i++) p.move({ x: (i * 8) / mac.width, y: 0.5, interval: 8 })
+  t.mock.timers.tick(70)
+  for (let i = 1; i < steps.length; i++) assert.ok(steps[i] - steps[i - 1] <= 3.5 + 1e-8)
+  assert.equal(steps.at(-1), 96)
 })

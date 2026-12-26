@@ -31,6 +31,8 @@ for (const field of [
   'mbps',
   'cpu',
   'mb',
+  'videoJitterMs',
+  'audioJitterMs',
   'videoBufferMs',
   'videoMinimumMs',
   'videoTargetMs',

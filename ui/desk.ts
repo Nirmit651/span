@@ -366,7 +366,9 @@ listen((op, s) => {
             (s.captureToDisplay !== undefined
               ? ' · ' + s.captureToDisplay + ' ms capture to display'
               : '') +
-            (s.audioPackets !== undefined ? ' · ' + s.audioPackets + ' audio packets' : '')
+            (s.videoBufferMs !== undefined ? ' · ' + s.videoBufferMs + ' ms video buffer' : '') +
+            (s.audioBufferMs !== undefined ? ' · ' + s.audioBufferMs + ' ms audio buffer' : '') +
+            (s.videoJitterMs !== undefined ? ' · ' + s.videoJitterMs + ' ms video jitter' : '')
           : ''),
     )
   }

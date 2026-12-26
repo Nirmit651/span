@@ -29,6 +29,14 @@ app.commandLine.appendSwitch(
   [disabled, 'WebRtcHideLocalIpsWithMdns'].filter(Boolean).join(','),
 )
 export const avTest = process.argv.includes('--span-test') && process.argv.includes('--av-test')
+export const videoOnly = avTest && process.argv.includes('--video-only')
+if (
+  process.argv.includes('--span-test') &&
+  process.argv.includes('--video-only') &&
+  (!avTest || process.argv.includes('--pcm-test') || process.argv.includes('--delay-audio'))
+)
+  throw Error('Use --video-only with --av-test and no audio options')
+const measureAv = avTest && process.argv.includes('--measure')
 const backgroundTest = avTest && process.argv.includes('--background')
 if (mac && backgroundTest) app.setActivationPolicy('prohibited')
 export function resources() {
@@ -147,6 +155,7 @@ export function mediaPanel(
       applicationAudio,
       synthetic,
       avTest,
+      videoOnly,
       pcmTest: avTest && process.argv.includes('--pcm-test'),
       delayMs: process.argv.includes('--delay-audio') ? 200 : 0,
       measure: process.argv.includes('--lan-test') && process.argv.includes('--measure'),
@@ -179,7 +188,7 @@ export async function smoke(native: boolean) {
   // Hosted audio clocks can run well below real time. Still require all five markers.
   setTimeout(
     () => finish(1, 'Media test timed out while ' + stage),
-    avTest || checkParking ? 45000 : 20000,
+    measureAv ? 120000 : avTest || checkParking ? 45000 : 20000,
   )
   let source
   if (native) {
@@ -304,9 +313,10 @@ export async function smoke(native: boolean) {
     max = -Infinity
   // The last marker can arrive after the final one-second stats sample.
   function checkPlayback() {
-    if (samples < 4 || max - min <= 3 || testingInput) return
-    if (avTest && pulses < 5) {
-      stage = 'matching audio and video markers (' + pulses + '/5)'
+    if (samples < (measureAv ? 65 : 4) || max - min <= 3 || testingInput) return
+    const required = measureAv ? 50 : 5
+    if (avTest && !videoOnly && pulses < required) {
+      stage = 'matching audio and video markers (' + pulses + '/' + required + ')'
       return
     }
     if (!presented) return finish(1, 'Missing first displayed frame notification')
@@ -414,8 +424,14 @@ export async function smoke(native: boolean) {
     if (op === 'stop') finish(1, data || 'Stopped')
     if (op === 'metrics') {
       console.log(
-        JSON.stringify({ sender: local.sender, ...(checkParking ? { placement } : {}), ...data }),
+        JSON.stringify({
+          sender: local.sender,
+          ...(checkParking ? { placement } : {}),
+          ...(measureAv && !local.sender ? resources() : {}),
+          ...data,
+        }),
       )
+      if (videoOnly && data.audioPackets !== undefined) return finish(1, 'Unexpected audio track')
       if (placement === 'moving' || placement === 'returning') return
       if (local === client && data.frames > 10 && data.pattern >= 0) {
         min = Math.min(min, data.pattern)

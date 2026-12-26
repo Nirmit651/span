@@ -82,8 +82,11 @@ export class DesktopPointer {
   private tick() {
     // Drain a burst within the same time budget as 96 ms of source movement.
     // Durations are expressed in 4 ms units. Subdivide only on the Mac receiver.
+    // A Mac has twice as many ticks to follow a burst. Limit the speed jump
+    // without slowing isolated corrections or waiting for a future sample.
+    const mac = this.stepMs === 2
     const rate = this.timed
-      ? Math.min(2, 1 + Math.max(0, this.remaining - 2) / (this.stepMs === 2 ? 3 : 6))
+      ? Math.min(mac ? 1.75 : 2, 1 + Math.max(0, this.remaining - 2) / (mac ? 3 : 6))
       : 1
     if (this.remaining > 24) {
       for (const point of this.path) point.ticks *= 24 / this.remaining

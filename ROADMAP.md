@@ -8,6 +8,12 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] Handle split native audio readiness lines and reject unrelated messages. Tested with simulated pipes.
 - [ ] Verify first pairing and reconnection on both physical machines, including the shortcut, off-desktop return and real speaker output. Resolve any [security detections](docs/security.md) before resuming desktop testing. No detection cause has been established.
 
+## Playback and pointer comparisons
+
+- [x] Matched 1920 × 1080 H.264 flash and stripe runs on Mac loopback, offscreen. Both had 60 fps median, zero reported drops or freezes and 0 ms median video packet jitter. With PCM the receiver logged 3,876 frames, 69 ms median estimated capture-to-display delay, 49 ms video buffering and 1.1 ms decode. Without an audio track it logged 3,886 frames, 39 ms delay, 7.6 ms buffering and 1.2 ms decode. The 54 software audio markers lagged video by 28 ms median, with 73 ms p95 absolute error. No physical speakers, desktop capture or wireless link were involved.
+- [x] Replay of 2,000 Windows-to-Mac timestamps with the Mac catch-up rate capped at 1.75×. The 99th percentile simulated step fell from 2.4 to 2.1 px at 150 px/s and from 24 to 21.1 px at 1,500 px/s. Relative lag rose from 13.3 to 14.1 ms median and 79.6 to 84.5 ms p95. The longest circle gap remained 89.2 ms. A 1.5× limit increased median lag to 35.6 ms and was rejected. Windows receiver pacing is unchanged.
+- [ ] Validate physical pointer feel and check sound during confirmed drags in both directions. Repeat the paired test with and without audio before changing WebRTC buffering.
+
 ## Packaged Wi-Fi measurement with sparse audio
 
 Both machines ran the same media code on the local network with disposable, pinned identities. Mac used the `2ebdbaa` package and Windows `de0cb07`. The first handshake failed. Both peers then verified the new identity and both logs ended in PASS. The 1920 × 1080 H.264 pattern ran simultaneously in both directions with `--av-test --pcm-test --background --measure`. Reported video metrics cover the last 60 valid samples. Frame totals and marker counts include startup.

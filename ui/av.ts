@@ -39,15 +39,20 @@ async function directPulse(stream: MediaStream) {
     gain.gain.setValueAtTime(0, start + 0.16)
   }
 }
-export async function pulseSource(stream: MediaStream, delayMs: number, pcmTest = false) {
-  const pulse = await (pcmTest ? pcmPulse : directPulse)(stream)
+export async function pulseSource(
+  stream: MediaStream,
+  delayMs: number,
+  pcmTest = false,
+  videoOnly = false,
+) {
+  const pulse = videoOnly ? undefined : await (pcmTest ? pcmPulse : directPulse)(stream)
   let next = performance.now() + 1800,
     id = -1
   return (ctx: CanvasRenderingContext2D) => {
     const now = performance.now()
     if (now >= next) {
       id = (id + 1) % colors.length
-      pulse(bins[id], delayMs)
+      pulse?.(bins[id], delayMs)
       next = now + 1200
     }
     ctx.fillStyle = id >= 0 && next - now > 1040 ? colors[id] : '#000'

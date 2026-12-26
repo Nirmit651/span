@@ -117,7 +117,9 @@ async function start(data: any) {
       // A hidden Windows sender can throttle animation callbacks to one per second.
       stream = canvas.captureStream(0)
       const track = stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack
-      const pulse = avTest ? await pulseSource(stream, data.delayMs, data.pcmTest) : undefined
+      const pulse = avTest
+        ? await pulseSource(stream, data.delayMs, data.pcmTest, data.videoOnly)
+        : undefined
       let next = performance.now()
       const draw = () => {
         ctx.fillStyle = '#17372e'
@@ -245,6 +247,8 @@ setInterval(async () => {
   if (latency !== undefined) metric.captureToDisplay = latency
   report.forEach((r) => {
     if (!sender && r.type === 'inbound-rtp') {
+      if ((r.kind === 'video' || r.kind === 'audio') && Number.isFinite(r.jitter))
+        metric[r.kind + 'JitterMs'] = Math.round(r.jitter * 10000) / 10
       if (r.kind === 'video') {
         const { buffer, minimum, target, decode } = videoTimes(r)
         if (buffer !== undefined) metric.videoBufferMs = buffer

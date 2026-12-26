@@ -527,7 +527,8 @@ async function workspace() {
         return await share({ id: source.id, name: source.name, input: true }, drop)
       const result = await dialog.showMessageBox({
         message: 'Share ' + source.name + ' with the paired device?',
-        buttons: ['Cancel', 'Share window'],
+        detail: 'App sound includes all tabs and windows of this app. Sound still plays here.',
+        buttons: ['Cancel', 'Share window', 'Share with app sound'],
         ...(control.available && shortcut
           ? { checkboxLabel: 'Allow keyboard and mouse control', checkboxChecked: false }
           : {}),
@@ -535,12 +536,20 @@ async function workspace() {
         defaultId: 0,
       })
       if (
-        result.response === 1 &&
+        (result.response === 1 || result.response === 2) &&
         control.shareDrag &&
         link.peer === peer &&
         generation === shareGeneration
       )
-        await share({ id: source.id, name: source.name, input: result.checkboxChecked }, drop)
+        await share(
+          {
+            id: source.id,
+            name: source.name,
+            input: result.checkboxChecked,
+            audio: result.response === 2 ? 'application' : 'local',
+          },
+          drop,
+        )
     } catch {
       warning('Unable to identify this window. Try Share a window.')
     } finally {

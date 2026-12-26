@@ -5,11 +5,21 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { Link, identity, interfaces } from './link.ts'
 import { command, directSDP } from './input.ts'
-import { avTest, mac, mediaPanel, panel, permissions, resources, sources } from './media.ts'
+import {
+  avTest,
+  videoOnly,
+  mac,
+  mediaPanel,
+  panel,
+  permissions,
+  resources,
+  sources,
+} from './media.ts'
 
 export async function lanTest() {
   const option = (name: string) =>
     process.argv.find((x) => x.startsWith('--' + name + '='))?.slice(name.length + 3)
+  const mode = videoOnly ? 'video' : avTest ? 'av' : 'input'
   const address = option('connect')
   const measure = process.argv.includes('--measure')
   const nativeInput = process.argv.includes('--check-input')
@@ -80,7 +90,12 @@ export async function lanTest() {
   function complete() {
     if (passed) return
     if (avTest) {
-      if (pulses < (measure ? 50 : 8) || (measure && samples < 65) || max - min <= 3) return
+      if (
+        (!videoOnly && pulses < (measure ? 50 : 8)) ||
+        samples < (measure ? 65 : 6) ||
+        max - min <= 3
+      )
+        return
     } else if (!verified || !remoteVerified || !observed) return
     if (!ack) {
       ack = true
@@ -92,9 +107,11 @@ export async function lanTest() {
         () =>
           finish(
             0,
-            avTest
-              ? 'PASS: both receivers detected moving video and corresponding audio markers'
-              : 'PASS: both directions decoded motion and the visible result of fixture input',
+            videoOnly
+              ? 'PASS: both receivers decoded video without audio'
+              : avTest
+                ? 'PASS: both receivers detected moving video and corresponding audio markers'
+                : 'PASS: both directions decoded motion and the visible result of fixture input',
           ),
         500,
       )
@@ -174,7 +191,7 @@ export async function lanTest() {
   }
   link.onData = ({ op, data }) => {
     if (op === 'ready') {
-      if ((data === 'av') !== avTest) return finish(1, 'Both machines must select the same test')
+      if (data !== mode) return finish(1, 'Both machines must select the same test')
       otherReady = true
       start()
     }
@@ -240,12 +257,14 @@ export async function lanTest() {
         rx.wc.send('update', 'verifyPattern')
       } else {
         ownReady = true
-        link.send('ready', avTest ? 'av' : 'input')
+        link.send('ready', mode)
         start()
       }
     }
     if (op === 'signal') link.send('signal', data)
     if (op === 'stop') finish(1, data || 'Test cancelled')
+    if (op === 'metrics' && videoOnly && data.audioPackets !== undefined)
+      return finish(1, 'Unexpected audio track')
     if (op === 'metrics' && avTest && sender === tx.wc)
       console.log('Synthetic sender generated / encoded', data.generated, data.frames)
     if (op === 'offset' && sender === rx.wc && avTest) {

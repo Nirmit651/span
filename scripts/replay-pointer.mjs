@@ -11,7 +11,7 @@ for (const times of [sent, received]) {
   )
 }
 const screen = { width: 2560, height: 1440 }
-for (const speed of [0.15, 1.5, 'circle']) {
+for (const speed of [0.15, 1.5, 'circle', 'lag']) {
   for (const mode of ['legacy', 'timed', 'mac']) {
     const timed = mode !== 'legacy'
     const tickMs = mode === 'mac' ? 2.375 : 4.45
@@ -24,14 +24,19 @@ for (const speed of [0.15, 1.5, 'circle']) {
       target = 0
     const jumps = [],
       errors = []
+    // Encode elapsed source time as a linear path, one pixel per millisecond.
+    // Both traces start at zero. The initial propagation delay is unknown.
+    const lag = speed === 'lag'
+    const width = lag ? Math.max(1, sent.at(-1)) : screen.width
     const circle = speed === 'circle'
     let lastMove = 0,
       maxGap = 0
     const pointer = new DesktopPointer(
       { x: circle ? 0.5 + 500 / screen.width : 0, y: 0.5 },
-      screen,
+      { ...screen, width },
       (p) => {
-        x = p.x * screen.width
+        x = p.x * width
+        if (lag) errors.push(now - x)
         if (circle) {
           const radius = Math.hypot(x - screen.width / 2, (p.y - 0.5) * screen.height)
           errors.push(Math.abs(radius - 500))
@@ -65,17 +70,29 @@ for (const speed of [0.15, 1.5, 'circle']) {
     for (let i = 0; i < sent.length; i++) {
       advance(received[i])
       const angle = (sent[i] * Math.PI) / 400
-      target = circle
-        ? 1280 + 500 * Math.cos(angle)
-        : 1280 - Math.abs(((sent[i] * speed) % 2560) - 1280)
+      target = lag
+        ? sent[i]
+        : circle
+          ? 1280 + 500 * Math.cos(angle)
+          : 1280 - Math.abs(((sent[i] * speed) % 2560) - 1280)
       pointer.move({
-        x: target / screen.width,
+        x: target / width,
         y: circle ? 0.5 + (500 * Math.sin(angle)) / screen.height : 0.5,
         interval: timed && i ? sent[i] - sent[i - 1] : undefined,
       })
     }
     advance(now + 200)
     assert.ok(Math.abs(x - target) < 1e-6)
+    if (lag) {
+      errors.sort((a, b) => a - b)
+      console.log(
+        'Relative lag',
+        mode,
+        'ms p50/p95',
+        ...[0.5, 0.95].map((p) => errors[Math.floor((errors.length - 1) * p)].toFixed(1)),
+      )
+      continue
+    }
     if (circle) {
       errors.sort((a, b) => a - b)
       console.log(

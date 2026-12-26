@@ -15,6 +15,7 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
       dropped: 2,
       videoBufferMs: i < 5 ? 500 : 40,
       decodeMs: 1.4,
+      videoJitterMs: i < 5 ? 150 : 2.1,
       freezes: i < 60 ? 0 : 1,
       frozenMs: i < 60 ? 0 : 480,
     }),
@@ -37,6 +38,8 @@ test('benchmark retains signed startup offsets while excluding video warm-up and
   assert.equal(cumulativeDrops, 2)
   assert.deepEqual(summary.videoBufferMs, { n: 60, median: 40, p95: 40 })
   assert.equal(summary.decodeMs.median, 1.4)
+  assert.equal(summary.videoJitterMs.p95, 2.1)
+  assert.ok(!('audioJitterMs' in summary))
   assert.ok(!('audioBufferMs' in summary))
   assert.deepEqual(summary.fps, { n: 60, median: 60, p95: 60 })
   assert.deepEqual(summary.audioMinusVideoMs, {

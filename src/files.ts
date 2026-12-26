@@ -96,6 +96,7 @@ export class Transfer {
   fd?: number
   private png?: Buffer
   private versions: string[] = []
+  private onReady?: () => void
   timer?: NodeJS.Timeout
   send: (op: string, data: any) => boolean
   update = () => {}
@@ -115,6 +116,7 @@ export class Transfer {
     }
   }
   cancel(notify = true) {
+    this.onReady = undefined
     const id = this.id
     clearTimeout(this.timer)
     clearTimeout(this.pace)
@@ -183,8 +185,9 @@ export class Transfer {
       this.error()
     }
   }
-  accept() {
+  accept(onReady?: () => void) {
     if (this.mode !== 'offer') return
+    this.onReady = onReady
     try {
       this.root = mkdtempSync(join(tmpdir(), 'span-'))
       this.mode = 'receive'
@@ -293,7 +296,10 @@ export class Transfer {
       if (this.mode === 'receive' && action === 'finish' && !e) {
         this.paths = this.paths.filter((_, i) => !this.list[i].name.includes('/'))
         this.mode = 'ready'
+        const ready = this.onReady
+        this.onReady = undefined
         this.tick()
+        if (this.mode === 'ready') ready?.()
         return
       }
       throw Error()

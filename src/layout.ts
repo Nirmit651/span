@@ -59,16 +59,22 @@ export function diagram(local: Size, remote: Size, side: Side, alignment: Alignm
 // Require a fresh entry after a local drag ends at the edge. A held drag must
 // never unexpectedly focus the desktop controller or send an unmatched release.
 export class EdgeDwell {
-  private samples = 0
+  private started?: number
+  private last = 0
   private waitForExit = false
   reset(waitForExit = false) {
-    this.samples = 0
+    this.started = undefined
     this.waitForExit = waitForExit
   }
-  sample(atEdge: boolean, down: boolean) {
+  sample(atEdge: boolean, down: boolean, now = performance.now()) {
     if (!atEdge) this.reset()
     if (down && atEdge) this.waitForExit = true
-    if (!atEdge || this.waitForExit || ++this.samples < 8) return false
+    if (!atEdge || this.waitForExit) return false
+    // Delayed polls can arrive together. Count real time at the edge and
+    // require fresh observations after a missed stretch of polling.
+    if (this.started === undefined || now - this.last > 48) this.started = now
+    this.last = now
+    if (now - this.started < 64) return false
     this.reset()
     return true
   }

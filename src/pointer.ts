@@ -55,10 +55,10 @@ export class DesktopPointer {
     )
     if (typeof interval === 'number' && interval > 0 && interval <= 32) {
       this.timed = true
-      // One Windows pixel can be less than a Mac point. Don't spend an
-      // entire slow sampling interval interpolating an isolated correction.
+      // Finish a one-pixel correction in 4 ms. Keep one timer boundary
+      // so a delayed packet burst can't bypass the speed limit.
       ticks = interval / 4
-      if (!this.path.length && distance <= 1) ticks = Math.min(ticks, 2)
+      if (!this.path.length && distance <= 1) ticks = Math.min(ticks, 1)
     } else {
       // Legacy peers and the first move after a pause have no usable timing.
       this.timed = false

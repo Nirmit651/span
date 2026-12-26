@@ -26,7 +26,8 @@ bool press(int,bool);
 bool mouse(Position,std::string,int,int);
 void probe();
 void readFiles();
-bool copyFiles(std::istringstream&);
+Id clipboardVersion();
+bool copyFiles(std::istringstream&,Id expected);
 bool warp(Pixel,bool recenter=false);
 bool cursor(Position&);
 
@@ -92,7 +93,22 @@ bool run(std::istringstream& line){
     std::string op;
     line>>op;
     if(op=="readfiles"){readFiles();return true;}
-    if(op=="copyfiles"){std::cout<<(copyFiles(line)?"copied":"copyfailed")<<std::endl;return true;}
+    // Only the local receiver can arm a single offer. Keep no clipboard content.
+    static Id markedOffer=0,version=0;
+    if(op=="markfiles"){
+        markedOffer=version=0;
+        if(line>>markedOffer)version=clipboardVersion();
+        return true;
+    }
+    if(op=="copyfiles"||op=="copyif"){
+        Id offer=0;
+        const bool guarded=op=="copyif";
+        const bool valid=!guarded||((line>>offer)&&offer&&offer==markedOffer&&version);
+        const Id expected=guarded?version:0;
+        markedOffer=version=0;
+        std::cout<<(valid&&copyFiles(line,expected)?"copied":guarded?"copyskipped":"copyfailed")<<std::endl;
+        return true;
+    }
     if(op=="reset"){releaseAll();return true;}
     if(op=="probe"){probe();return true;}
     // Only the local drag tracker supplies the saved origin.

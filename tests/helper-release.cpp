@@ -24,7 +24,14 @@ bool mouse(Position,std::string op,int,int){
 }
 void probe(){}
 void readFiles(){}
-bool copyFiles(std::istringstream&){return false;}
+Id revision=3;
+int copies=0;
+Id clipboardVersion(){return revision;}
+bool copyFiles(std::istringstream&,Id expected){
+    if(expected&&expected!=revision)return false;
+    copies++;
+    return true;
+}
 Position physical;
 int warps=0;
 bool delayed=false;
@@ -37,6 +44,16 @@ bool warp(Pixel p,bool recenter){
 bool cursor(Position& p){p=physical;return true;}
 
 int main(){
+    process("markfiles 1");
+    revision++;
+    process("copyif 1");
+    process("markfiles 2");
+    process("copyif 1");
+    assert(!copies);
+    process("markfiles 3");
+    process("copyif 3");
+    process("copyif 3");
+    assert(copies==1);
     process("target 0 -1600 0 1600 1016");
     process("move 0.5 0.25 0");
     assert(last.x==-800.5&&last.y==253.75);

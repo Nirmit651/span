@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Pointer response and file clipboard
+
+- [x] Reduced scheduled travel for isolated tiny corrections from 8 to 4 ms. On the Mac, 40 intercepted corrections took 5 ms median and 6 ms p95 from arrival to final helper command. A single earlier measurement took 10 ms. Replaying 2,000 Windows-to-Mac timestamps preserved 2.1 and 21.1 px p99 simulated steps for 150 and 1,500 px/s sweeps and a longest circle gap of 89.2 ms. This change does not remove network gaps.
+- [x] Test 64 ms edge dwell, delayed probe rejection and cancellation of stale queued clicks in simulation. Previous entry required eight polls, nominally 112 ms after the first.
+- [x] Added **Receive & copy** with a one-use clipboard version check. Local tests cover the button, cancelled and replaced transfers, folder completion and the native protocol using a fake clipboard.
+- [ ] Verify edge entry, inadvertent crossings, Wi-Fi pointer feel and clipboard transfers on the physical pair. Confirm clipboard changes during slow transfers survive.
+
 ## Live shares and edge images
 
 - [x] Mac offscreen TLS and WebRTC tests paused video for five stable frame-count samples, then observed a fresh frame and moving video. Automated tests also cover an interrupted connection while minimized and key repeats after focus loss.

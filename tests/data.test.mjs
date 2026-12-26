@@ -171,9 +171,13 @@ test('no content before acceptance, multi-chunk folder copy, cancel and cleanup'
   assert.equal(b.mode, 'offer')
   assert.equal(b.root, '')
   assert.equal(a.done, 0)
-  b.accept()
+  const copied = []
+  const copy = () => copied.push([b.mode, b.paths.length, b.done])
+  b.accept(copy)
+  assert.deepEqual(copied, [])
   flush()
   assert.equal(b.mode, 'ready')
+  assert.deepEqual(copied, [['ready', 1, 400000]])
   assert.deepEqual(readFileSync(join(b.paths[0], 'sample.bin')), readFileSync(path))
   const root = b.root
   b.cancel()
@@ -181,7 +185,7 @@ test('no content before acceptance, multi-chunk folder copy, cancel and cleanup'
   assert.ok(!existsSync(root) && existsSync(path))
   a.offer([path])
   flush()
-  b.accept()
+  b.accept(copy)
   queue.shift()()
   queue.shift()()
   const partial = b.root
@@ -189,6 +193,12 @@ test('no content before acceptance, multi-chunk folder copy, cancel and cleanup'
   flush()
   assert.ok(!existsSync(partial) && existsSync(path))
   assert.equal(a.mode, undefined)
+  a.offer([path])
+  flush()
+  b.accept()
+  flush()
+  assert.equal(b.mode, 'ready')
+  assert.equal(copied.length, 1)
 })
 
 import { edge, entry } from '../src/input.ts'

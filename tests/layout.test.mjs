@@ -49,15 +49,23 @@ test('diagram reflects placement and rejects malformed peer descriptions', () =>
 import { EdgeDwell } from '../src/layout.ts'
 test('desktop entry requires a fresh uninterrupted dwell, even after a drag at the edge', () => {
   const d = new EdgeDwell()
-  const hover = (n) => Array.from({ length: n }, () => d.sample(true, false))
-  assert.ok(!hover(7).some(Boolean))
+  let now = 0
+  const hover = (n) => Array.from({ length: n }, () => d.sample(true, false, (now += 16)))
+  assert.ok(!hover(4).some(Boolean))
   assert.equal(d.sample(true, true), false)
   assert.ok(!hover(30).some(Boolean))
   assert.equal(d.sample(false, false), false)
-  assert.deepEqual(hover(8), [false, false, false, false, false, false, false, true])
-  assert.ok(!hover(6).some(Boolean))
+  assert.deepEqual(hover(5), [false, false, false, false, true])
+  assert.ok(!hover(4).some(Boolean))
   d.reset()
-  assert.ok(!hover(7).some(Boolean))
+  assert.ok(!hover(4).some(Boolean))
+})
+
+test('a stalled probe and a burst of buffered replies cannot trigger a crossing', () => {
+  const d = new EdgeDwell()
+  for (const now of [0, 16, 32, 48, 300, 300, 300, 300, 300, 300, 300, 301, 316, 332, 348])
+    assert.equal(d.sample(true, false, now), false)
+  assert.equal(d.sample(true, false, 364), true)
 })
 
 test('a remote pointer left at the join cannot take control again on timeout', () => {
@@ -65,7 +73,7 @@ test('a remote pointer left at the join cannot take control again on timeout', (
   d.reset(true)
   for (let tick = 0; tick < 600; tick++) assert.equal(d.sample(true, false), false)
   assert.equal(d.sample(false, false), false)
-  for (let tick = 1; tick <= 8; tick++) assert.equal(d.sample(true, false), tick === 8)
+  for (let tick = 1; tick <= 5; tick++) assert.equal(d.sample(true, false, tick * 16), tick === 5)
 })
 
 import { desktopStep } from '../src/layout.ts'

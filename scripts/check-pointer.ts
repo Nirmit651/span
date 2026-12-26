@@ -73,21 +73,30 @@ async function checkReceiver(control: Control) {
   assert.equal(control.pointerTiming?.samples, 0)
   // Measure just the time from arrival to the final fractional command.
   const x = 0.625 / control.bounds.width
-  const fineStart = performance.now()
-  commands.length = 0
-  await new Promise<void>((resolve) => {
-    control.write = (cmd) => {
-      if (cmd === 'pulse') return write(cmd)
-      commands.push(cmd)
-      if (cmd === 'move ' + x + ' 0.5 0') resolve()
-    }
-    control.receive('desktop', { type: 'move', x, y: 0.5, button: 0, interval: 24 })
-  })
-  console.log('Fine correction (ms)', Math.round(performance.now() - fineStart))
-  const steps = mac ? 4 : 2
-  assert.equal(commands.length, steps)
-  for (const [i, cmd] of commands.entries())
-    assert.ok(Math.abs(Number(cmd.split(' ')[1]) - (x * (i + 1)) / steps) < 1e-12)
+  const steps = mac ? 2 : 1
+  times.length = 0
+  for (let i = 0; i < 40; i++) {
+    const from = i % 2 ? x : 0,
+      to = x - from
+    const fineStart = performance.now()
+    commands.length = 0
+    await new Promise<void>((resolve) => {
+      control.write = (cmd) => {
+        if (cmd === 'pulse') return write(cmd)
+        commands.push(cmd)
+        if (cmd === 'move ' + to + ' 0.5 0') resolve()
+      }
+      control.receive('desktop', { type: 'move', x: to, y: 0.5, button: 0, interval: 24 })
+    })
+    times.push(Math.round(performance.now() - fineStart))
+    assert.equal(commands.length, steps)
+    for (const [n, cmd] of commands.entries())
+      assert.ok(
+        Math.abs(Number(cmd.split(' ')[1]) - (from + ((to - from) * (n + 1)) / steps)) < 1e-12,
+      )
+  }
+  times.sort((a, b) => a - b)
+  console.log('40 fine corrections (ms) p50 / p95 / max', times[19], times[37], times[39])
   control.receive('leave', undefined)
 }
 
@@ -156,5 +165,5 @@ app.whenReady().then(async () => {
     throw new Error(message)
   }
   const edge = { x: mac ? b.x + b.width - 1 : b.x, y: b.y + Math.floor(b.height / 2) }
-  for (let i = 0; i < 8; i++) control.cross(edge, false)
+  for (let i = 0; i <= 4; i++) control.cross(edge, false, i * 16)
 })

@@ -31,6 +31,7 @@ export class Control {
   link: Link
   private helper?: ChildProcessWithoutNullStreams
   private polling?: ReturnType<typeof setInterval>
+  private probeSince?: number
   available = false
   failed = false
   side: Side = mac ? 'right' : 'left'
@@ -74,7 +75,7 @@ export class Control {
   directDrag = false
   warn = (s: string) => {}
   offer = (_drop: Drop) => {}
-  fileClipboard = (paths: string[]) => {}
+  fileClipboard = (paths?: string[]) => {}
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
   sourceStatus = (_generation: number, _state: string) => {}
@@ -110,7 +111,12 @@ export class Control {
         this.warn('Files copied. Paste before clearing the transfer or disconnecting.')
       if (line === 'copyfailed')
         this.warn('Clipboard unavailable. Try dragging the files out instead.')
-      if (line.split(' ', 1)[0] === 'files')
+      if (line === 'copyskipped')
+        this.warn(
+          'Clipboard changed or unavailable. Your files are ready. Choose Copy files to retry.',
+        )
+      if (line === 'filesfailed') this.fileClipboard()
+      if (line === 'files' || line.startsWith('files '))
         this.fileClipboard(
           line
             .split(' ')
@@ -179,7 +185,21 @@ export class Control {
         this.requestPulse()
       }
       if (line.startsWith('motion ')) this.motion(line.split(' ').slice(1).map(Number))
-      if (line.startsWith('probe ')) this.detect(line.split(' ').slice(1).map(Number))
+      if (line.startsWith('probe ')) {
+        const sent = this.probeSince
+        this.probeSince = undefined
+        if (sent === undefined || Date.now() < this.cooldown || this.portal || this.receiving)
+          return
+        if (line === 'probe failed' || performance.now() - sent > 48) {
+          this.crossing.reset(true)
+          if (this.drag.ready) this.returnHint(false)
+          this.drag.cancel()
+          this.fileEdge.reset()
+          this.dropZone()
+          return
+        }
+        this.detect(line.split(' ').slice(1).map(Number))
+      }
     })
     this.polling = setInterval(() => {
       if (this.pulseSince && performance.now() - this.pulseSince > 500) {
@@ -197,7 +217,13 @@ export class Control {
         (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId())
       )
         return
-      if (this.shareDrag || this.fileDrag || this.viewerId() || this.remote) this.write('probe')
+      if (
+        this.probeSince === undefined &&
+        (this.shareDrag || this.fileDrag || this.viewerId() || this.remote)
+      ) {
+        this.probeSince = performance.now()
+        this.write('probe')
+      }
     }, 16)
   }
   disconnect() {
@@ -210,6 +236,7 @@ export class Control {
     this.helper = undefined
     this.available = false
     this.pulseSince = 0
+    this.probeSince = undefined
     if (helper?.stdin.writable) helper.stdin.end('reset\n')
   }
   fail() {
@@ -304,13 +331,13 @@ export class Control {
       this.offer(drop)
     } else this.cross(p, !!down)
   }
-  cross(p: Point, down: boolean) {
+  cross(p: Point, down: boolean, now = performance.now()) {
     const b = this.bounds
     const t =
       !this.busy() && this.allow && this.remote && edge(p, b, this.side)
         ? onSeam(p, b, this.remote, this.side, this.alignment)
         : undefined
-    if (!this.crossing.sample(t !== undefined, down) || t === undefined) return
+    if (!this.crossing.sample(t !== undefined, down, now) || t === undefined) return
     this.pos = entry(opposite[this.side], t)
     const w = (this.portal = panel('portal', {
       width: 480,
@@ -335,7 +362,7 @@ export class Control {
         id,
         source: mac ? b : screen.dipToScreenRect(null, b),
         stop: this.schedule(() => this.sample()),
-        pendingSince: Date.now(),
+        pendingSince: performance.now(),
         actions: [],
       }
       this.link.send('enter', this.pos)
@@ -379,18 +406,23 @@ export class Control {
     if (!tracking) return
     // One outstanding read bounds latency when the helper or main thread stalls.
     if (tracking.pendingSince) {
-      if (Date.now() - tracking.pendingSince > 500) {
-        this.release()
-        this.warn('Pointer tracking stopped responding. Control returned to this computer.')
-      }
+      this.expireSample(tracking.pendingSince)
       return
     }
-    tracking.pendingSince = Date.now()
+    tracking.pendingSince = performance.now()
     this.write('sample ' + tracking.id)
+  }
+  private expireSample(sent: number) {
+    if (performance.now() - sent <= 500) return false
+    this.release()
+    this.warn('Pointer tracking stopped responding. Control returned to this computer.')
+    return true
   }
   private motion([id, dx, dy, recentered]: number[]) {
     const tracking = this.tracking
     if (!tracking || id !== tracking.id || !tracking.pendingSince) return
+    // A delayed reply can run before the watchdog after a main-thread stall.
+    if (this.expireSample(tracking.pendingSince)) return
     tracking.pendingSince = 0
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return this.release()
     if (dx || dy) {

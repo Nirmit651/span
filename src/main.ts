@@ -254,9 +254,17 @@ async function workspace() {
       'Transfer failed. Check for changed files, unsupported names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.',
     )
   let clipboardPeer: typeof link.peer
+  function copyReceived(offer?: number) {
+    if (!link.online || files.mode !== 'ready') return
+    if (offer !== undefined && offer !== files.state()?.offerNumber) return
+    const cmd = offer === undefined ? 'copyfiles' : 'copyif ' + offer
+    control.write(cmd + ' ' + files.paths.map((p) => Buffer.from(p).toString('hex')).join(' '))
+  }
   control.fileClipboard = (paths) => {
     if (!link.online || clipboardPeer !== link.peer) return
     clipboardPeer = undefined
+    if (!paths)
+      return warning('Could not read the full selection. Copy fewer files or use Choose files.')
     if (!paths.length) return warning('Copy files in Finder or File Explorer first.')
     files.offer(paths)
   }
@@ -321,6 +329,7 @@ async function workspace() {
     state()
   }
   function reset() {
+    clipboardPeer = undefined
     control.pointerTiming = undefined
     control.recenterTiming = undefined
     control.peerDisplay = undefined
@@ -858,10 +867,11 @@ async function workspace() {
         clipboardPeer = link.peer
         control.write('readfiles')
       }
-      if (op === 'copyFiles' && files.mode === 'ready' && data === files.state()?.offerNumber)
-        control.write(
-          'copyfiles ' + files.paths.map((p) => Buffer.from(p).toString('hex')).join(' '),
-        )
+      if (op === 'copyFiles' && data === files.state()?.offerNumber) copyReceived()
+      if (op === 'receiveCopy' && files.mode === 'offer' && data === files.state()?.offerNumber) {
+        control.write('markfiles ' + data)
+        files.accept(() => copyReceived(data))
+      }
       if (op === 'accept' && data === files.state()?.offerNumber) files.accept()
       if (op === 'cancel' && data === files.state()?.offerNumber) files.cancel()
       if (op === 'input' && video?.sender) {

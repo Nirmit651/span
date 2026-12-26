@@ -219,7 +219,8 @@ bool mouse(Position location,std::string op,int a,int b){
     return SendInput(1,&i,sizeof i)==1;
 }
 void probe(){
-    POINT p={};GetCursorPos(&p);
+    POINT p={};
+    if(!GetCursorPos(&p)){std::cout<<"probe failed"<<std::endl;return;}
     const bool down=bool(GetAsyncKeyState(VK_LBUTTON)&0x8000);
     static bool held=false;
     static HWND moving=nullptr;
@@ -296,7 +297,8 @@ void readFiles(){
     if(OpenClipboard(nullptr)){
         HDROP drop=static_cast<HDROP>(GetClipboardData(CF_HDROP));
         const UINT count=drop?DragQueryFileW(drop,0xffffffff,nullptr,0):0;
-        for(UINT n=0;n<count&&line.size()<65536;n++){
+        UINT n=0;
+        for(;n<count&&n<256&&line.size()<65536;n++){
             UINT size=DragQueryFileW(drop,n,nullptr,0);
             if(!size||size>=32768)break;
             std::vector<wchar_t> wide(size+1);
@@ -306,11 +308,13 @@ void readFiles(){
             if(!len)break;
             line+=" "+encodePath(path.substr(0,len));
         }
+        if(n!=count)line="filesfailed";
         CloseClipboard();
-    }
+    }else line="filesfailed";
     std::cout<<line<<std::endl;
 }
-bool copyFiles(std::istringstream& line){
+Id clipboardVersion(){return GetClipboardSequenceNumber();}
+bool copyFiles(std::istringstream& line,Id expected){
     std::wstring all;
     std::string word;
     while(line>>word){
@@ -333,7 +337,8 @@ bool copyFiles(std::istringstream& line){
     HWND owner=CreateWindowExW(0,L"STATIC",L"Span",0,0,0,0,0,HWND_MESSAGE,nullptr,nullptr,nullptr);
     bool ok=false;
     if(owner&&OpenClipboard(owner)){
-        ok=EmptyClipboard()&&SetClipboardData(CF_HDROP,data);
+        if(!expected||expected==clipboardVersion())
+            ok=EmptyClipboard()&&SetClipboardData(CF_HDROP,data);
         CloseClipboard();
     }
     if(owner)DestroyWindow(owner);

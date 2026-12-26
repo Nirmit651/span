@@ -304,7 +304,16 @@ async function checkReceive() {
       windowsVirtualKeyCode: 27,
     })
   await esc('mouseUp', -12)
-  assert.deepEqual(ops, ['cancel 5'])
+  assert.deepEqual(ops.splice(0), ['cancel 5'])
+  await update(6, 'offer')
+  await wc.executeJavaScript("document.getElementById('receiveCopy').click()")
+  assert.deepEqual(ops.splice(0), ['receiveCopy 6'])
+  await update(6, 'ready')
+  assert.ok(
+    await wc.executeJavaScript(
+      "document.getElementById('receiveCopy').hidden && !document.getElementById('copyFiles').hidden",
+    ),
+  )
   console.log('Verified drag acceptance, fresh movement, early release, replacement and Escape')
 }
 
@@ -379,7 +388,7 @@ async function receiveLocal() {
     target.loadFile(join(__dirname, '../scripts/drop-test.html')),
   ])
   await wc.executeJavaScript(`{
-    for(const e of document.querySelectorAll('#pair, #devicesView, #settings, footer, .features, .actions, #copyFiles'))e.style.display='none'
+    for(const e of document.querySelectorAll('#pair, #devicesView, #settings, footer, .features, .actions, #copyFiles, #receiveCopy'))e.style.display='none'
     for(const e of document.querySelectorAll('#workspace,#linked,#session'))e.hidden=false
     document.title='Span · Local drag test'
     document.querySelector('#status').textContent='Offline test'

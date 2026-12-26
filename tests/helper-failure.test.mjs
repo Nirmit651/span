@@ -52,6 +52,12 @@ test('only start on request, retire on idle, fail closed on exit and ignore stal
   assert.equal(previous.stdin.writableEnded, true)
   control.start()
   const helper = spawn.calls[1].result
+  const selection = t.mock.method(control, 'fileClipboard')
+  helper.stdout.write('filesfailed\n')
+  assert.deepEqual(
+    selection.mock.calls.map((c) => c.arguments),
+    [[]],
+  )
   previous.emit('exit', 0)
   assert.equal(control.failed, false)
   helper.stdout.write('permission\n')
@@ -71,6 +77,50 @@ test('only start on request, retire on idle, fail closed on exit and ignore stal
   assert.equal(control.failed, true)
   for (const flag of ['available', 'receiving', 'allow', 'fileDrag', 'shareDrag'])
     assert.equal(control[flag], false, flag)
+})
+
+test('only one edge probe is pending and late replies cannot replay a queued click', async (t) => {
+  const spawn = mockHelper(t)
+  const { Control } = await import('../src/edge.ts')
+  let now = 5
+  t.mock.method(performance, 'now', () => now)
+  const link = { online: true, send: t.mock.fn() }
+  const control = new Control(link)
+  control.start()
+  const helper = spawn.calls[0].result
+  control.fileDrag = true
+  control.detect = t.mock.fn()
+  const writes = t.mock.method(control, 'write')
+  t.mock.timers.tick(160)
+  assert.equal(helper.stdin.read().toString(), 'probe\n')
+  now += 160
+  helper.stdout.write('probe 0 0 0 0 0 0 0 0\n')
+  assert.equal(control.detect.mock.callCount(), 0)
+  t.mock.timers.tick(16)
+  helper.stdout.write('probe failed\n')
+  assert.equal(control.detect.mock.callCount(), 0)
+  t.mock.timers.tick(16)
+  helper.stdout.write('probe 1 1 0 0 0 0 0 0\n')
+  assert.equal(control.detect.mock.callCount(), 1)
+  control.portal = { isDestroyed: () => true }
+  control.tracking = {
+    id: 5,
+    pendingSince: now,
+    stop: t.mock.fn(),
+    actions: [{ type: 'down', button: 0 }],
+  }
+  now += 501
+  helper.stdout.write('motion 5 12 0\n')
+  assert.equal(control.portal, undefined)
+  assert.deepEqual(
+    link.send.mock.calls.map((c) => c.arguments),
+    [['leave']],
+  )
+  assert.deepEqual(
+    writes.mock.calls.map((c) => c.arguments[0]),
+    ['probe', 'probe', 'probe', 'reset'],
+  )
+  control.stop()
 })
 
 test('audio accepts a fragmented readiness line and rejects a misleading substring', async (t) => {

@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createInterface } from 'node:readline'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
@@ -94,6 +95,33 @@ test(
   },
 )
 
+test(
+  'hosted file receipt copies once and preserves a newer native clipboard selection',
+  { skip: process.env.GITHUB_ACTIONS !== 'true', timeout: 15000 },
+  async (t) => {
+    const file = Buffer.from(resolve('ui', 'fixture.html')).toString('hex')
+    const other = Buffer.from(resolve('ui', 'desk.html')).toString('hex')
+    const helper = spawn(executable, [], { timeout: 12000 })
+    t.after(() => helper.stdin.end())
+    const lines = createInterface({ input: helper.stdout })[Symbol.asyncIterator]()
+    const read = async () => (await lines.next()).value
+    assert.match(await read(), /^(available|permission)$/)
+    helper.stdin.write('markfiles 1\ncopyif 1 ' + file + '\nreadfiles\n')
+    assert.equal(await read(), 'copied')
+    assert.equal(await read(), 'files ' + file)
+    helper.stdin.write('markfiles 2\nreadfiles\n')
+    assert.equal(await read(), 'files ' + file)
+    const replacement = spawnSync(executable, [], {
+      input: 'copyfiles ' + other + '\n',
+      encoding: 'utf8',
+      timeout: 5000,
+    })
+    assert.match(replacement.stdout, /copied/)
+    helper.stdin.write('copyif 2 ' + file + '\nreadfiles\n')
+    assert.equal(await read(), 'copyskipped')
+    assert.equal(await read(), 'files ' + other)
+  },
+)
 test(
   'helper cancels pending clicks on reset, target change and focus loss',
   {

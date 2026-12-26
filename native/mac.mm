@@ -497,7 +497,7 @@ bool mouse(Position location,std::string op,int a,int b){
 }
 void probe(){
     Position pos;
-    if(!cursor(pos))return;
+    if(!cursor(pos)){std::cout<<"probe failed"<<std::endl;return;}
     Pixel p={int(pos.x),int(pos.y)};
     Box box={};
     static Id dragged=0;
@@ -566,13 +566,16 @@ void readFiles(){
     auto urls=[NSPasteboard.generalPasteboard readObjectsForClasses:@[[NSURL class]]
         options:@{NSPasteboardURLReadingFileURLsOnlyKey:@YES}];
     std::string line="files";
+    NSUInteger added=0;
     for(NSURL* url in urls){
-        if(!url.isFileURL||!url.path.length||line.size()>65536)break;
+        if(!url.isFileURL||!url.path.length||line.size()>65536||added==256)break;
         line+=" "+encodePath(url.path.UTF8String);
+        added++;
     }
-    std::cout<<line<<std::endl;
+    std::cout<<(added==urls.count?line:"filesfailed")<<std::endl;
 }
-bool copyFiles(std::istringstream& line){
+Id clipboardVersion(){return Id(NSPasteboard.generalPasteboard.changeCount)+1;}
+bool copyFiles(std::istringstream& line,Id expected){
     NSMutableArray* urls=[NSMutableArray array];
     std::string word;
     while(line>>word){
@@ -580,7 +583,7 @@ bool copyFiles(std::istringstream& line){
         if(!path.isAbsolutePath)return false;
         [urls addObject:[NSURL fileURLWithPath:path]];
     }
-    if(!urls.count)return false;
+    if(!urls.count||(expected&&expected!=clipboardVersion()))return false;
     [NSPasteboard.generalPasteboard clearContents];
     return [NSPasteboard.generalPasteboard writeObjects:urls];
 }

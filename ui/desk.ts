@@ -391,6 +391,7 @@ listen((op, s) => {
     if (!s) return
     hide('copyFiles', s.mode !== 'ready')
     hide('accept', s.mode !== 'offer')
+    hide('receiveCopy', s.mode !== 'offer')
     label('cancel', s.mode === 'ready' ? 'Clear' : 'Cancel')
     const action = (
       { offer: 'Offered', send: 'Sending', ready: 'Ready', receive: 'Receiving' } as Record<
@@ -526,7 +527,7 @@ window.ondrop = (e) => {
 const out = $('out')
 let transfer: { mode: string; offerNumber: number } | undefined
 let hold: { start: PointerEvent; accepted: boolean } | undefined
-for (const id of ['accept', 'cancel', 'copyFiles'])
+for (const id of ['accept', 'receiveCopy', 'cancel', 'copyFiles'])
   $(id).onclick = () => call(id, transfer?.offerNumber)
 function updateDrag(s: typeof transfer) {
   if (!s || s.offerNumber !== transfer?.offerNumber || s.mode === 'send') cancelHold()

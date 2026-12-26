@@ -61,6 +61,7 @@ for (const dialog of document.querySelectorAll('dialog')) {
   dialog.append(button)
 }
 $('settings').onclick = () => modal('preferences').showModal()
+$('quit').onclick = () => send('quit')
 $('arrange').onclick = () => {
   modal('layout').showModal()
   drawScreens()

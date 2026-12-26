@@ -314,7 +314,14 @@ async function checkReceive() {
       "document.getElementById('receiveCopy').hidden && !document.getElementById('copyFiles').hidden",
     ),
   )
-  console.log('Verified drag acceptance, fresh movement, early release, replacement and Escape')
+  await wc.executeJavaScript(`
+    document.getElementById('settings').click()
+    document.querySelector('#preferences[open] #quit').click()
+  `)
+  assert.deepEqual(ops.splice(0), ['quit undefined'])
+  console.log(
+    'Verified drag acceptance, fresh movement, early release, replacement, Escape and Quit',
+  )
 }
 
 // Deliberately separate native windows. No discovery, OS input injection or file uploads.

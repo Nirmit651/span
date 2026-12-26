@@ -678,6 +678,7 @@ async function workspace() {
   ipcMain.on('send', ({ sender }, op, data) => {
     if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
     if (sender === wc) {
+      if (op === 'quit') return app.quit()
       if (op === 'ready') state()
       if (
         op === 'out' &&

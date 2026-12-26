@@ -2,6 +2,21 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Physical Wi-Fi checks and workspace exit
+
+- [x] At `0816171`, both physical computers discovered each other in the terminal test. After comparing the temporary codes, the peers recovered from a deliberate socket disconnect with the same pin. Across 50 round trips, median RTT was 6.2 ms and p95 was 13.1 ms. Each received a 512 KiB random file with a matching SHA-256 digest.
+- [x] Ran 2,000 synthetic pointer packets in each direction using Node timers and TLS. Neither test used a real cursor. Gap measurements cover the interval between consecutive packets at each end. The interval between stalls is measured only for arrival gaps over 40 ms.
+
+| Sender → receiver | Max send gap | Arrival p99 | Max arrival gap | Arrivals over 40 ms | Median interval between stalls |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Windows → Mac | 24.1 ms | 97.4 ms | 109.2 ms | 56 of 1,999 | 524.3 ms |
+| Mac → Windows | 16.2 ms | 91.0 ms | 102.4 ms | 33 of 1,999 | 524.4 ms |
+
+The runs lasted 29.1 and 17.3 seconds respectively. Both showed roughly two stalls per second. The traces include OS scheduling, network transit and the receiving event loop. They cannot isolate the cause or establish one-way latency.
+
+- [x] A physical drag on the Mac delivered an identical PNG to a local file input. The transfer used a simulated delay and separate native windows on one Mac.
+- [ ] Check the new Settings → Quit Span on Windows after resolving the antivirus report. The X keeps the workspace in the tray. The Windows desktop build was not used for these packet tests.
+
 ## Audio diagnostics and build identification
 
 - [x] In a Mac synthetic restart trial, the sound indicator detected tones and five complete markers lagged the picture by 48, 72, 53, 50 and 50 ms after restart. Unit tests distinguish silence, missing samples, old audio and a stopped stream. No physical speakers were involved.

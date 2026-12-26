@@ -2,6 +2,18 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Two-computer retest at `7200a23`
+
+- [x] The Mac and Windows PC discovered each other, paired with matching temporary codes and recovered from a deliberate socket disconnect with the same certificate pin. Across 50 round trips, median RTT was 5.5 ms and p95 was 7.2 ms. Each received a 512 KiB random file with a matching SHA-256 digest.
+- [x] Both Node diagnostics received all 2,000 synthetic motion packets. The 1,999 gaps include all five phases, with varying reply patterns. The send rates differed between operating systems.
+
+| Direction | Max send gap | Max arrival gap | Arrival minus send gap over 20 ms | Peak excess |
+| --- | ---: | ---: | ---: | ---: |
+| Mac → Windows | 11.2 ms | 73.8 ms | 137 of 1,999 | 64.6 ms |
+| Windows → Mac | 23.85 ms | 68.88 ms | 5 of 1,999 | 53.43 ms |
+
+Subtracting the matching send interval isolates changes in delay after the sender timestamp. These include OS scheduling, transport and receiver processing. This does not measure one-way latency. The longest simulated output gaps in timed replay were 62.7 ms on Windows and 54.6 ms on Mac. Actual cursor movement, native drops and live app playback still need paired desktop testing.
+
 ## Follow-up on Wi-Fi, fine movement and speaker output
 
 - [x] Repeated each 2,000-packet terminal trial on the same physical Wi-Fi pair after temporarily turning off AirDrop receiving and restoring it on the Mac. The earlier run is below. No receiver code change was in use during the retest.

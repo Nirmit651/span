@@ -3,6 +3,19 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { playoutTimes } from '../src/playout.ts'
 
+test('pointer replay distinguishes sender pauses, arrival bursts and excess over 20 ms', () => {
+  const result = spawnSync(process.execPath, ['scripts/replay-pointer.mjs', '-'], {
+    encoding: 'utf8',
+    input: JSON.stringify({ sent: [0, 40, 48, 56, 64], received: [0, 40, 69, 69, 97] }),
+  })
+  assert.equal(result.status, 0, result.stderr)
+  assert.deepEqual(result.stdout.split(/\r?\n/).slice(0, 3), [
+    'send gap ms p95/max 8.0 40.0 over 20 ms 1 of 4',
+    'arrival gap ms p95/max 29.0 40.0 over 20 ms 3 of 4',
+    'excess gap ms p95/max 20.0 21.0 over 20 ms 1 of 4',
+  ])
+})
+
 test('benchmark retains signed startup offsets while excluding video warm-up and sensitive setup', () => {
   const rows = Array.from({ length: 65 }, (_, i) =>
     JSON.stringify({

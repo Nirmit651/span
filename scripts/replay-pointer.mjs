@@ -3,11 +3,30 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { DesktopPointer } from '../src/pointer.ts'
 
-const { sent, received } = JSON.parse(readFileSync(process.argv[2] ?? 'dist/check-motion.json'))
+const trace = process.argv[2] ?? 'dist/check-motion.json'
+const { sent, received } = JSON.parse(readFileSync(trace === '-' ? 0 : trace))
 assert.ok(sent.length > 1 && sent.length === received.length)
 for (const times of [sent, received]) {
   assert.ok(
     times.every((t, i) => Number.isFinite(t) && t >= 0 && t <= 120000 && (!i || t >= times[i - 1])),
+  )
+}
+// Compare corresponding gaps before sorting. The two clocks have different origins.
+const gaps = (times) => times.slice(1).map((t, i) => t - times[i])
+const send = gaps(sent)
+const arrival = gaps(received)
+const excess = arrival.map((gap, i) => gap - send[i])
+for (const [name, values] of Object.entries({ send, arrival, excess })) {
+  values.sort((a, b) => a - b)
+  console.log(
+    name,
+    'gap ms p95/max',
+    values[Math.floor((values.length - 1) * 0.95)].toFixed(1),
+    values.at(-1).toFixed(1),
+    'over 20 ms',
+    values.filter((gap) => gap > 20).length,
+    'of',
+    values.length,
   )
 }
 const screen = { width: 2560, height: 1440 }

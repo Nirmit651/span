@@ -683,6 +683,13 @@ dialog #stop {
   }
 }
 @media (max-width: 610px) {
+  #transfer .row {
+    gap: 8px;
+  }
+  #transfer button {
+    padding-inline: 10px;
+    font-size: 13px;
+  }
   main {
     padding: 0 20px;
   }

@@ -539,6 +539,7 @@ function updateDrag(s: typeof transfer) {
 function drawDrag() {
   const s = transfer
   const ready = s?.mode === 'ready'
+  out.classList.toggle('primary', ready)
   out.draggable = ready && !hold
   out.hidden = !ready && s?.mode !== 'offer' && !hold
   label(

@@ -101,25 +101,26 @@ test(
   async (t) => {
     const file = Buffer.from(resolve('ui', 'fixture.html')).toString('hex')
     const other = Buffer.from(resolve('ui', 'desk.html')).toString('hex')
-    const helper = spawn(executable, [], { timeout: 12000 })
-    t.after(() => helper.stdin.end())
-    const lines = createInterface({ input: helper.stdout })[Symbol.asyncIterator]()
-    const read = async () => (await lines.next()).value
-    assert.match(await read(), /^(available|permission)$/)
-    helper.stdin.write('markfiles 1\ncopyif 1 ' + file + '\nreadfiles\n')
-    assert.equal(await read(), 'copied')
-    assert.equal(await read(), 'files ' + file)
-    helper.stdin.write('markfiles 2\nreadfiles\n')
-    assert.equal(await read(), 'files ' + file)
-    const replacement = spawnSync(executable, [], {
-      input: 'copyfiles ' + other + '\n',
-      encoding: 'utf8',
-      timeout: 5000,
-    })
-    assert.match(replacement.stdout, /copied/)
-    helper.stdin.write('copyif 2 ' + file + '\nreadfiles\n')
-    assert.equal(await read(), 'copyskipped')
-    assert.equal(await read(), 'files ' + other)
+    // Keep both owners alive and check the second selection before and after the guarded copy.
+    async function start() {
+      const helper = spawn(executable, [], { timeout: 12000 })
+      t.after(() => helper.stdin.end())
+      const lines = createInterface({ input: helper.stdout })[Symbol.asyncIterator]()
+      assert.match((await lines.next()).value, /^(available|permission)$/)
+      return async (command) => {
+        helper.stdin.write(command + '\n')
+        return (await lines.next()).value
+      }
+    }
+    const receiver = await start()
+    const local = await start()
+    assert.equal(await receiver('markfiles 1\ncopyif 1 ' + file), 'copied')
+    assert.equal(await receiver('markfiles 2\nreadfiles'), 'files ' + file)
+    assert.equal(await local('copyfiles ' + other), 'copied')
+    assert.equal(await local('readfiles'), 'files ' + other)
+    assert.equal(await receiver('copyif 2 ' + file), 'copyskipped')
+    assert.equal(await local('readfiles'), 'files ' + other)
+    assert.equal(await receiver('readfiles'), 'files ' + other)
   },
 )
 test(

@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Hands-on follow-up and next paired build
+
+- [x] On the physical pair at `7200a23`, the user reported smooth Mac-to-Windows control, improved Windows-to-Mac control with occasional jumps, and file transfers in both directions. These results predate the new file queue.
+- [x] Verified independent file rows, duplicate basenames, both transfer directions, selected receipt and clearing with local TLS peers. The offscreen Electron check exercises selection, copy commands, link controls and arrangement exchange.
+- [x] Added optional browser link handoff and a Windows release cue. Gesture tests cover restoration from maximized and outline movement.
+- [ ] Physically retest multi-item copy and drag, synchronization across re-pairing, Windows title dragging to Mac, and opening a public link. Browser playback can pause if the source is hidden. No general hidden-video fix has been verified.
+
 ## Two-computer retest at `7200a23`
 
 - [x] The Mac and Windows PC discovered each other, paired with matching temporary codes and recovered from a deliberate socket disconnect with the same certificate pin. Across 50 round trips, median RTT was 5.5 ms and p95 was 7.2 ms. Each received a 512 KiB random file with a matching SHA-256 digest.

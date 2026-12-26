@@ -1,9 +1,9 @@
-import { unit, sides, type Point, type Rect, type Side } from './input.ts'
+import { opposite, unit, sides, type Point, type Rect, type Side } from './input.ts'
 
 export const alignments = ['full', 'start', 'center', 'end'] as const
 export type Alignment = (typeof alignments)[number]
 type Size = Pick<Rect, 'width' | 'height'>
-export type Layout = Size & { scale: number; side: Side; alignment: Alignment }
+export type Layout = Size & { scale: number; side: Side; alignment: Alignment; revision?: number }
 
 export function validLayout(value: any): value is Layout {
   return (
@@ -15,6 +15,32 @@ export function validLayout(value: any): value is Layout {
     sides.includes(value.side) &&
     alignments.includes(value.alignment)
   )
+}
+// Local monitor IDs never cross the link. Both peers increment the same saved
+// counter on edits. A fingerprint tie-break resolves simultaneous changes and
+// conflicting settings saved by pre-sync builds without relying on wall clocks.
+export function peerArrangement(
+  local: Pick<Layout, 'side' | 'alignment'> & { revision: number },
+  remote: Layout,
+  localId: string,
+  peerId: string,
+) {
+  const revision = remote.revision
+  if (
+    revision === undefined ||
+    !Number.isSafeInteger(revision) ||
+    revision < 0 ||
+    revision >= Number.MAX_SAFE_INTEGER ||
+    revision < local.revision
+  )
+    return
+  const side = opposite[remote.side]
+  if (
+    revision === local.revision &&
+    (peerId <= localId || (local.side === side && local.alignment === remote.alignment))
+  )
+    return
+  return { side, alignment: remote.alignment, revision }
 }
 export const vertical = (side: Side) => side === 'left' || side === 'right'
 export function placement(start: Point, end: Point, area: Rect): Side | undefined {

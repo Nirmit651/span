@@ -2,10 +2,10 @@ import { embeddedPng } from './image.ts'
 const message = document.querySelector('strong')!
 let generation = 0
 window.span.listen((op, peer) => {
-  if (op !== 'peer') return
+  if (op !== 'peer' && op !== 'windowHint') return
   generation++
   document.querySelector('span')!.textContent = peer ? 'To Mac' : 'To Windows PC'
-  message.textContent = 'Drop to offer files'
+  message.textContent = op === 'windowHint' ? 'Release to share' : 'Drop to offer files'
 })
 window.ondragover = (e) => {
   e.preventDefault()

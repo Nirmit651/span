@@ -22,6 +22,7 @@ import {
   across,
   onSeam,
   validLayout,
+  peerArrangement,
   vertical,
   type Layout,
   type Alignment,
@@ -36,6 +37,8 @@ export class Control {
   failed = false
   side: Side = mac ? 'right' : 'left'
   alignment: Alignment = 'full'
+  revision = 0
+  layoutChanged = () => {}
   peerDisplay?: Layout
   display = screen.getPrimaryDisplay().id
   allow = false
@@ -84,7 +87,7 @@ export class Control {
   private clickError = ''
   busy = () => false
   viewerId = () => 0
-  returnHint = (_ready: boolean) => {}
+  dragHint = (_ready: boolean) => {}
   constructor(link: Link) {
     this.link = link
   }
@@ -192,7 +195,7 @@ export class Control {
           return
         if (line === 'probe failed' || performance.now() - sent > 48) {
           this.crossing.reset(true)
-          if (this.drag.ready) this.returnHint(false)
+          if (this.drag.ready) this.dragHint(false)
           this.drag.cancel()
           this.fileEdge.reset()
           this.dropZone()
@@ -280,7 +283,7 @@ export class Control {
     const pt = mac ? p : screen.dipToScreenPoint(p)
     this.write('warp ' + Math.round(pt.x) + ' ' + Math.round(pt.y))
   }
-  detect([x, y, down, id, wx, wy, width, height]: number[]) {
+  detect([x, y, down, id, wx, wy, width, height, zoomed, moveSize]: number[]) {
     if (
       !this.link.online ||
       (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId()) ||
@@ -304,6 +307,8 @@ export class Control {
         width,
         height,
         scale: mac ? 1 : scale,
+        zoomed: !mac && zoomed === 1,
+        moveSize: !mac && moveSize === 1,
         title: (!viewer || id === viewer) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
       },
       this.bounds,
@@ -313,7 +318,7 @@ export class Control {
       !mac,
       viewer,
     )
-    if (viewer && wasReady !== this.drag.ready) this.returnHint(this.drag.ready)
+    if (wasReady !== this.drag.ready) this.dragHint(this.drag.ready)
     if (this.fileDrag && !viewer) {
       const zone = this.fileEdge.sample(
         p,
@@ -466,6 +471,7 @@ export class Control {
       scale: this.monitor.scaleFactor,
       side: this.side,
       alignment: this.alignment,
+      revision: this.revision,
     })
     this.link.send('display', this.allow ? { width, height } : null)
   }
@@ -473,6 +479,13 @@ export class Control {
     if (op === 'layout' && validLayout(data)) {
       const { width, height, scale, side, alignment } = data
       this.peerDisplay = { width, height, scale, side, alignment }
+      const change = this.link.peer && peerArrangement(this, data, this.link.id, this.link.peer.id)
+      if (change) {
+        this.release()
+        Object.assign(this, change)
+        this.layoutChanged()
+        this.advertise()
+      }
       this.changed()
     }
     if (op === 'display') {
@@ -546,7 +559,7 @@ export class Control {
       }
       this.changed()
     }
-    if (this.drag.ready) this.returnHint(false)
+    if (this.drag.ready) this.dragHint(false)
     this.drag.cancel()
     this.cooldown = Date.now() + 1000
   }

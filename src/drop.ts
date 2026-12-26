@@ -3,7 +3,7 @@ import type { Rect } from './input.ts'
 import { panel } from './media.ts'
 
 // Created only on explicit opt-in. Never focus this window during a native drag.
-export function fileTarget(macPeer: boolean) {
+export function fileTarget(macPeer: boolean, windowHint = false) {
   const w = panel('drop', {
     width: 168,
     height: 84,
@@ -14,6 +14,7 @@ export function fileTarget(macPeer: boolean) {
     skipTaskbar: true,
     alwaysOnTop: true,
   })
+  if (windowHint) w.setIgnoreMouseEvents(true)
   let timer: NodeJS.Timeout | undefined
   let current: Rect | undefined
   function clear() {
@@ -38,11 +39,11 @@ export function fileTarget(macPeer: boolean) {
     if (current === zone || w.webContents.isLoading()) return
     current = zone
     w.setBounds(zone)
-    w.webContents.send('update', 'peer', macPeer)
+    w.webContents.send('update', windowHint ? 'windowHint' : 'peer', macPeer)
     w.showInactive()
   }
   function accepts(sender: WebContents) {
-    return !!current && !w.isDestroyed() && sender === w.webContents && w.isVisible()
+    return !windowHint && !!current && !w.isDestroyed() && sender === w.webContents && w.isVisible()
   }
   return { w, update, accepts }
 }

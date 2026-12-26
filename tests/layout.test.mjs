@@ -101,3 +101,35 @@ test('a half-screen swipe travels half the remote desktop without a button event
     }
   }
 })
+
+import { peerArrangement } from '../src/layout.ts'
+test('paired layouts converge on either edit, concurrent edits, stale messages and reconnect', () => {
+  const a = { ...small, scale: 1, side: 'right', alignment: 'full', revision: 0 }
+  const b = { ...big, scale: 2, side: 'left', alignment: 'full', revision: 0 }
+  for (const [local, peer] of [
+    [a, b],
+    [b, a],
+  ])
+    for (const side of sides)
+      for (const alignment of alignments) {
+        const stale = { ...local }
+        Object.assign(local, { side, alignment, revision: local.revision + 1 })
+        Object.assign(peer, peerArrangement(peer, local, 'A', 'B'))
+        assert.equal(peer.side, opposite[side])
+        assert.equal(peer.alignment, alignment)
+        assert.equal(peerArrangement(local, peer, 'B', 'A'), undefined)
+        assert.equal(peerArrangement(peer, stale, 'A', 'B'), undefined)
+      }
+  a.side = 'top'
+  b.side = 'left'
+  a.revision++
+  b.revision++
+  const fromA = peerArrangement(b, a, 'B', 'A')
+  const fromB = peerArrangement(a, b, 'A', 'B')
+  assert.equal(fromA, undefined)
+  Object.assign(a, fromB)
+  assert.equal(a.side, 'right')
+  assert.equal(peerArrangement(b, a, 'B', 'A'), undefined)
+  for (const revision of [undefined, -1, 0.5, Infinity, Number.MAX_SAFE_INTEGER])
+    assert.equal(peerArrangement(a, { ...b, revision }, 'A', 'B'), undefined)
+})

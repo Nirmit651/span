@@ -2,7 +2,9 @@
 
 ## Trust boundary
 
-Connected peers exchange the selected display's logical dimensions, scale, edge and alignment for the arrangement diagram even while control is disabled. Display labels and the list of other monitors stay local.
+Connected peers exchange the selected display's logical dimensions, scale, edge and alignment for the arrangement diagram even while control is disabled. Display labels and the list of other monitors stay local. An authenticated peer can change the shared side and alignment. The higher saved revision wins, and the higher certificate fingerprint breaks ties for concurrent edits. Layout changes release active desktop control.
+
+**Send link** is independent of clipboard sync. Only the normalized HTTP(S) address is transmitted. The receiver stores up to eight links in memory per connection and requires a local Open action. Check the address carefully. Links can include private tokens in their path or query string.
 
 Only use Span on a private network between computers you control. Pairing grants a persistent identity relationship. It does not enable clipboard or authorize remote input by itself. Compare the complete code on both machines in person. Do not rely on an address or a discovery announcement as evidence of identity.
 

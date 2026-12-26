@@ -17,10 +17,14 @@ const require = createRequire(import.meta.url)
 const pkg = require('../package.json')
 const mac = process.platform === 'darwin'
 const installer = process.argv.includes('--installer')
+const stage = process.argv.includes('--stage')
 const signed = process.argv.includes('--signed')
 const notarize = process.argv.includes('--notarize')
 if (
-  process.argv.slice(2).some((a) => !['--installer', '--signed', '--notarize'].includes(a)) ||
+  process.argv
+    .slice(2)
+    .some((a) => !['--stage', '--installer', '--signed', '--notarize'].includes(a)) ||
+  (stage && installer) ||
   (signed && !installer) ||
   (notarize && (!signed || !mac))
 )
@@ -28,7 +32,11 @@ if (
 const { signMac, makeInstaller, validate } = await import('./installer.mjs')
 if (installer) validate(signed, notarize)
 mkdirSync('out', { recursive: true })
-const root = installer ? mkdtempSync(resolve('out/installer-')) : 'out'
+const root = installer
+  ? mkdtempSync(resolve('out/installer-'))
+  : stage
+    ? mkdtempSync(resolve('out/check-'))
+    : 'out'
 const out = join(root, mac ? 'Span.app' : 'Span')
 const runtime = 'node_modules/electron/dist'
 if (!existsSync(runtime))

@@ -438,3 +438,100 @@ test('a held key cannot repeat into a restored or newly focused viewer', () => {
   press(false)
   assert.equal(keys.length, 3)
 })
+
+import { FileQueue } from '../src/files.ts'
+import { existsSync, mkdirSync } from 'node:fs'
+import { peerArrangement } from '../src/layout.ts'
+import { webAddress } from '../src/web-link.ts'
+
+test('TLS queue keeps both directions independent, stages only selected roots, then accepts later offers', async (t) => {
+  const peers = await pairedPeers(t)
+  const queues = peers.map((p) => new FileQueue((op, data) => p.send(op, data)))
+  const root = mkdtempSync(join(tmpdir(), 'span-queue-'))
+  const [a, b] = queues
+  t.after(() => {
+    for (const q of queues) q.reset()
+    rmSync(root, { force: true, recursive: true })
+  })
+  const folder = join(root, 'folder')
+  mkdirSync(folder)
+  const paths = [join(root, 'one.bin'), join(root, 'two.bin'), join(folder, 'one.bin')]
+  paths.forEach((f, i) => writeFileSync(f, Buffer.alloc(300000 + i, i + 1)))
+  const received = []
+  for (const [i, peer] of peers.entries())
+    peer.onData = ({ op, data }) => {
+      if (op === 'file') queues[i].receive(data)
+      if (op === 'webLink') received.push(webAddress(data))
+      if (op === 'layout')
+        received.push(
+          peerArrangement(
+            { side: 'right', alignment: 'full', revision: 0 },
+            data,
+            peer.id,
+            peers[1 - i].id,
+          ),
+        )
+    }
+  const copies = [],
+    marks = []
+  b.mark = (n) => marks.push(n)
+  b.clipboard = (files, n) => copies.push([files, n])
+  a.offer(paths.slice(0, 2))
+  a.offer([folder])
+  await until(() => b.state().length === 3, peers)
+  assert.deepEqual(
+    b.state().map((r) => r.name),
+    ['one.bin', 'two.bin', 'folder'],
+  )
+  const [x, y, z] = b.state().map((r) => r.offerNumber)
+  b.accept([y, z], true)
+  assert.deepEqual(
+    b.state().map((r) => r.mode),
+    ['offer', 'receive', 'offer'],
+  )
+  assert.equal(b.state()[2].queued, true)
+  b.offer([paths[0]])
+  peers[0].send('webLink', 'https://example.org/watch?t=42')
+  peers[1].send('layout', {
+    width: 1440,
+    height: 900,
+    scale: 2,
+    side: 'top',
+    alignment: 'end',
+    revision: 1,
+  })
+  await until(() => copies.length === 1 && received.length === 2, peers)
+  assert.ok(received.includes('https://example.org/watch?t=42'))
+  assert.deepEqual(
+    received.find((item) => typeof item === 'object'),
+    { side: 'bottom', alignment: 'end', revision: 1 },
+  )
+  assert.deepEqual(copies, [[b.paths([y, z]), marks[0]]])
+  const [two, dir] = b.paths([y, z])
+  assert.deepEqual(readFileSync(two), readFileSync(paths[1]))
+  assert.deepEqual(readFileSync(join(dir, 'one.bin')), readFileSync(paths[2]))
+  assert.equal(b.paths([x]), undefined)
+  const reverse = a.state().find((r) => r.mode === 'offer').offerNumber
+  a.accept([reverse])
+  await until(() => !!a.paths([reverse]), peers)
+  a.offer([paths[2]])
+  await until(() => b.state().length === 4, peers)
+  const next = b.state().at(-1).offerNumber
+  assert.notEqual(next, x)
+  b.cancel([y])
+  assert.equal(existsSync(two), false)
+  assert.equal(b.paths([y, z]), undefined)
+  assert.equal(b.paths([z])[0], dir)
+  b.accept([x, z, next], true)
+  await until(() => copies.length === 2, peers)
+  assert.equal(copies[1][0].length, 3)
+  assert.equal(new Set(copies[1][0]).size, 3)
+  assert.equal(copies[1][1], marks[1])
+  assert.deepEqual(readFileSync(copies[1][0][0]), readFileSync(paths[0]))
+  assert.deepEqual(readFileSync(copies[1][0][2]), readFileSync(paths[2]))
+  b.accept([next], true)
+  assert.deepEqual(copies.at(-1), [b.paths([next]), undefined])
+  b.reset()
+  assert.equal(existsSync(dir), false)
+  assert.ok(paths.every((p) => existsSync(p)))
+})

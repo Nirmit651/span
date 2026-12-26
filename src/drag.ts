@@ -9,6 +9,8 @@ export type Probe = {
   grab?: Point
   scale: number
   title: boolean
+  zoomed?: boolean
+  moveSize?: boolean
   width: number
   height: number
 }
@@ -25,11 +27,12 @@ export class WindowDrag {
   private moved = false
   private pressed = false
   private reached = false
+  private outline = false
   get ready() {
     return this.reached
   }
   get moving() {
-    return this.moved
+    return this.moved || this.outline
   }
 
   cancel() {
@@ -37,6 +40,7 @@ export class WindowDrag {
     this.moved = false
     this.pressed = false
     this.reached = false
+    this.outline = false
   }
 
   sample(
@@ -71,6 +75,23 @@ export class WindowDrag {
       : point.x >= bounds.x && point.x < bounds.x + bounds.width
     const atEdge = aligned && gap >= 0 && gap <= 24
     const resized = start && (start.width !== p.width || start.height !== p.height)
+    // Dragging a maximized Windows title bar first restores it under the
+    // pointer. Measure a fresh drag from that frame, never from the resize.
+    if (
+      windows &&
+      down &&
+      start?.zoomed &&
+      !p.zoomed &&
+      p.title &&
+      start.id === id &&
+      p.scale === start.scale &&
+      resized &&
+      !this.moved
+    ) {
+      this.start = p
+      this.reached = this.outline = false
+      return
+    }
     // A Windows Snap resize is valid only after observing the same moving title bar at the edge.
     const snapped = windows && resized && !down && this.reached && atEdge
     if (!start || start.id !== id || (resized && !snapped) || start.scale !== p.scale) {
@@ -81,13 +102,21 @@ export class WindowDrag {
     const dx = (origin.x - start.origin.x) / start.scale
     const dy = (origin.y - start.origin.y) / start.scale
     const travel = side === 'right' ? dx : side === 'left' ? -dx : side === 'bottom' ? dy : -dy
-    // Both the pointer and the window must travel together toward the configured edge.
-    if (
-      down &&
-      travel >= 24 &&
-      Math.hypot(point.x - start.point.x - dx, point.y - start.point.y - dy) < 20
-    )
-      this.moved = true
+    // Windows may show just an outline until release. The OS move/size
+    // signal alone never grants a share: require matching final displacement
+    // and an unchanged frame size, or a previously proven ordinary drag.
+    const pointerTravel =
+      side === 'right'
+        ? point.x - start.point.x
+        : side === 'left'
+          ? start.point.x - point.x
+          : side === 'bottom'
+            ? point.y - start.point.y
+            : start.point.y - point.y
+    if (windows && down && p.moveSize && pointerTravel >= 24) this.outline = true
+    const matching =
+      travel >= 24 && Math.hypot(point.x - start.point.x - dx, point.y - start.point.y - dy) < 20
+    if (matching && (down || (windows && this.outline && !resized))) this.moved = true
     // Only a local viewer can return early. Never widen the sharing zone for other apps.
     const size = (vertical(side) ? start.width : start.height) / start.scale
     const threshold = Math.max(48, Math.min(160, size / 4))

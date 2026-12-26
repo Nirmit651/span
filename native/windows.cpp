@@ -231,13 +231,18 @@ void probe(){
         owner=0;
         GetWindowThreadProcessId(moving,&owner);
     }
-    // Keep the original title bar through the release sample, even under Snap overlays.
+    // Query the pinned window's own thread. A foreground Snap overlay can
+    // temporarily own a different GUI thread while the drag is in progress.
+    bool moveSize=false;
     if(held||down){
         GUITHREADINFO gui={sizeof(GUITHREADINFO)};
         DWORD pid=0;
-        if(!owner||!GetWindowThreadProcessId(moving,&pid)||owner!=pid||
-           (GetGUIThreadInfo(0,&gui)&&gui.hwndMoveSize&&
-            GetAncestor(gui.hwndMoveSize,GA_ROOT)!=moving))moving=nullptr;
+        DWORD thread=GetWindowThreadProcessId(moving,&pid);
+        if(!owner||!thread||owner!=pid) moving=nullptr;
+        else if(GetGUIThreadInfo(thread,&gui)&&gui.hwndMoveSize){
+            if(GetAncestor(gui.hwndMoveSize,GA_ROOT)!=moving)moving=nullptr;
+            else moveSize=(gui.flags&GUI_INMOVESIZE)!=0;
+        }
         w=moving;
     }
     held=down;
@@ -245,7 +250,8 @@ void probe(){
     if(!GetWindowRect(w,&r))w=nullptr;
     std::cout<<"probe "<<p.x<<" "<<p.y<<" "<<down
         <<" "<<reinterpret_cast<uintptr_t>(w)<<" "<<r.left<<" "<<r.top
-        <<" "<<r.right-r.left<<" "<<r.bottom-r.top<<std::endl;
+        <<" "<<r.right-r.left<<" "<<r.bottom-r.top
+        <<" "<<bool(w&&IsZoomed(w))<<" "<<moveSize<<std::endl;
 }
 #ifdef SPAN_AUDIO
 #include "windows-audio.hpp"

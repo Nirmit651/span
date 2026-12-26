@@ -105,12 +105,20 @@
             <button id="sendFiles">
               <svg><use href="#folder" /></svg>Send files
             </button>
+            <button id="sendLink">
+              <svg viewBox="0 0 24 24">
+                <path
+                  d="M10 14l4-4M8 10l-3 3a4.25 4.25 0 0 0 6 6l3-3M16 14l3-3a4.25 4.25 0 0 0-6-6l-3 3"
+                /></svg
+              >Send link
+            </button>
           </div>
+          <div id="links" hidden></div>
           <div id="transfer" hidden>
-            <p id="progress" role="status"></p>
-            <progress id="bar" aria-label="File transfer"></progress>
-            <div class="row">
-              <button id="cancel">Cancel</button><button id="accept">Receive</button
+            <div id="fileRows" aria-label="File transfers" role="group"></div>
+            <div class="row" id="fileActions">
+              <button class="text" id="selectFiles">Select all</button>
+              <button id="accept">Receive</button
               ><button id="receiveCopy" class="primary">Receive &amp; copy</button
               ><button id="copyFiles">Copy files</button
               ><button class="primary" id="out" draggable="true">Drag out</button>
@@ -146,6 +154,25 @@
       </footer>
     </main>
 
+    <dialog id="linkDialog" aria-labelledby="linkTitle">
+      <h2 id="linkTitle">Send a link</h2>
+      <p>
+        Open a page in the other computer’s browser. Your sign-in and playback position stay here.
+      </p>
+      <form id="linkForm">
+        <input
+          aria-label="Web address"
+          id="linkAddress"
+          type="url"
+          placeholder="https://"
+          maxlength="2048"
+          autocomplete="off"
+          required
+        />
+        <button class="primary">Send link</button>
+      </form>
+      <p id="linkError" role="alert"></p>
+    </dialog>
     <dialog id="preferences" aria-labelledby="prefTitle">
       <h2 id="prefTitle">Settings</h2>
       <div class="row">

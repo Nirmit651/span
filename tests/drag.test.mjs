@@ -198,3 +198,40 @@ test('file target requires peer layout and honors partial seams', () => {
   assert.equal(t.sample({ x: -1, y: 40 }, true, bounds, 'right', remote, 'center'), undefined)
   assert.equal(t.sample({ x: -1, y: 410 }, true, bounds, 'right'), undefined)
 })
+
+test('Windows reanchors after drag-to-restore and still requires a real title drag', () => {
+  function run(steps) {
+    const tracker = new WindowDrag()
+    return steps.map((p) => tracker.sample(p, bounds, 'left', remote, 'full', true)).at(-1)
+  }
+  const max = { ...probe(-400, 300), width: 1500, height: 1200, zoomed: true }
+  const restored = { ...probe(-440, 310), zoomed: false, moveSize: true }
+  const at = probe(-988, 310)
+  const end = probe(-988, 310, false)
+  assert.deepEqual(run([max, restored, at, end]), {
+    id: 31,
+    origin: restored.origin,
+    along: 310 / 800,
+  })
+  assert.equal(run([max, restored, end]), undefined)
+  assert.equal(run([max, { ...restored, id: 32 }, at, end]), undefined)
+  assert.equal(run([max, { ...restored, title: false }, at, end]), undefined)
+  assert.equal(run([max, restored, { ...at, width: 760 }, end]), undefined)
+})
+
+test('Windows outline drag must finish with the same moved, unresized window', () => {
+  const start = probe(-400, 330)
+  const held = { ...probe(-990, 330), origin: start.origin, moveSize: true }
+  const release = probe(-990, 330, false)
+  function run(middle, end) {
+    const tracker = new WindowDrag()
+    return [start, middle, end]
+      .map((p) => tracker.sample(p, bounds, 'left', remote, 'full', true))
+      .at(-1)
+  }
+  assert.ok(run(held, release))
+  assert.equal(run({ ...held, moveSize: false }, release), undefined)
+  assert.equal(run(held, { ...release, width: 999 }), undefined)
+  assert.equal(run(held, { ...release, origin: start.origin }), undefined)
+  assert.equal(run(held, { ...release, id: 5 }), undefined)
+})

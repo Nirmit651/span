@@ -151,17 +151,31 @@ export class Transfer {
     if (!this.send('file', { action, id: this.id, payload })) throw Error()
     this.tick()
   }
+  prepare(paths: string[]) {
+    if (this.mode) throw Error()
+    const { list, files, versions } = manifest(paths)
+    this.versions = versions
+    this.total = validate(list)
+    this.paths = files
+    this.list = list
+    this.mode = 'send'
+    this.id = randomUUID()
+  }
+  publish() {
+    try {
+      this.emit('offer', this.list)
+      return true
+    } catch {
+      this.cancel()
+      this.error()
+      return false
+    }
+  }
   offer(paths: string[]) {
     if (this.mode) return
     try {
-      const { list, files, versions } = manifest(paths)
-      this.versions = versions
-      this.total = validate(list)
-      this.paths = files
-      this.list = list
-      this.mode = 'send'
-      this.id = randomUUID()
-      this.emit('offer', list)
+      this.prepare(paths)
+      this.publish()
     } catch {
       this.cancel()
       this.error()
@@ -319,5 +333,189 @@ export class Transfer {
       this.index++
       this.offset = 0
     }
+  }
+}
+
+export type FileRow = NonNullable<ReturnType<Transfer['state']>> & { queued: boolean }
+
+// One wire transfer per top-level item. Only local, never-reused numbers leave
+// the main process for selection. A stale click cannot act on a reused peer ID.
+export class FileQueue {
+  private rows = new Map<number, Transfer>()
+  private waiting = new Set<number>()
+  private sequence = 0
+  private copy?: { keys: number[]; ticket: number }
+  private send: Transfer['send']
+  update = () => {}
+  error = () => {}
+  clipboard = (_paths: string[], _ticket?: number) => {}
+  mark = (_ticket: number) => {}
+  constructor(send: Transfer['send']) {
+    this.send = send
+  }
+  state(): FileRow[] {
+    return Array.from(this.rows, ([offerNumber, item]) => ({
+      ...item.state()!,
+      offerNumber,
+      queued: this.waiting.has(offerNumber),
+    }))
+  }
+  private fits(list: Entry[], outgoing: boolean) {
+    let entries = list.length,
+      bytes = validate(list)
+    for (const item of this.rows.values()) {
+      if ((item.mode === 'send') !== outgoing) continue
+      entries += item.list.length
+      bytes += item.total
+    }
+    return entries <= 256 && bytes <= LIMIT
+  }
+  private track(item: Transfer) {
+    const key = ++this.sequence
+    this.rows.set(key, item)
+    item.error = () => this.error()
+    item.update = () => {
+      if (!item.mode) {
+        this.rows.delete(key)
+        this.waiting.delete(key)
+        if (this.copy?.keys.includes(key)) this.copy = undefined
+      }
+      if (!item.mode || item.mode === 'ready') this.pump()
+      this.update()
+    }
+    this.update()
+  }
+  offer(paths: string[]) {
+    if (!paths.length || paths.length > 256) return this.error()
+    // Validate the entire batch before advertising any of it. Keep separate
+    // manifests so equal basenames from different directories remain distinct.
+    const batch: Transfer[] = []
+    let count = 0,
+      bytes = 0
+    for (const row of this.rows.values())
+      if (row.mode === 'send') {
+        count += row.list.length
+        bytes += row.total
+      }
+    try {
+      for (const path of paths) {
+        const item = new Transfer(this.send)
+        item.prepare([path])
+        count += item.list.length
+        bytes += item.total
+        if (count > 256 || bytes > LIMIT) throw Error()
+        batch.push(item)
+      }
+    } catch {
+      return this.error()
+    }
+    for (const item of batch) {
+      this.track(item)
+      if (!item.publish()) break
+    }
+  }
+  offerPng(bytes: Uint8Array) {
+    if (
+      !(bytes instanceof Uint8Array) ||
+      bytes.length > 3900000 ||
+      !this.fits([{ name: 'Span image.png', size: bytes.length, dir: false }], true)
+    )
+      return this.error()
+    const item = new Transfer(this.send)
+    item.error = () => this.error()
+    item.offerPng(bytes)
+    if (item.mode) this.track(item)
+  }
+  receive(data: any) {
+    if (!data || typeof data.id !== 'string' || !/^[0-9a-f-]{36}$/.test(data.id)) throw Error()
+    const existing = [...this.rows.values()].find((t) => t.id === data.id)
+    if (data.action !== 'offer') {
+      if (existing && existing.mode !== 'ready') {
+        if (data.action === 'cancel' && existing.mode === 'send' && data.reason === 'full')
+          this.error()
+        existing.receive(data)
+      }
+      return false
+    }
+    if (existing) return false
+    try {
+      if (!this.fits(data.payload, false)) throw Error()
+    } catch {
+      this.send('file', { id: data.id, action: 'cancel', reason: 'full' })
+      this.error()
+      return false
+    }
+    const item = new Transfer(this.send)
+    // Never retain arbitrary extra peer fields in memory.
+    item.receive({
+      ...data,
+      payload: data.payload.map(({ name, size, dir }: Entry) => ({ name, size, dir })),
+    })
+    this.track(item)
+    return true
+  }
+  private selection(keys: unknown) {
+    if (
+      !Array.isArray(keys) ||
+      !keys.length ||
+      keys.length > 256 ||
+      new Set(keys).size !== keys.length
+    )
+      return
+    const items: Transfer[] = []
+    for (const key of keys) {
+      const item = this.rows.get(key)
+      if (!item) return
+      items.push(item)
+    }
+    return items
+  }
+  paths(keys: unknown) {
+    const items = this.selection(keys)
+    if (items?.every((item) => item.mode === 'ready')) return items.flatMap((item) => item.paths)
+  }
+  accept(keys: number[], copy = false) {
+    const items = this.selection(keys)
+    if (!items || items.some((item) => item.mode === 'send')) return
+    if (copy) {
+      // A later explicit clipboard action supersedes any pending copy.
+      this.copy = undefined
+      const paths = this.paths(keys)
+      if (paths) return this.clipboard(paths)
+      const ticket = ++this.sequence
+      this.copy = { keys: [...keys], ticket }
+      this.mark(ticket)
+    }
+    items.forEach((item, i) => {
+      if (item.mode === 'offer') this.waiting.add(keys[i])
+    })
+    this.pump()
+    this.update()
+  }
+  // Serialize receives so the four-chunk window and disk writes stay bounded.
+  private pump() {
+    if (this.copy) {
+      const paths = this.paths(this.copy.keys)
+      if (paths) {
+        const { ticket } = this.copy
+        this.copy = undefined
+        this.clipboard(paths, ticket)
+      }
+    }
+    if (!this.waiting.size || [...this.rows.values()].some((t) => t.mode === 'receive')) return
+    const key = this.waiting.values().next().value!
+    this.waiting.delete(key)
+    this.rows.get(key)?.accept()
+  }
+  cancel(keys: number[]) {
+    const items = this.selection(keys)
+    if (!items) return
+    for (const key of keys) this.waiting.delete(key)
+    for (const item of items) item.cancel(item.mode !== 'ready')
+  }
+  reset() {
+    this.waiting.clear()
+    this.copy = undefined
+    for (const item of this.rows.values()) item.cancel(false)
   }
 }

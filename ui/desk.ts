@@ -1,5 +1,7 @@
 import { diagram, vertical, placement, type Layout } from '../src/layout.ts'
 import { opposite, type Side } from '../src/input.ts'
+import { webAddress } from '../src/web-link.ts'
+import { renderFiles } from './file-list.ts'
 import { embeddedPng } from './image.ts'
 const $ = (id: string) => document.getElementById(id)!
 const label = (id: string, text: string) => ($(id).textContent = text)
@@ -67,6 +69,62 @@ $('arrange').onclick = () => {
   drawScreens()
 }
 $('sendFiles').onclick = () => modal('filePicker').showModal()
+const linkDialog = modal('linkDialog')
+const address = field('linkAddress')
+$('sendLink').onclick = () => {
+  linkDialog.showModal()
+  address.focus()
+}
+linkDialog.onclose = () => {
+  address.value = ''
+  label('linkError', '')
+}
+$('linkForm').onsubmit = async (e) => {
+  e.preventDefault()
+  const url = webAddress(address.value.trim())
+  if (!url) return label('linkError', 'Enter an HTTP or HTTPS link without sign-in details.')
+  if (await call('sendLink', url)) linkDialog.close()
+  else label('linkError', 'Could not send. Check the connection and try again.')
+}
+window.addEventListener('keydown', (e) => {
+  if (
+    online &&
+    (e.ctrlKey || e.metaKey) &&
+    e.shiftKey &&
+    e.code === 'KeyL' &&
+    !document.querySelector('dialog[open]')
+  ) {
+    e.preventDefault()
+    $('sendLink').click()
+  }
+})
+let linkList = ''
+function showLinks(links: [string, string][]) {
+  const key = JSON.stringify(links)
+  if (linkList === key) return
+  linkList = key
+  hide('links', !links.length)
+  $('links').replaceChildren(
+    ...links.map(([id, url]) => {
+      const row = document.createElement('div')
+      const text = document.createElement('span')
+      text.textContent = url
+      text.title = url
+      row.append(text)
+      for (const [op, name] of [
+        ['openLink', 'Open'],
+        ['dismissLink', 'Dismiss'],
+      ]) {
+        const action = document.createElement('button')
+        action.className = op === 'openLink' ? 'small' : 'text'
+        action.textContent = name
+        action.onclick = () => call(op, id)
+        row.append(action)
+      }
+      return row
+    }),
+  )
+}
 $('fixture').onclick = () => {
   modal('preferences').close()
   void call('fixture')
@@ -96,6 +154,9 @@ function machine(id: string, mac: boolean, name: string) {
 function render(s: any) {
   code = s.code
   online = s.online
+  showLinks(s.links ?? [])
+  $('sendLink').title = (s.mac ? '⌘' : 'Ctrl+') + 'Shift+L'
+  if (!online) linkDialog.close()
   const stateChanged = active !== s.active || sending !== s.sending
   active = s.active
   sending = s.sending
@@ -133,7 +194,15 @@ function render(s: any) {
       : 'Pause discovery'
   $('network').querySelector('svg')!.style.display = online ? '' : 'none'
   $('devicesView').classList.toggle('idle', !online)
-  $('computers').style.flexDirection = online && s.side === 'left' ? 'row-reverse' : 'row'
+  const stacked = online && !vertical(s.side)
+  $('computers').classList.toggle('stacked', stacked)
+  $('computers').style.flexDirection = stacked
+    ? s.side === 'top'
+      ? 'column-reverse'
+      : 'column'
+    : online && s.side === 'left'
+      ? 'row-reverse'
+      : 'row'
   machine('here', s.mac, s.mac ? 'This Mac' : 'This PC')
   const otherMac = s.peer?.mac ?? !s.mac
   const other = otherMac ? 'Mac' : 'Windows PC'
@@ -249,8 +318,8 @@ function render(s: any) {
     peerScreen.textContent = name
     const note =
       remote.side !== opposite[local.side] || remote.alignment !== local.alignment
-        ? 'Set the other computer to ' + opposite[local.side] + ' with matching alignment.'
-        : 'Drag the green display to change sides.'
+        ? 'Waiting for matching settings. Update both apps if this persists.'
+        : 'Drag the green display to arrange both computers.'
     label(
       'layoutHint',
       name + ' · ' + remote.width + '×' + remote.height + ' @' + remote.scale + '×. ' + note,
@@ -384,39 +453,7 @@ listen((op, s) => {
           : ''),
     )
   }
-  if (op === 'transfer') {
-    updateDrag(s)
-    hide('transfer', !s)
-    hide('sendFiles', !!s)
-    if (s) {
-      modal('filePicker').close()
-      const progress = $('bar') as HTMLProgressElement
-      progress.value = s.mode === 'ready' ? 1 : s.done / (s.total || 1)
-      progress.hidden = s.mode === 'offer'
-    }
-    if (!s) return
-    hide('copyFiles', s.mode !== 'ready')
-    hide('accept', s.mode !== 'offer')
-    hide('receiveCopy', s.mode !== 'offer')
-    label('cancel', s.mode === 'ready' ? 'Clear' : 'Cancel')
-    const action = (
-      { offer: 'Offered', send: 'Sending', ready: 'Ready', receive: 'Receiving' } as Record<
-        string,
-        string
-      >
-    )[s.mode]
-    label(
-      'progress',
-      action +
-        ' · ' +
-        s.name +
-        ' · ' +
-        s.count +
-        (s.count === 1 ? ' item · ' : ' items · ') +
-        (s.total / 1048576).toFixed(2) +
-        ' MiB',
-    )
-  }
+  if (op === 'transfer') renderFiles(s)
 })
 for (const id of ['reject', 'network', 'stop']) $(id).onclick = () => call(id)
 for (const id of ['offerFiles', 'browse'])
@@ -520,7 +557,6 @@ window.ondrop = (e) => {
   e.preventDefault()
   if (
     online &&
-    $('transfer').hidden &&
     !document.querySelector('dialog[open]:not(#filePicker)') &&
     e.dataTransfer?.files.length
   ) {
@@ -529,70 +565,5 @@ window.ondrop = (e) => {
     if (files.length === 1 && !window.span.pathsAvailable(files[0])) void offerImage(files[0])
     else drop(files)
   }
-}
-const out = $('out')
-let transfer: { mode: string; offerNumber: number } | undefined
-let hold: { start: PointerEvent; accepted: boolean } | undefined
-for (const id of ['accept', 'receiveCopy', 'cancel', 'copyFiles'])
-  $(id).onclick = () => call(id, transfer?.offerNumber)
-function updateDrag(s: typeof transfer) {
-  if (!s || s.offerNumber !== transfer?.offerNumber || s.mode === 'send') cancelHold()
-  transfer = s
-  drawDrag()
-}
-function drawDrag() {
-  const s = transfer
-  const ready = s?.mode === 'ready'
-  out.classList.toggle('primary', ready)
-  out.draggable = ready && !hold
-  out.hidden = !ready && s?.mode !== 'offer' && !hold
-  label(
-    'out',
-    ready
-      ? hold
-        ? 'Move to drop'
-        : 'Drag out'
-      : s?.mode === 'receive'
-        ? 'Keep holding…'
-        : 'Drag to receive',
-  )
-}
-function cancelHold() {
-  if (!hold) return
-  const id = hold.start.pointerId
-  hold = undefined
-  if (out.hasPointerCapture(id)) out.releasePointerCapture(id)
-  drawDrag()
-}
-out.onpointerdown = (e) => {
-  if (transfer?.mode !== 'offer' || !e.isTrusted || !e.isPrimary || e.button !== 0) return
-  e.preventDefault()
-  out.setPointerCapture(e.pointerId)
-  hold = { start: e, accepted: false }
-}
-out.onpointermove = (e) => {
-  if (!hold || !e.isTrusted || hold.start.pointerId !== e.pointerId) return
-  if (!out.hasPointerCapture(e.pointerId) || e.buttons !== 1 || !document.hasFocus())
-    return cancelHold()
-  if (!hold.accepted && transfer?.mode === 'offer') {
-    if (Math.hypot(e.clientX - hold.start.clientX, e.clientY - hold.start.clientY) < 4) return
-    hold.accepted = true
-    void call('accept', transfer.offerNumber)
-  } else if (hold.accepted && transfer?.mode === 'ready') {
-    // Require fresh movement with the same button still down after staging.
-    cancelHold()
-    send('out', transfer.offerNumber)
-  }
-}
-out.onpointerup = out.onpointercancel = out.onlostpointercapture = cancelHold
-window.addEventListener('blur', cancelHold)
-window.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || !hold) return
-  if (hold.accepted && transfer?.mode !== 'ready') void call('cancel', transfer?.offerNumber)
-  cancelHold()
-})
-out.ondragstart = (e) => {
-  e.preventDefault()
-  if (e.isTrusted && !hold && transfer?.mode === 'ready') send('out', transfer.offerNumber)
 }
 send('ready')

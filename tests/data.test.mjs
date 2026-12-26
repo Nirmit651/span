@@ -347,3 +347,70 @@ test('malformed chunks, unrequested data and delayed request errors remove stagi
     assert.equal(requests, failure === 'transport' ? 2 : 1)
   }
 })
+
+import { FileQueue } from '../src/files.ts'
+import { webAddress } from '../src/web-link.ts'
+import { randomUUID } from 'node:crypto'
+test('cancelled and expired queue entries cannot copy or authorize a replacement', (t) => {
+  const sent = [],
+    copies = []
+  const q = new FileQueue((_, p) => {
+    sent.push(p)
+    return true
+  })
+  t.after(() => q.reset())
+  q.clipboard = (paths) => copies.push(paths)
+  const offer = (id = randomUUID(), size = 1) => ({
+    action: 'offer',
+    id,
+    payload: [{ name: 'msg.txt', size, dir: false }],
+  })
+  const one = offer(),
+    two = offer()
+  q.receive(one)
+  q.receive(two)
+  const ids = q.state().map((r) => r.offerNumber)
+  q.accept(ids, true)
+  assert.deepEqual(
+    sent.map((p) => p.id),
+    [one.id],
+  )
+  q.cancel([ids[0]])
+  assert.equal(sent.at(-1).id, two.id)
+  q.receive({ id: two.id, action: 'chunk', payload: 'YQ==' })
+  q.receive({ id: two.id, action: 'finish' })
+  assert.ok(q.paths([ids[1]]))
+  q.receive(one)
+  q.accept(ids, true)
+  q.cancel(ids)
+  assert.equal(q.state().length, 2)
+  assert.equal(q.paths([ids[1], ids[1]]), undefined)
+  assert.deepEqual(copies, [])
+  assert.equal(q.receive(offer(randomUUID(), 512 * 1024 * 1024)), false)
+  assert.equal(sent.at(-1).reason, 'full')
+  assert.equal(
+    q.receive({ ...offer(), payload: [{ name: '../escape', size: 0, dir: false }] }),
+    false,
+  )
+  assert.equal(q.state().length, 2)
+  q.reset()
+  assert.deepEqual(q.state(), [])
+})
+test('web handoff validates and normalizes a browser URL without credentials', () => {
+  assert.equal(webAddress('https://EXAMPLE.com:443/a?b=c#t=42'), 'https://example.com/a?b=c#t=42')
+  assert.equal(webAddress('http://example.com'), 'http://example.com/')
+  for (const input of [
+    null,
+    [],
+    {},
+    'file:///a',
+    'javascript:alert(1)',
+    'https://user:pw@example.org',
+    'custom:foo',
+    'https://host\n.example',
+    'https://app.example/\u202e',
+    'https://a\\b',
+    'https://a/' + 'a'.repeat(2048),
+  ])
+    assert.equal(webAddress(input), undefined)
+})

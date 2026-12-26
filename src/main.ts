@@ -6,6 +6,7 @@ import { alignments } from './layout.ts'
 import { canForwardInput, directSDP, sides, resizeCommand, usesMediaPort } from './input.ts'
 import {
   app,
+  shell,
   BrowserWindow,
   dialog,
   globalShortcut,
@@ -33,7 +34,8 @@ import {
 } from './media.ts'
 import { Link, identity, interfaces, PORT } from './link.ts'
 import { Control, inputWarning } from './edge.ts'
-import { Transfer } from './files.ts'
+import { webAddress } from './web-link.ts'
+import { FileQueue } from './files.ts'
 import { ClipboardSync } from './clipboard.ts'
 import { systemClipboard, checkClipboard } from './system-clipboard.ts'
 
@@ -81,6 +83,13 @@ async function workspace() {
   control.side = saved.side
   if (alignments.includes(saved.alignment)) control.alignment = saved.alignment
   if (saved.display !== undefined) control.display = saved.display
+  control.revision = saved.revision ?? 0
+  control.layoutChanged = () => {
+    saved.side = control.side
+    saved.alignment = control.alignment
+    saved.revision = control.revision
+    save()
+  }
   const desk = panel('desk', {
     width: 720,
     height: 728,
@@ -93,7 +102,8 @@ async function workspace() {
     desk.show()
     desk.focus()
   }
-  const files = new Transfer((op, data) => link.send(op, data))
+  const files = new FileQueue((op, data) => link.send(op, data))
+  const links = new Map<string, string>()
   let video: ReturnType<typeof mediaPanel> | undefined
   let audioPipe: ReturnType<typeof appAudio> | undefined
   let audioWindow = 0
@@ -143,6 +153,7 @@ async function workspace() {
     if (wc.isDestroyed() || quitting) return
     wc.send('update', 'state', {
       online: link.online,
+      links: [...links],
       temporary,
       enabled: link.enabled,
       helperFailed: control.failed,
@@ -242,23 +253,26 @@ async function workspace() {
   control.dropZone = (zone, released) => {
     if (!landing) return
     if (!control.fileDrag) return disableEdgeFiles()
-    if (files.mode || video || !link.online) landing.update()
+    if (video || !link.online) landing.update()
     else landing.update(zone, released)
   }
+  let fileFrame: NodeJS.Timeout | undefined
   files.update = () => {
-    if (files.mode) control.dropZone()
-    if (!quitting && !wc.isDestroyed()) wc.send('update', 'transfer', files.state())
+    fileFrame ??= setTimeout(() => {
+      fileFrame = undefined
+      if (!quitting && !wc.isDestroyed()) wc.send('update', 'transfer', files.state())
+    }, 16)
   }
   files.error = () =>
     warning(
       'Transfer failed. Check for changed files, unsupported names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.',
     )
   let clipboardPeer: typeof link.peer
-  function copyReceived(offer?: number) {
-    if (!link.online || files.mode !== 'ready') return
-    if (offer !== undefined && offer !== files.state()?.offerNumber) return
-    const cmd = offer === undefined ? 'copyfiles' : 'copyif ' + offer
-    control.write(cmd + ' ' + files.paths.map((p) => Buffer.from(p).toString('hex')).join(' '))
+  files.mark = (ticket) => control.write('markfiles ' + ticket)
+  files.clipboard = (paths, ticket) => {
+    if (!link.online) return
+    const cmd = ticket === undefined ? 'copyfiles' : 'copyif ' + ticket
+    control.write(cmd + ' ' + paths.map((p) => Buffer.from(p).toString('hex')).join(' '))
   }
   control.fileClipboard = (paths) => {
     if (!link.online || clipboardPeer !== link.peer) return
@@ -271,8 +285,23 @@ async function workspace() {
   control.busy = () => !!video
   let viewerId = 0
   control.viewerId = () => viewerId
-  control.returnHint = (ready) => {
+  let dragCue: ReturnType<typeof fileTarget> | undefined
+  control.dragHint = (ready) => {
     if (viewerId) video?.wc.send('update', 'returnHint', ready)
+    if (!dragCue) return
+    if (!ready || video || !control.shareDrag) return dragCue.update()
+    const { x, y, width, height } = control.bounds
+    const side = control.side
+    dragCue.update({
+      x: x + (side === 'left' ? 32 : side === 'right' ? width - 200 : (width - 168) / 2),
+      y: y + (side === 'top' ? 32 : side === 'bottom' ? height - 116 : (height - 84) / 2),
+      width: 168,
+      height: 84,
+    })
+  }
+  function closeCue() {
+    dragCue?.w.destroy()
+    dragCue = undefined
   }
   function setAppSound(enabled: boolean) {
     if (!video?.sender || !audioWindow || !soundReady) return
@@ -320,6 +349,7 @@ async function workspace() {
   }
   function panic() {
     disableEdgeFiles()
+    closeCue()
     shareGeneration++
     control.allow = control.shareDrag = control.directDrag = controlWindow = resizeWindow = false
     control.release()
@@ -337,7 +367,8 @@ async function workspace() {
     localClip = remoteClip = false
     if (clips) clips.active = false
     clips = undefined
-    files.cancel(false)
+    links.clear()
+    files.reset()
     panic()
   }
   link.onState = () => {
@@ -591,10 +622,23 @@ async function workspace() {
     }
   }
   link.onData = ({ op, data }) => {
+    if (op === 'webLink') {
+      const url = webAddress(data)
+      if (!url || links.size >= 8) {
+        link.send('linkRefused')
+        return
+      }
+      if (![...links.values()].includes(url)) {
+        links.set(randomUUID(), url)
+        state()
+        if (!desk.isFocused()) desk.showInactive()
+      }
+      return
+    }
+    if (op === 'linkRefused')
+      return warning('Link declined. Clear received links on the other computer and try again.')
     if (op === 'file') {
-      const idle = !files.mode
-      files.receive(data)
-      if (idle && files.mode === 'offer' && !desk.isFocused()) desk.showInactive()
+      if (files.receive(data) && !desk.isFocused()) desk.showInactive()
       return
     }
     if (op === 'sync' && typeof data === 'boolean') {
@@ -680,14 +724,11 @@ async function workspace() {
     if (sender === wc) {
       if (op === 'quit') return app.quit()
       if (op === 'ready') state()
-      if (
-        op === 'out' &&
-        files.mode === 'ready' &&
-        desk.isFocused() &&
-        data === files.state()?.offerNumber
-      ) {
+      if (op === 'out' && desk.isFocused() && link.online) {
+        const paths = files.paths(data)
+        if (!paths) return
         try {
-          wc.startDrag({ file: files.paths[0], files: files.paths, icon })
+          wc.startDrag({ file: paths[0], files: paths, icon })
         } catch {
           warning('Drag could not start. Try Drag out again or use Copy files.')
         }
@@ -752,7 +793,7 @@ async function workspace() {
     }
   })
   ipcMain.on('drop', ({ sender }, paths, png) => {
-    if (!link.online || files.mode) return
+    if (!link.online) return
     if (sender !== wc) {
       if (!landing?.accepts(sender) || !control.fileDrag || video) return
       control.dropZone()
@@ -802,6 +843,22 @@ async function workspace() {
     }
     if (op === 'fixture') panel('fixture', { width: 800, height: 540 })
     if (link.online) {
+      if (op === 'sendLink') {
+        const url = webAddress(data)
+        return !!url && link.send('webLink', url)
+      }
+      if (op === 'dismissLink') links.delete(data)
+      if (op === 'openLink' && desk.isFocused() && !control.receiving) {
+        const url = webAddress(links.get(data))
+        if (url) {
+          try {
+            await shell.openExternal(url)
+            links.delete(data)
+          } catch {
+            return warning('Could not open the link. Check your default browser.')
+          }
+        }
+      }
       if (op === 'pick') {
         try {
           return (await sources())
@@ -825,7 +882,7 @@ async function workspace() {
         video.w.show()
         video.w.focus()
       }
-      if (op === 'png' && !files.mode) files.offerPng(data)
+      if (op === 'png') files.offerPng(data)
       if (op === 'fileDrag') {
         disableEdgeFiles()
         if (data === true) {
@@ -839,7 +896,7 @@ async function workspace() {
           })
         }
       }
-      if (op === 'browse' && !files.mode) {
+      if (op === 'browse') {
         const peer = link.peer
         const selection = await dialog
           .showOpenDialog(desk, {
@@ -848,13 +905,7 @@ async function workspace() {
           .catch(() => undefined)
         if (!selection)
           return warning('Could not open the file picker. Drop files into Span instead.')
-        if (
-          selection.canceled ||
-          !selection.filePaths.length ||
-          !link.online ||
-          link.peer !== peer ||
-          files.mode
-        )
+        if (selection.canceled || !selection.filePaths.length || !link.online || link.peer !== peer)
           return
         files.offer(selection.filePaths)
       }
@@ -864,17 +915,25 @@ async function workspace() {
         link.send('sync', localClip)
         clipboardSession()
       }
-      if (op === 'offerFiles' && !files.mode) {
+      if (op === 'offerFiles') {
         clipboardPeer = link.peer
         control.write('readfiles')
       }
-      if (op === 'copyFiles' && data === files.state()?.offerNumber) copyReceived()
-      if (op === 'receiveCopy' && files.mode === 'offer' && data === files.state()?.offerNumber) {
-        control.write('markfiles ' + data)
-        files.accept(() => copyReceived(data))
+      if (op === 'copyFiles' && files.paths(data)) files.accept(data, true)
+      if (op === 'receiveCopy') files.accept(data, true)
+      if (op === 'accept') files.accept(data)
+      if (op === 'cancel') files.cancel(data)
+      if (op === 'fileMenu' && Array.isArray(data) && data.length && data.length <= 256) {
+        const ready = !!files.paths(data)
+        const count = data.length === 1 ? '' : ' ' + data.length + ' items'
+        Menu.buildFromTemplate([
+          {
+            label: (ready ? 'Copy' : 'Receive and copy') + count,
+            click: () => files.accept(data, true),
+          },
+          { label: (ready ? 'Clear' : 'Remove') + count, click: () => files.cancel(data) },
+        ]).popup({ window: desk })
       }
-      if (op === 'accept' && data === files.state()?.offerNumber) files.accept()
-      if (op === 'cancel' && data === files.state()?.offerNumber) files.cancel()
       if (op === 'input' && video?.sender) {
         controlWindow = !!data && control.available && shortcut
         if (!controlWindow) control.write('reset')
@@ -894,6 +953,7 @@ async function workspace() {
       }
       if (op === 'drag') {
         const attempt = ++shareGeneration
+        closeCue()
         control.drag.cancel()
         control.directDrag = control.shareDrag = false
         if (data === true) {
@@ -919,18 +979,18 @@ async function workspace() {
           if (attempt !== shareGeneration || !link.online || link.peer !== peer) return state()
           control.directDrag = canControl && choice.response === 2 && control.available
           control.shareDrag = choice.response === 1 || control.directDrag
+          if (control.shareDrag && !mac) dragCue = fileTarget(!!link.peer?.mac, true)
         }
       }
-      if (op === 'side' && sides.includes(data)) {
+      if (
+        (op === 'side' && sides.includes(data)) ||
+        (op === 'alignment' && alignments.includes(data))
+      ) {
         control.release()
-        saved.side = control.side = data
-        save()
-        control.advertise()
-      }
-      if (op === 'alignment' && alignments.includes(data)) {
-        control.release()
-        saved.alignment = control.alignment = data
-        save()
+        if (op === 'side') control.side = data
+        else control.alignment = data
+        control.revision++
+        control.layoutChanged()
         control.advertise()
       }
       if (op === 'display' && screen.getAllDisplays().some((d) => d.id === data)) {
@@ -979,7 +1039,7 @@ async function workspace() {
     if (quitting) return
     quitting = true
     link.close()
-    files.cancel(false)
+    files.reset()
     control.stop()
     globalShortcut.unregisterAll()
     tray.destroy()

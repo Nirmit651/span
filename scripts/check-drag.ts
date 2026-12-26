@@ -221,6 +221,37 @@ app
 
 // Exercise real Chromium pointer capture. Intercept the native drag request before OS delivery.
 async function checkReceive() {
+  // Exercise Control's real layout dispatch, including its reply. No native helper or ports.
+  const left = new Control(new Link(await identity(), true))
+  const right = new Control(new Link(await identity(), true))
+  let frames = 0
+  for (const [a, b] of [
+    [left, right],
+    [right, left],
+  ]) {
+    a.link.peer = { id: b.link.id, ip: '127.0.0.1', mac: b.link.mac }
+    a.link.send = (op, data) => {
+      assert.ok(++frames <= 12, 'arrangement update ping-pong')
+      b.receive(op, data)
+      return true
+    }
+  }
+  left.side = 'bottom'
+  left.alignment = 'start'
+  left.revision++
+  left.advertise()
+  assert.equal(right.side, 'top')
+  assert.equal(right.alignment, 'start')
+  assert.equal(left.peerDisplay?.side, 'top')
+  right.side = 'left'
+  right.alignment = 'end'
+  right.revision++
+  right.advertise()
+  assert.equal(left.side, 'right')
+  assert.equal(left.alignment, 'end')
+  assert.equal(right.peerDisplay?.side, 'right')
+  assert.equal(frames, 8)
+
   const w = new BrowserWindow({
     width: 720,
     height: 728,
@@ -259,14 +290,16 @@ async function checkReceive() {
     "document.querySelector('#workspace').hidden=document.querySelector('#linked').hidden=false",
   )
   const update = async (offerNumber: number, mode: string) => {
-    wc.send('update', 'transfer', {
-      mode,
-      offerNumber,
-      count: 1,
-      name: 'Disposable.txt',
-      done: 0,
-      total: 10,
-    })
+    wc.send('update', 'transfer', [
+      {
+        mode,
+        offerNumber,
+        count: 1,
+        name: 'Disposable.txt',
+        done: 0,
+        total: 10,
+      },
+    ])
     // Synchronize with the rendered offer even on a slow or scaled desktop.
     await wc.executeJavaScript(
       `new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))`,
@@ -339,13 +372,113 @@ async function checkReceive() {
       "document.getElementById('receiveCopy').hidden && !document.getElementById('copyFiles').hidden",
     ),
   )
+  const rows = [
+    'Document.txt',
+    'A very long file name with spaces and additional descriptive words.png',
+    'Project folder',
+  ].map((name, i) => ({
+    mode: 'ready',
+    name,
+    offerNumber: 10 + i,
+    count: 1,
+    total: 1250000,
+    done: 1250000,
+  }))
+  const desktop = {
+    online: true,
+    mac: true,
+    enabled: true,
+    peer: { mac: false, ip: '127.0.0.1' },
+    peers: [],
+    local: [],
+    displays: [{ id: 1, width: 1440, height: 900, scale: 2 }],
+    display: 1,
+    side: 'right',
+    alignment: 'full',
+    peerDisplay: { width: 1920, height: 1080, scale: 1, side: 'left', alignment: 'full' },
+    shortcut: true,
+    access: true,
+    drag: true,
+    control: true,
+    edgeReady: true,
+    directDrag: true,
+  }
+  const painted = () =>
+    wc.executeJavaScript(
+      'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',
+    )
+  wc.send('update', 'state', desktop)
+  wc.send('update', 'transfer', rows)
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    !document.querySelector('#sendFiles').hidden &&
+    document.querySelectorAll('.fileRow').length===3 &&
+    document.querySelector('#copyFiles').textContent==='Copy all' &&
+    document.querySelector('#out').textContent==='Drag all'
+  `),
+  )
+  await wc.executeJavaScript(`
+    window.chooseFile=(i,options={})=>document.querySelectorAll('.fileName')[i].dispatchEvent(new MouseEvent('click',{bubbles:true,...options}))
+    chooseFile(0)
+    chooseFile(2,{shiftKey:true})
+    chooseFile(1,{ctrlKey:true})
+    document.querySelector('#copyFiles').click()
+  `)
+  assert.deepEqual(ops.splice(0), ['copyFiles 10,12'])
+  if (process.argv.includes('--preview')) {
+    await wc.executeJavaScript('window.scrollTo(0,0)')
+    await painted()
+    const fs = await import('node:fs')
+    fs.writeFileSync(join(__dirname, 'queue-preview.png'), (await wc.capturePage()).toPNG())
+  }
+  wc.send('update', 'transfer', [...rows, { ...rows[0], mode: 'offer', offerNumber: 13 }])
+  await painted()
+  await wc.executeJavaScript(`
+    document.querySelector('#copyFiles').click()
+    document.querySelector('.fileRow button:last-child').click()
+    chooseFile(1,{metaKey:true})
+    document.querySelector('#copyFiles').click()
+    document.querySelector('#selectFiles').click()
+    document.querySelector('#receiveCopy').click()
+  `)
+  assert.deepEqual(ops.splice(0), [
+    'copyFiles 10,12',
+    'cancel 10',
+    'copyFiles 10,11,12',
+    'receiveCopy 10,11,12,13',
+  ])
+  wc.send('update', 'state', {
+    ...desktop,
+    side: 'top',
+    alignment: 'center',
+    links: [['test-link', 'https://example.org/']],
+  })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    document.querySelector('#side').value==='top' &&
+    document.querySelector('#alignment').value==='center' &&
+    document.querySelector('#computers').style.flexDirection==='column-reverse' &&
+    document.querySelector('#links span').textContent==='https://example.org/'
+  `),
+  )
+  assert.deepEqual(ops, [])
+  await wc.executeJavaScript(`
+    document.querySelector('#links button').click()
+    document.querySelector('#sendLink').click()
+    document.querySelector('#linkAddress').value='https://example.org/test'
+    document.querySelector('#linkForm').requestSubmit()
+    document.querySelector('#linkDialog').close()
+  `)
+  assert.deepEqual(ops.splice(0), ['openLink test-link', 'sendLink https://example.org/test'])
   await wc.executeJavaScript(`
     document.getElementById('settings').click()
     document.querySelector('#preferences[open] #quit').click()
   `)
   assert.deepEqual(ops.splice(0), ['quit undefined'])
   console.log(
-    'Verified drag acceptance, fresh movement, early release, replacement, Escape and Quit',
+    'Verified drag acceptance, fresh movement, early release, replacement, Escape, selection, copy, layout, web links and Quit',
   )
 }
 
@@ -394,12 +527,12 @@ async function receiveLocal() {
   setTimeout(() => end(1, 'Local test timed out'), 300000)
   a.error = b.error = () => end(1, 'Transfer failed')
   b.update = () => {
-    wc.send('update', 'transfer', b.state())
+    wc.send('update', 'transfer', b.mode ? [b.state()] : [])
     if (b.mode) console.log('Transfer', b.mode)
     else if (!a.mode) a.offerPng(bytes)
   }
   ipcMain.handle('call', ({ sender }, op, n) => {
-    if (sender !== wc || n !== b.state()?.offerNumber) return
+    if (sender !== wc || n?.length !== 1 || n[0] !== b.state()?.offerNumber) return
     if (op === 'accept') b.accept()
     if (op === 'cancel') end(1, 'Transfer cancelled')
   })
@@ -409,7 +542,8 @@ async function receiveLocal() {
       op !== 'out' ||
       b.mode !== 'ready' ||
       !source.isFocused() ||
-      n !== b.state()?.offerNumber
+      n?.length !== 1 ||
+      n[0] !== b.state()?.offerNumber
     )
       return
     console.log('Starting native drag')

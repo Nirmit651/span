@@ -286,6 +286,24 @@ static void returnSource(){
     }
     unpark();
 }
+// Quartz uses top-left coordinates. AppKit reports the usable area from
+// the bottom, excluding e.g. the Dock. Keep a narrow strip of actual content
+// exposed so a covered corner needn't suspend a browser's video renderer.
+static bool secondStrip;
+static CGPoint playbackCorner(CGRect area,bool second=false){
+    NSArray<NSScreen*>* screens=NSScreen.screens;
+    CGFloat top=NSMaxY(screens.firstObject.frame);
+    for(NSScreen* screen in screens){
+        NSRect f=screen.frame;
+        if(!CGRectEqualToRect(area,CGRectMake(f.origin.x,top-NSMaxY(f),f.size.width,f.size.height)))continue;
+        NSRect visible=screen.visibleFrame;
+        area=CGRectMake(visible.origin.x,top-NSMaxY(visible),visible.size.width,visible.size.height);
+        break;
+    }
+    // A wider, shorter second strip leaves part of both windows exposed.
+    return CGPointMake(CGRectGetMaxX(area)-(second?24:8),
+        MAX(CGRectGetMinY(area),CGRectGetMaxY(area)-(second?96:180)));
+}
 static bool park(){
     Box b;
     if(!target||parked||!AXIsProcessTrusted()||!buttons.empty()||!keys.empty()||!bounds(b))return false;
@@ -302,9 +320,7 @@ static bool park(){
         CGRect r=CGDisplayBounds(displays[i]);
         if(CGRectGetMaxX(r)>CGRectGetMaxX(area))area=r;
     }
-    // AppKit may constrain part of the title bar to the display. Keep the window
-    // restored so that single-window capture can continue drawing its contents.
-    CGPoint corner=CGPointMake(CGRectGetMaxX(area)-1,CGRectGetMaxY(area)-1);
+    CGPoint corner=playbackCorner(area,secondStrip);
     parked=w;
     revealed=nil;
     parkedPid=owner;
@@ -528,7 +544,8 @@ int main(int argc,char** argv){@autoreleasepool {
     std::cout<<(accessAtLaunch?"available":"permission")<<std::endl;
     std::string line;
     while(std::getline(std::cin,line))@autoreleasepool {
-        if(line=="park"){
+        if(line=="park"||line=="park2"){
+            secondStrip=line=="park2";
             std::cout<<(park()?"parked":"parkfailed")<<std::endl;
             continue;
         }

@@ -1,0 +1,159 @@
+// Two independent, app-owned moving WebFrames. No OS capture, input or clipboard.
+import assert from 'node:assert/strict'
+import { app, ipcMain } from 'electron'
+import { networkInterfaces } from 'node:os'
+import { setTimeout as wait } from 'node:timers/promises'
+import { Control } from '../src/edge.ts'
+import { identity, Link } from '../src/link.ts'
+import { capturePolicy, mac, panel } from '../src/media.ts'
+import { routeWindow, windowSession } from '../src/window-session.ts'
+
+function fail(reason: unknown) {
+  console.error(reason)
+  app.exit(1)
+}
+// No renderer receives a start command in this check. Exercise only the grants.
+async function checkGrants(link: Link) {
+  const control = new Control(link)
+  const writes: string[] = []
+  control.start = () => {}
+  control.write = (command) => {
+    writes.push(command)
+  }
+  control.available = true
+  let prompts = 0
+  let resolve: (allow: boolean) => void = () => {}
+  const s = windowSession(0, control, {
+    desktop: control,
+    state() {},
+    warning: fail,
+    clearInputWarning() {},
+    shortcut: () => true,
+    begin: () => 1,
+    end() {},
+    requestSound: () => {
+      prompts++
+      return new Promise<boolean>((done) => {
+        resolve = done
+      })
+    },
+  })
+  const source = { name: 'Disposable', id: 'window:123:0' } as Electron.DesktopCapturerSource
+  s.share(source, {}, false)
+  const token = s.token
+  control.parked = true
+  s.receive('showOriginal', { token })
+  assert.ok(!writes.includes('unpark'))
+  s.settings('input', true)
+  s.receive('showOriginal', { token })
+  assert.ok(writes.includes('unpark'))
+  s.receive('requestSound', { token })
+  assert.equal(prompts, 0)
+  s.receive('presented', { token })
+  s.receive('requestSound', { token })
+  s.receive('requestSound', { token })
+  assert.equal(prompts, 1)
+  assert.equal(s.snapshot().soundEnabled, false)
+  s.finish(false)
+  s.share(source, {}, false)
+  s.receive('presented', { token: s.token })
+  resolve(true)
+  await wait(10)
+  assert.equal(s.snapshot().soundEnabled, false)
+  s.receive('requestSound', { token: s.token })
+  resolve(true)
+  await wait(10)
+  assert.equal(s.snapshot().soundEnabled, true)
+  s.finish(false)
+  console.log('Verified restore permission and per-window audio consent expiry')
+}
+function peer(link: Link) {
+  let generation = 0
+  const desktop = new Control(link)
+  const host = {
+    desktop,
+    state() {},
+    warning: fail,
+    clearInputWarning() {},
+    shortcut: () => false,
+    requestSound: async () => false,
+    begin: () => ++generation,
+    end() {},
+  }
+  const sessions = [windowSession(0, desktop, host), windowSession(1, new Control(link), host)]
+  link.onData = ({ op, data }) => routeWindow(sessions, link, op, data)
+  ipcMain.on('send', ({ sender }, op, data) => {
+    for (const s of sessions) s.ipc(sender, op, data)
+  })
+  return sessions
+}
+async function until(label: string, ok: () => boolean) {
+  const start = Date.now()
+  while (!ok()) {
+    if (Date.now() - start > 18000) throw Error('Timed out: ' + label)
+    await wait(60)
+  }
+}
+// Returning the only window between checks must not end the test process.
+app.on('window-all-closed', () => {})
+app
+  .whenReady()
+  .then(async () => {
+    assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
+    capturePolicy()
+    const a = new Link(await identity(), true),
+      b = new Link(await identity(), true)
+    a.onError = b.onError = fail
+    const port = await b.start()
+    await a.start()
+    a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
+    await until('pairing codes', () => !!a.code && a.code === b.code)
+    a.confirm(a.code)
+    b.confirm(b.code)
+    await until('TLS', () => a.online && b.online)
+    const ip = Object.values(networkInterfaces())
+      .flat()
+      .find((n) => n && !n.internal && n.family === 'IPv4')?.address
+    assert.ok(ip)
+    // ICE candidates can omit loopback. Both UDP endpoints use this host's own IP.
+    a.peer!.ip = b.peer!.ip = ip
+    await checkGrants(a)
+    const senders = peer(a),
+      viewers = peer(b)
+    const windows = [
+      panel('fixture', { width: 640, height: 420 }),
+      panel('fixture', { width: 880, height: 520 }),
+    ]
+    for (const w of windows) await until('source loaded', () => !w.webContents.isLoading())
+    const start = (i: number) => senders[i].share(windows[i].webContents.mainFrame, {}, false)
+    start(0)
+    start(1)
+    const frames = (i: number) => Number((viewers[i].metrics as { frames?: number }).frames ?? 0)
+    await until('two moving pictures', () => frames(0) > 8 && frames(1) > 8)
+    assert.notEqual(viewers[0].token, viewers[1].token)
+    for (const i of [0, 1]) {
+      assert.equal(viewers[i].token, senders[i].token)
+      assert.equal(viewers[i].video?.port, 47623 + 2 * i)
+      assert.equal(senders[i].snapshot().input, false)
+    }
+    console.log('Concurrent decoded frames', frames(0), frames(1))
+    const token = senders[0].token
+    const before = frames(1)
+    viewers[0].finish()
+    await until('remaining viewer', () => !senders[0].video && frames(1) > before + 8)
+    start(0)
+    await until('restart', () => frames(0) > 8)
+    assert.notEqual(token, senders[0].token)
+    b.send('stop', { token })
+    const next = frames(0)
+    senders[1].finish()
+    await until('stale stop ignored', () => !viewers[1].video && frames(0) > next + 8)
+    senders[0].finish()
+    await until('both returned', () => !viewers[0].video)
+    a.close()
+    b.close()
+    console.log('Verified independent return, slot reuse and rejection of a stale stop')
+    app.exit(0)
+  })
+  .catch(fail)
+setTimeout(() => fail('Two-window test timed out'), 60000)

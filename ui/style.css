@@ -469,6 +469,14 @@ h3 {
   margin-top: 16px;
   flex-wrap: wrap;
 }
+#sessionStatus {
+  flex: 1;
+  font-size: 14px;
+}
+#sessionList {
+  width: 48%;
+  padding: 6px;
+}
 #devices .row {
   padding: 14px 16px;
   border-radius: 12px;

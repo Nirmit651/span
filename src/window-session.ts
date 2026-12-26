@@ -1,0 +1,529 @@
+import { randomUUID } from 'node:crypto'
+import { appAudio, audioMode, type AudioMode } from './audio.ts'
+import { viewerBounds, type Drop } from './drag.ts'
+import { canForwardInput, directSDP, resizeCommand, usesMediaPort } from './input.ts'
+import { type Control } from './edge.ts'
+import { PORT, type Link } from './link.ts'
+import { mac, sources, mediaPanel } from './media.ts'
+
+// Keep the window, native target, input grants, capture and timers together.
+// Window titles stay local. The peer only sees a random session token.
+export function windowSession(
+  slot: 0 | 1,
+  control: Control,
+  host: {
+    desktop: Control
+    state: () => void
+    warning: (text: string) => void
+    clearInputWarning: () => void
+    shortcut: () => boolean
+    begin: (slot: number) => number
+    end: () => void
+    requestSound: (title: string, signal: AbortSignal) => Promise<boolean>
+  },
+) {
+  const { desktop, state, warning } = host
+  const { link } = desktop
+  let viewerId = 0,
+    sourceId = '',
+    title = '',
+    generation = 0
+  let video: ReturnType<typeof mediaPanel> | undefined
+  let audioPipe: ReturnType<typeof appAudio> | undefined
+  let audioWindow = 0
+  let soundEnabled = false
+  let soundVersion = 0
+  let soundReady = false
+  let asked = false
+  let consent: AbortController | undefined
+  const parkCommand = slot ? 'park2' : 'park'
+  let arrival: number | undefined
+  let parkOnDisplay = false
+  let token = '',
+    status = '',
+    metrics = {},
+    controlWindow = false,
+    resizeWindow = false,
+    remoteInput = false,
+    nextResize = 0
+  let deadline: NodeJS.Timeout | undefined
+  let watch: NodeJS.Timeout | undefined
+  let keyboardBlocked = false
+  let sourceHidden = false
+  let mediaInterrupted = false
+  let viewerInterrupted = false
+  let viewerPaused = false
+  const blockedVideo = () => sourceHidden || mediaInterrupted || viewerInterrupted || viewerPaused
+  function updateRecovery() {
+    if (!video?.sender) return
+    if (blockedVideo()) control.write('reset')
+    announceControl()
+  }
+  control.keyboardBlocked = (blocked) => {
+    if (!video?.sender || !controlWindow || keyboardBlocked === blocked) return
+    keyboardBlocked = blocked
+    link.send('keyboardBlocked', { token, value: blocked })
+    if (!blocked) host.clearInputWarning()
+  }
+  function announceControl() {
+    if (!controlWindow || blockedVideo()) keyboardBlocked = false
+    if (video?.sender) {
+      const value = controlWindow && control.available && !blockedVideo()
+      link.send('access', { token, value, parked: value && control.parked })
+    }
+  }
+  control.changed = () => {
+    if (!control.available && (controlWindow || resizeWindow)) {
+      controlWindow = resizeWindow = false
+    }
+    if (video?.sender) announceControl()
+    state()
+  }
+  function setAppSound(enabled: boolean) {
+    if (!video?.sender || !audioWindow || !soundReady) return
+    consent?.abort()
+    consent = undefined
+    if (enabled && sourceHidden) {
+      soundEnabled = false
+      status = 'Sharing one window'
+      warning('Restore the original before sharing app sound.')
+      return
+    }
+    soundEnabled = enabled
+    audioPipe?.close()
+    audioPipe = undefined
+    status = enabled ? 'Sharing one window with app audio' : 'Sharing one window'
+    video.wc.send('update', 'appSound', { version: ++soundVersion, enabled })
+    link.send('soundActive', { token, value: enabled })
+    state()
+  }
+  async function requestSound() {
+    if (!video?.sender || !audioWindow || !soundReady || asked || soundEnabled) return
+    asked = true
+    const current = video
+    const pending = (consent = new AbortController())
+    const timeout = setTimeout(() => pending.abort(), 30000)
+    const approved = await host.requestSound(title, pending.signal).catch(() => false)
+    clearTimeout(timeout)
+    if (current !== video || pending !== consent) return
+    consent = undefined
+    if (approved && !pending.signal.aborted && !sourceHidden) setAppSound(true)
+    else link.send('soundDeclined', { token })
+  }
+  function finish(notify = true) {
+    const old = video
+    if (!old) return
+    consent?.abort()
+    consent = undefined
+    asked = false
+    audioWindow = 0
+    soundReady = soundEnabled = false
+    audioPipe?.close()
+    audioPipe = undefined
+    video = undefined
+    viewerId = 0
+    arrival = undefined
+    parkOnDisplay = false
+    desktop.drag.cancel()
+    clearTimeout(deadline)
+    clearInterval(watch)
+    if (notify) link.send('stop', { token })
+    token = status = ''
+    sourceId = title = ''
+    nextResize = 0
+    host.clearInputWarning()
+    keyboardBlocked = false
+    sourceHidden = false
+    mediaInterrupted = viewerInterrupted = viewerPaused = false
+    control.sourceStatus = () => {}
+    metrics = {}
+    control.write('reset')
+    if (old.sender) control.write(mac ? 'return' : 'unpark')
+    if (!old.w.isDestroyed()) old.w.destroy()
+    controlWindow = resizeWindow = remoteInput = false
+    host.end()
+  }
+  function openVideo(
+    id: string,
+    source?: Electron.DesktopCapturerSource | Electron.WebFrameMain,
+    audio: AudioMode = 'local',
+    along?: number,
+  ) {
+    generation = host.begin(slot)
+    desktop.release()
+    token = id
+    const position =
+      !source && typeof along === 'number' && along >= 0 && along <= 1
+        ? viewerBounds(desktop.monitor.workArea, desktop.side, along)
+        : undefined
+    const current = (video = mediaPanel(source, audio === 'system', false, position, slot))
+    if (source && 'id' in source) {
+      sourceId = source.id
+      title = source.name
+      control.start()
+      const id = Number(source.id.split(':')[1])
+      control.target(id)
+      if (audio !== 'system') audioWindow = id
+      soundEnabled = audio === 'application'
+    }
+    const sharing =
+      'Sharing one window' +
+      (audio === 'system'
+        ? ' and all system audio'
+        : audio === 'application'
+          ? ' with app audio'
+          : '')
+    status = source ? sharing : 'Receiving one window'
+
+    const end = () => {
+      if (video === current) finish()
+    }
+    if (source && 'id' in source) {
+      let checking = false
+      let missing = false
+      const placement = setInterval(() => {
+        if (video === current && control.parked && control.available) control.write('maintain')
+      }, 400)
+      current.w.once('closed', () => clearInterval(placement))
+      if (mac) {
+        const currentGeneration = generation
+        let lastReply = Date.now()
+        control.sourceStatus = (reply, visibility) => {
+          if (current !== video || currentGeneration !== reply) return
+          lastReply = Date.now()
+          if (visibility !== 'visible' && visibility !== 'hidden') {
+            end()
+            return warning(
+              'Sharing stopped because the original closed or could no longer be identified.',
+            )
+          }
+          const hidden = visibility === 'hidden'
+          if (sourceHidden === hidden) return
+          sourceHidden = hidden
+          if (hidden) control.write('reset')
+          announceControl()
+          link.send('sourceHidden', { token, value: hidden })
+          state()
+        }
+        watch = setInterval(() => {
+          if (Date.now() - lastReply > 5000) {
+            end()
+            return warning('Window checks stalled. Restart Span before sharing again.')
+          }
+          control.write('source ' + currentGeneration)
+        }, 800)
+      } else
+        watch = setInterval(async () => {
+          if (checking) return
+          checking = true
+          try {
+            if ((await sources()).some((s) => s.id === source.id)) missing = false
+            else if (control.parked && !missing) missing = true
+            else end()
+          } catch {
+            end()
+          } finally {
+            checking = false
+          }
+        }, 2500)
+    }
+    current.w.on('closed', end)
+    current.wc.on('render-process-gone', end)
+    if (!source) {
+      const pause = (value: boolean) => {
+        if (current !== video) return
+        if (value) mediaInterrupted = true
+        current.wc.send('update', 'viewerPaused', value)
+        link.send('pause', { token, value })
+      }
+      current.w.on('minimize', () => pause(true))
+      current.w.on('restore', () => pause(false))
+      viewerId = Number(current.w.getMediaSourceId().split(':')[1])
+      const requestSize = () => {
+        if (current === video && !current.w.isMinimized()) current.wc.send('update', 'measureVideo')
+      }
+      current.w.on('resized', requestSize)
+      current.w.on('maximize', requestSize)
+      current.w.on('unmaximize', requestSize)
+    }
+    deadline = setTimeout(() => {
+      end()
+      warning(
+        'Stream timed out. Close other Span tests, check UDP ports 47622–47625 and restore the original window.',
+      )
+    }, 20000)
+    state()
+    return current
+  }
+
+  function share(
+    source: Electron.DesktopCapturerSource | Electron.WebFrameMain,
+    request: { audio?: AudioMode; input?: boolean; resize?: boolean },
+    moveAsideOnDrop: boolean,
+    drop?: Drop,
+  ) {
+    const shortcut = host.shortcut()
+    openVideo(randomUUID(), source, audioMode(request.audio))
+    if (drop) {
+      arrival = drop.along
+      parkOnDisplay = mac && moveAsideOnDrop && desktop.available && shortcut
+      const size = drop.snapped ? [drop.snapped.width, drop.snapped.height] : []
+      control.write(
+        ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
+      )
+    }
+    controlWindow = request.input === true && desktop.available && shortcut
+    resizeWindow = request.resize === true && desktop.available && shortcut
+    state()
+  }
+  function receive(op: string, data: any) {
+    const d = data.value
+    if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
+      if (d.type !== 'offer' && d.type !== 'answer') return
+      d.sdp = directSDP(d.sdp, link.peer!.ip)
+      if (!usesMediaPort(d.sdp, PORT + 2 * slot + (d.type === 'offer' ? 1 : 2))) {
+        link.send('stop', { token: data.token })
+        if (video && data.token === token) finish(false)
+        return warning(
+          'Unexpected media port. Update both devices and check UDP ports 47622–47625.',
+        )
+      }
+      if (d.type === 'offer') {
+        if (video || desktop.receiving || desktop.portal)
+          return link.send('stop', { token: data.token })
+        openVideo(data.token, undefined, 'local', data.along).signal(d)
+      } else if (d.type === 'answer' && video?.sender && data.token === token) {
+        video.signal(d)
+        announceControl()
+      }
+      return
+    }
+    if (!video || data.token !== token) return
+    if (op === 'presented' && video.sender && audioWindow && !soundReady) {
+      soundReady = true
+      if (soundEnabled) setAppSound(true)
+      else {
+        link.send('soundOffered', { token })
+        state()
+      }
+    }
+    if (op === 'requestSound' && video.sender) void requestSound()
+    if ((op === 'soundOffered' || op === 'soundDeclined') && !video.sender)
+      video.wc.send('update', op)
+    if (
+      op === 'showOriginal' &&
+      video.sender &&
+      controlWindow &&
+      control.available &&
+      control.parked &&
+      !blockedVideo()
+    ) {
+      parkOnDisplay = false
+      control.write('unpark')
+    }
+    if (op === 'soundActive' && !video.sender && typeof d === 'boolean')
+      video.wc.send('update', 'soundActive', d)
+    if (op === 'presented' && video.sender && parkOnDisplay) {
+      parkOnDisplay = false
+      if (control.available && !resizeWindow) control.write(parkCommand)
+    }
+    if (op === 'access' && !video.sender && typeof d === 'boolean') {
+      remoteInput = d
+      video.wc.send('update', 'access', d)
+      video.wc.send('update', 'parked', d && data.parked === true)
+    }
+    if (op === 'keyboardBlocked' && !video.sender && remoteInput && typeof d === 'boolean')
+      video.wc.send('update', 'keyboardBlocked', d)
+    if (op === 'sourceHidden' && !video.sender && typeof d === 'boolean')
+      video.wc.send('update', 'sourceHidden', d)
+    if (op === 'stop') finish(false)
+    if (op === 'interrupted' && typeof d === 'boolean') {
+      if (video.sender) {
+        viewerInterrupted = d
+        updateRecovery()
+      } else video.wc.send('update', 'senderInterrupted', d)
+    }
+    if (op === 'input' && video?.sender && !blockedVideo() && controlWindow && control.available)
+      control.input(d)
+    if (
+      op === 'resize' &&
+      video?.sender &&
+      !blockedVideo() &&
+      resizeWindow &&
+      control.available &&
+      Date.now() >= nextResize
+    ) {
+      const cmd = resizeCommand(d)
+      if (cmd) {
+        nextResize = Date.now() + 200
+        control.write(cmd)
+      }
+    }
+    if (op === 'pause' && video?.sender && typeof d === 'boolean' && viewerPaused !== d) {
+      viewerPaused = d
+      updateRecovery()
+      video.wc.send('update', 'pause', d)
+    }
+  }
+
+  function ipc(sender: Electron.WebContents, op: string, data: any) {
+    if (!video || sender !== video.wc) return
+    if (
+      !video.sender &&
+      video.w.isFocused() &&
+      (op === 'requestSound' || (op === 'showOriginal' && remoteInput))
+    ) {
+      link.send(op, { token })
+      return
+    }
+    if (op === 'interrupted' && typeof data === 'boolean') {
+      mediaInterrupted = data
+      updateRecovery()
+      link.send('interrupted', { token, value: data })
+      return
+    }
+    if (
+      op === 'appAudio' &&
+      video.sender &&
+      audioWindow &&
+      soundEnabled &&
+      soundReady &&
+      data === soundVersion &&
+      !audioPipe
+    ) {
+      if (sourceHidden) {
+        setAppSound(false)
+        return warning('Restore the original before sharing app sound.')
+      }
+      audioPipe = appAudio(video.wc, audioWindow, soundVersion)
+      return
+    }
+    if (op === 'audioAck' && data === soundVersion) return audioPipe?.ack()
+    if (op === 'ready') {
+      video.start()
+      if (!video.sender) {
+        mediaInterrupted = video.w.isMinimized()
+        if (mediaInterrupted) video.wc.send('update', 'viewerPaused', true)
+      }
+    }
+    if (op === 'stop') {
+      finish()
+      if (data) warning(data)
+      return
+    }
+    if (
+      op === 'signal' ||
+      (op === 'presented' && !video.sender) ||
+      (op === 'resize' && !video.sender) ||
+      (op === 'input' &&
+        !mediaInterrupted &&
+        canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
+    )
+      link.send(op, {
+        token,
+        value: data,
+        along: op === 'signal' ? arrival : undefined,
+        slot: op === 'signal' ? slot : undefined,
+      })
+    if (op === 'audioUnavailable' && video.sender) {
+      if (audioWindow) {
+        if (!soundEnabled || data !== soundVersion) return
+        setAppSound(false)
+      } else status = 'Sharing one window'
+      warning('Audio unavailable. Sharing video only.')
+    }
+    if (op === 'metrics') {
+      if (data.frames > 0) clearTimeout(deadline)
+      metrics = data
+    }
+  }
+  function settings(op: string, value: boolean) {
+    const shortcut = host.shortcut()
+    if (!video?.sender) return
+    if (op === 'stop') return finish()
+    if (op === 'appSound' && soundEnabled !== value) setAppSound(value)
+    if (op === 'input') {
+      controlWindow = value && control.available && shortcut
+      if (!controlWindow) control.write('reset')
+      announceControl()
+    }
+    if (op === 'park' && control.available && shortcut) {
+      parkOnDisplay = false
+      if (!value) control.write('unpark')
+      if (value && !control.parked && !resizeWindow) control.write(parkCommand)
+    }
+    if (op === 'resize' && !control.parked) resizeWindow = value && control.available && shortcut
+  }
+  return {
+    slot,
+    control,
+    receive,
+    ipc,
+    share,
+    settings,
+    finish,
+    get video() {
+      return video
+    },
+    get viewerId() {
+      return viewerId
+    },
+    get token() {
+      return token
+    },
+    get sourceId() {
+      return sourceId
+    },
+    get metrics() {
+      return metrics
+    },
+    get label() {
+      return title || 'Window ' + (slot + 1)
+    },
+    restore() {
+      parkOnDisplay = false
+      if (video?.sender) control.write('unpark')
+    },
+    snapshot() {
+      return {
+        input: controlWindow,
+        soundSession: audioWindow && soundReady ? token : '',
+        soundEnabled,
+        sourceHidden,
+        resize: resizeWindow,
+        parked: control.parked,
+        active: !!video,
+        sending: !!video?.sender,
+        status:
+          status + (sourceHidden ? ' · Restore the original or switch back to its desktop.' : ''),
+
+        session: token,
+      }
+    },
+  }
+}
+
+export function routeWindow(
+  sessions: ReturnType<typeof windowSession>[],
+  link: Link,
+  op: string,
+  data: any,
+) {
+  if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
+
+  let target = sessions.find((s) => s.token === data.token)
+  if (op === 'signal' && data.value?.type === 'offer') {
+    const slot = data.slot === undefined ? 0 : data.slot
+    if (
+      target ||
+      (slot !== 0 && slot !== 1) ||
+      sessions[slot].video ||
+      sessions.some((s) => s.video?.sender)
+    ) {
+      if (!target) link.send('stop', { token: data.token })
+      return
+    }
+    target = sessions[slot]
+  }
+  target?.receive(op, data)
+}

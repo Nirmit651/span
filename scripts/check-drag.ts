@@ -299,12 +299,8 @@ async function checkReceive() {
   })
   const wc = w.webContents
   const ops: string[] = []
-  const note = (
-    event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent,
-    op: string,
-    n: number,
-  ) => {
-    if (event.sender === wc && op !== 'ready') ops.push(op + ' ' + n)
+  const note = (event: Electron.IpcMainEvent | Electron.IpcMainInvokeEvent, op: string, n: any) => {
+    if (event.sender === wc && op !== 'ready') ops.push(op + ' ' + (n?.session ?? n))
   }
   ipcMain.handle('call', note)
   ipcMain.on('send', note)
@@ -557,6 +553,62 @@ async function checkReceive() {
     document.querySelector('#linkDialog').close()
   `)
   assert.deepEqual(ops.splice(0), ['openLink test-link', 'sendLink https://example.org/test'])
+  const firstShare = {
+    ...desktop,
+    active: true,
+    sending: true,
+    input: true,
+    parked: true,
+    session: 'first',
+    canShare: true,
+    status: 'Sharing one window',
+    windows: [{ session: 'first', label: 'First test' }],
+  }
+  wc.send('update', 'state', firstShare)
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    document.querySelector('#another').click()
+    document.querySelector('#picker').open && !document.querySelector('#input').checked &&
+    !document.querySelector('#resize').checked && document.querySelector('#parkRow').hidden &&
+    document.querySelector('#audio').value==='local'
+  `),
+  )
+  await wc.executeJavaScript("document.querySelector('#picker').close()")
+  await painted()
+  assert.deepEqual(ops.splice(0), ['pick undefined'])
+  const both = {
+    ...firstShare,
+    canShare: false,
+    session: 'second',
+    input: false,
+    parked: false,
+    windows: [...firstShare.windows, { session: 'second', label: 'Second test' }],
+  }
+  wc.send('update', 'state', both)
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    document.querySelector('#sessionList').value==='second' && document.querySelector('#another').hidden
+  `),
+  )
+  await wc.executeJavaScript(`
+    document.querySelector('#pick').click()
+    document.querySelector('#input').click()
+    document.querySelector('#picker').close()
+    document.querySelector('#sessionList').value='first'
+    document.querySelector('#sessionList').dispatchEvent(new Event('change'))
+  `)
+  assert.deepEqual(ops.splice(0), ['input second', 'selectWindow first'])
+  wc.send('update', 'state', { ...both, session: 'first', input: true, parked: true })
+  await painted()
+  await wc.executeJavaScript(`
+    document.querySelector('#pick').click()
+    document.querySelector('#stop').click()
+  `)
+  assert.deepEqual(ops.splice(0), ['stop first'])
+  wc.send('update', 'state', desktop)
+  await painted()
   await wc.executeJavaScript(`
     document.getElementById('settings').click()
     document.querySelector('#preferences[open] #quit').click()

@@ -97,7 +97,11 @@
           </div>
         </section>
         <section id="linked" hidden>
-          <p id="session" role="status" hidden></p>
+          <div id="session" class="row" hidden>
+            <span id="sessionStatus" role="status"></span>
+            <select id="sessionList" aria-label="Window to manage" hidden></select>
+            <button class="text" id="another" hidden>Share another</button>
+          </div>
           <div class="actions">
             <button id="pick" class="primary">
               <svg><use href="#windowIcon" /></svg><span>Share a window</span>

@@ -1,9 +1,10 @@
-import { audioMode, appAudio, type AudioMode } from './audio.ts'
+import { windowSession, routeWindow } from './window-session.ts'
+import type { AudioMode } from './audio.ts'
+import type { Drop } from './drag.ts'
+import { sides } from './input.ts'
 import { fileTarget } from './drop.ts'
 import { lanTest } from './lan-test.ts'
-import { viewerBounds, type Drop } from './drag.ts'
 import { alignments } from './layout.ts'
-import { canForwardInput, directSDP, sides, resizeCommand, usesMediaPort } from './input.ts'
 import {
   app,
   shell,
@@ -22,17 +23,8 @@ import {
 import { profile } from './profile.ts'
 import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import {
-  smoke,
-  capturePolicy,
-  permissions,
-  panel,
-  mediaPanel,
-  sources,
-  mac,
-  resources,
-} from './media.ts'
-import { Link, identity, interfaces, PORT } from './link.ts'
+import { smoke, capturePolicy, permissions, panel, sources, mac, resources } from './media.ts'
+import { Link, identity, interfaces } from './link.ts'
 import { Control, inputWarning } from './edge.ts'
 import { webAddress } from './web-link.ts'
 import { FileQueue } from './files.ts'
@@ -104,31 +96,15 @@ async function workspace() {
   }
   const files = new FileQueue((op, data) => link.send(op, data))
   const links = new Map<string, string>()
-  let video: ReturnType<typeof mediaPanel> | undefined
-  let audioPipe: ReturnType<typeof appAudio> | undefined
-  let audioWindow = 0
-  let soundEnabled = false
-  let soundVersion = 0
-  let soundReady = false
   let shareGeneration = 0
-  let arrival: number | undefined
-  let parkOnDisplay = false
   let moveAsideOnDrop = true
-  let token = '',
-    status = '',
-    warn = '',
-    metrics = {},
+  let warn = '',
     wasOnline = false,
     quitting = false,
-    controlWindow = false,
-    resizeWindow = false,
-    remoteInput = false,
-    nextResize = 0
+    selected = 0
   let clips: ClipboardSync | undefined,
     localClip = false,
     remoteClip = false
-  let deadline: NodeJS.Timeout | undefined
-  let watch: NodeJS.Timeout | undefined
   const icon = nativeImage.createFromPath(join(__dirname, 'span.png')).resize({ width: 18 })
   const tray = new Tray(icon)
   tray.setToolTip('Span')
@@ -150,6 +126,47 @@ async function workspace() {
   })
   const releaseKey = 'Control+Shift+F12'
   let shortcut = false
+
+  const extra = new Control(link)
+  extra.warn = warning
+  const host = {
+    desktop: control,
+    state,
+    warning,
+    shortcut: () => shortcut,
+    async requestSound(title: string, signal: AbortSignal) {
+      show()
+      const result = await dialog.showMessageBox(desk, {
+        message: 'Share app sound with the paired computer?',
+        detail:
+          title + '\n\nIncludes all tabs and windows of this app. Sound will still play here.',
+        buttons: ['Keep here', 'Also share sound'],
+        defaultId: 0,
+        cancelId: 0,
+        signal,
+      })
+      return result.response === 1
+    },
+    clearInputWarning() {
+      if (warn === inputWarning) warn = ''
+    },
+    begin(slot: number) {
+      selected = slot
+      warn = ''
+      return ++shareGeneration
+    },
+    end() {
+      shareGeneration++
+      state()
+    },
+  }
+  const sessions = [windowSession(0, control, host), windowSession(1, extra, host)]
+  const active = () => sessions.filter((s) => s.video)
+  const current = () =>
+    sessions[selected]?.video ? sessions[selected] : (active()[0] ?? sessions[0])
+  const canShare = () =>
+    !active().some((s) => !s.video?.sender) &&
+    sessions.some((s) => !s.video && !s.control.returnPending)
   function state() {
     if (wc.isDestroyed() || quitting) return
     wc.send('update', 'state', {
@@ -182,24 +199,18 @@ async function workspace() {
       fileDrag: control.fileDrag,
       directDrag: control.directDrag,
       clip: localClip,
-      input: controlWindow,
-      soundSession: audioWindow && soundReady ? token : '',
-      soundEnabled,
-      sourceHidden,
-      resize: resizeWindow,
-      parked: control.parked,
+
+      ...current().snapshot(),
+      windows: active().map((s) => ({ session: s.token, label: s.label })),
+      canShare: canShare(),
       screen: permissions(),
       access:
         mac && !link.online
           ? systemPreferences.isTrustedAccessibilityClient(false)
           : control.available,
-      active: !!video,
-      sending: !!video?.sender,
-      status:
-        status + (sourceHidden ? ' · Restore the original or switch back to its desktop.' : ''),
       warn:
         warn ||
-        (control.returnPending
+        (sessions.some((s) => s.control.returnPending)
           ? 'Switch to the original desktop to finish returning the window.'
           : ''),
       shortcut,
@@ -215,35 +226,6 @@ async function workspace() {
     state()
   }
   link.onError = control.warn = warning
-  let keyboardBlocked = false
-  let sourceHidden = false
-  let mediaInterrupted = false
-  let viewerInterrupted = false
-  let viewerPaused = false
-  const blockedVideo = () => sourceHidden || mediaInterrupted || viewerInterrupted || viewerPaused
-  function updateRecovery() {
-    if (!video?.sender) return
-    if (blockedVideo()) control.write('reset')
-    announceControl()
-  }
-  control.keyboardBlocked = (blocked) => {
-    if (!video?.sender || !controlWindow || keyboardBlocked === blocked) return
-    keyboardBlocked = blocked
-    link.send('keyboardBlocked', { token, value: blocked })
-    if (!blocked && warn === inputWarning) warning('')
-  }
-  function announceControl() {
-    if (!controlWindow || blockedVideo()) keyboardBlocked = false
-    if (video?.sender)
-      link.send('access', { token, value: controlWindow && control.available && !blockedVideo() })
-  }
-  control.changed = () => {
-    if (!control.available && (controlWindow || resizeWindow)) {
-      controlWindow = resizeWindow = false
-      announceControl()
-    }
-    state()
-  }
   let landing: ReturnType<typeof fileTarget> | undefined
   function disableEdgeFiles() {
     control.fileDrag = false
@@ -254,7 +236,7 @@ async function workspace() {
   control.dropZone = (zone, released) => {
     if (!landing) return
     if (!control.fileDrag) return disableEdgeFiles()
-    if (video || !link.online) landing.update()
+    if (active().length || !link.online) landing.update()
     else landing.update(zone, released)
   }
   let fileFrame: NodeJS.Timeout | undefined
@@ -283,14 +265,17 @@ async function workspace() {
     if (!paths.length) return warning('Copy files in Finder or File Explorer first.')
     files.offer(paths)
   }
-  control.busy = () => !!video
-  let viewerId = 0
-  control.viewerId = () => viewerId
+
+  control.busy = () => !!active().length
+  control.viewerId = (id?: number) =>
+    sessions.find((s) => s.viewerId && (id === undefined || s.viewerId === id))?.viewerId ?? 0
+  control.canOfferWindow = () => control.shareDrag && canShare()
   let dragCue: ReturnType<typeof fileTarget> | undefined
-  control.dragHint = (ready) => {
-    if (viewerId) video?.wc.send('update', 'returnHint', ready)
+  control.dragHint = (ready, id) => {
+    for (const s of sessions)
+      if (s.viewerId) s.video?.wc.send('update', 'returnHint', ready && s.viewerId === id)
     if (!dragCue) return
-    if (!ready || video || !control.shareDrag) return dragCue.update()
+    if (!ready || !control.canOfferWindow()) return dragCue.update()
     const { x, y, width, height } = control.bounds
     const side = control.side
     dragCue.update({
@@ -304,59 +289,15 @@ async function workspace() {
     dragCue?.w.destroy()
     dragCue = undefined
   }
-  function setAppSound(enabled: boolean) {
-    if (!video?.sender || !audioWindow || !soundReady) return
-    if (enabled && sourceHidden) {
-      soundEnabled = false
-      status = 'Sharing one window'
-      warning('Restore the original before sharing app sound.')
-      return
-    }
-    soundEnabled = enabled
-    audioPipe?.close()
-    audioPipe = undefined
-    status = enabled ? 'Sharing one window with app audio' : 'Sharing one window'
-    video.wc.send('update', 'appSound', { version: ++soundVersion, enabled })
-    link.send('soundActive', { token, value: enabled })
-    state()
-  }
-  function finish(notify = true) {
-    const old = video
-    if (!old) return
-    audioWindow = 0
-    soundReady = soundEnabled = false
-    audioPipe?.close()
-    audioPipe = undefined
-    video = undefined
-    viewerId = 0
-    arrival = undefined
-    parkOnDisplay = false
-    control.drag.cancel()
-    clearTimeout(deadline)
-    clearInterval(watch)
-    if (notify) link.send('stop', { token })
-    token = status = ''
-    if (warn === inputWarning) warn = ''
-    keyboardBlocked = false
-    sourceHidden = false
-    mediaInterrupted = viewerInterrupted = viewerPaused = false
-    control.sourceStatus = () => {}
-    metrics = {}
-    control.write('reset')
-    if (old.sender) control.write(mac ? 'return' : 'unpark')
-    if (!old.w.isDestroyed()) old.w.destroy()
-    controlWindow = resizeWindow = remoteInput = false
-    state()
-  }
   function panic() {
     disableEdgeFiles()
     closeCue()
     shareGeneration++
-    control.allow = control.shareDrag = control.directDrag = controlWindow = resizeWindow = false
+    control.allow = control.shareDrag = control.directDrag = false
     control.release()
     control.write('reset')
     control.advertise()
-    finish()
+    for (const s of sessions) s.finish()
     state()
   }
   function reset() {
@@ -378,6 +319,7 @@ async function workspace() {
       if (!wasOnline) {
         reset()
         control.disconnect()
+        extra.disconnect()
         if (shortcut) globalShortcut.unregister(releaseKey)
         shortcut = false
       } else {
@@ -409,120 +351,14 @@ async function workspace() {
     }
   }
   setInterval(() => void sync(), 650)
-  function openVideo(
-    id: string,
-    source?: Electron.DesktopCapturerSource,
-    audio: AudioMode = 'local',
-    along?: number,
-  ) {
-    shareGeneration++
-    control.release()
-    token = id
-    const position =
-      !source && typeof along === 'number' && along >= 0 && along <= 1
-        ? viewerBounds(control.monitor.workArea, control.side, along)
-        : undefined
-    const current = (video = mediaPanel(source, audio === 'system', false, position))
-    if (source) {
-      const id = Number(source.id.split(':')[1])
-      control.target(id)
-      if (audio !== 'system') audioWindow = id
-      soundEnabled = audio === 'application'
-    }
-    const sharing =
-      'Sharing one window' +
-      (audio === 'system'
-        ? ' and all system audio'
-        : audio === 'application'
-          ? ' with app audio'
-          : '')
-    status = source ? sharing : 'Receiving one window'
-    warn = ''
-    const end = () => {
-      if (video === current) finish()
-    }
-    if (source) {
-      let checking = false
-      let missing = false
-      const placement = setInterval(() => {
-        if (video === current && control.parked && control.available) control.write('maintain')
-      }, 400)
-      current.w.once('closed', () => clearInterval(placement))
-      if (mac) {
-        const generation = shareGeneration
-        let lastReply = Date.now()
-        control.sourceStatus = (reply, visibility) => {
-          if (current !== video || generation !== reply) return
-          lastReply = Date.now()
-          if (visibility !== 'visible' && visibility !== 'hidden') {
-            end()
-            return warning(
-              'Sharing stopped because the original closed or could no longer be identified.',
-            )
-          }
-          const hidden = visibility === 'hidden'
-          if (sourceHidden === hidden) return
-          sourceHidden = hidden
-          if (hidden) control.write('reset')
-          announceControl()
-          link.send('sourceHidden', { token, value: hidden })
-          state()
-        }
-        watch = setInterval(() => {
-          if (Date.now() - lastReply > 5000) {
-            end()
-            return warning('Window checks stalled. Restart Span before sharing again.')
-          }
-          control.write('source ' + generation)
-        }, 800)
-      } else
-        watch = setInterval(async () => {
-          if (checking) return
-          checking = true
-          try {
-            if ((await sources()).some((s) => s.id === source.id)) missing = false
-            else if (control.parked && !missing) missing = true
-            else end()
-          } catch {
-            end()
-          } finally {
-            checking = false
-          }
-        }, 2500)
-    }
-    current.w.on('closed', end)
-    current.wc.on('render-process-gone', end)
-    if (!source) {
-      const pause = (value: boolean) => {
-        if (current !== video) return
-        if (value) mediaInterrupted = true
-        current.wc.send('update', 'viewerPaused', value)
-        link.send('pause', { token, value })
-      }
-      current.w.on('minimize', () => pause(true))
-      current.w.on('restore', () => pause(false))
-      viewerId = Number(current.w.getMediaSourceId().split(':')[1])
-      const requestSize = () => {
-        if (current === video && !current.w.isMinimized()) current.wc.send('update', 'measureVideo')
-      }
-      current.w.on('resized', requestSize)
-      current.w.on('maximize', requestSize)
-      current.w.on('unmaximize', requestSize)
-    }
-    deadline = setTimeout(() => {
-      end()
-      warning(
-        'Stream timed out. Close other Span tests, check UDP 47622 and 47623 and restore the original window.',
-      )
-    }, 20000)
-    state()
-    return current
-  }
   function excluded(id: string) {
-    return BrowserWindow.getAllWindows().some(
-      (w) =>
-        w.getMediaSourceId().split(':')[1] === id.split(':')[1] &&
-        w.getTitle() !== 'Span test pattern',
+    return (
+      sessions.some((s) => s.sourceId === id) ||
+      BrowserWindow.getAllWindows().some(
+        (w) =>
+          w.getMediaSourceId().split(':')[1] === id.split(':')[1] &&
+          w.getTitle() !== 'Span test pattern',
+      )
     )
   }
   async function share(
@@ -536,11 +372,12 @@ async function workspace() {
     drop?: Drop,
   ) {
     const peer = link.peer
-    if (!link.online || video || !peer) return
+    if (!link.online || !canShare() || !peer) return
     const generation = ++shareGeneration
     try {
       const source = (await sources()).find((s) => s.id === request.id && !excluded(s.id))
-      if (shareGeneration !== generation || !link.online || link.peer !== peer || video) return
+      if (shareGeneration !== generation || !link.online || link.peer !== peer || !canShare())
+        return
       if (!source || !/^window:[1-9]\d*:\d+$/.test(source.id))
         return warning(
           mac
@@ -554,18 +391,10 @@ async function workspace() {
         control.shareDrag = control.directDrag = false
         return warning('Window dragging stopped. Check permissions and the emergency shortcut.')
       }
-      openVideo(randomUUID(), source, audioMode(request.audio))
-      if (drop) {
-        arrival = drop.along
-        parkOnDisplay = mac && moveAsideOnDrop && control.available && shortcut
-        const size = drop.snapped ? [drop.snapped.width, drop.snapped.height] : []
-        control.write(
-          ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
-        )
-      }
-      controlWindow = request.input === true && control.available && shortcut
-      resizeWindow = request.resize === true && control.available && shortcut
-      state()
+
+      sessions
+        .find((s) => !s.video && !s.control.returnPending)
+        ?.share(source, request, moveAsideOnDrop, drop)
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
     }
@@ -577,15 +406,15 @@ async function workspace() {
     prompting = true
     const generation = shareGeneration
     try {
-      if (video) {
-        if (control.viewerId() === id) finish()
-        return
-      }
+      const returning = sessions.find((s) => s.viewerId === id && id !== 0)
+      if (returning) return returning.finish()
+      if (!canShare()) return
       if (!control.shareDrag) return
       const source = (await sources()).find(
         (s) => Number(s.id.split(':')[1]) === id && !excluded(s.id),
       )
-      if (video || !link.online || !control.shareDrag || generation !== shareGeneration) return
+      if (!canShare() || !link.online || !control.shareDrag || generation !== shareGeneration)
+        return
       if (!source)
         return warning('Window unavailable. Check Screen Recording or choose a window manually.')
       const peer = link.peer
@@ -651,74 +480,7 @@ async function workspace() {
     if (op === 'clip') return void sync(data)
     if (['layout', 'display', 'desktop', 'leave', 'enter'].includes(op))
       return control.receive(op, data)
-    if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
-    const d = data.value
-    if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
-      if (d.type !== 'offer' && d.type !== 'answer') return
-      d.sdp = directSDP(d.sdp, link.peer!.ip)
-      if (!usesMediaPort(d.sdp, PORT + (d.type === 'offer' ? 1 : 2))) {
-        link.send('stop', { token: data.token })
-        if (video && data.token === token) finish(false)
-        return warning('Unexpected media port. Update both devices and check UDP 47622 and 47623.')
-      }
-      if (d.type === 'offer') {
-        if (video || control.receiving || control.portal)
-          return link.send('stop', { token: data.token })
-        openVideo(data.token, undefined, 'local', data.along).signal(d)
-      } else if (d.type === 'answer' && video?.sender && data.token === token) {
-        video.signal(d)
-        announceControl()
-      }
-      return
-    }
-    if (!video || data.token !== token) return
-    if (op === 'presented' && video.sender && audioWindow && !soundReady) {
-      soundReady = true
-      if (soundEnabled) setAppSound(true)
-      else state()
-    }
-    if (op === 'soundActive' && !video.sender && typeof d === 'boolean')
-      video.wc.send('update', 'soundActive', d)
-    if (op === 'presented' && video.sender && parkOnDisplay) {
-      parkOnDisplay = false
-      if (control.available && !resizeWindow) control.write('park')
-    }
-    if (op === 'access' && !video.sender && typeof d === 'boolean') {
-      remoteInput = d
-      video.wc.send('update', 'access', d)
-    }
-    if (op === 'keyboardBlocked' && !video.sender && remoteInput && typeof d === 'boolean')
-      video.wc.send('update', 'keyboardBlocked', d)
-    if (op === 'sourceHidden' && !video.sender && typeof d === 'boolean')
-      video.wc.send('update', 'sourceHidden', d)
-    if (op === 'stop') finish(false)
-    if (op === 'interrupted' && typeof d === 'boolean') {
-      if (video.sender) {
-        viewerInterrupted = d
-        updateRecovery()
-      } else video.wc.send('update', 'senderInterrupted', d)
-    }
-    if (op === 'input' && video?.sender && !blockedVideo() && controlWindow && control.available)
-      control.input(d)
-    if (
-      op === 'resize' &&
-      video?.sender &&
-      !blockedVideo() &&
-      resizeWindow &&
-      control.available &&
-      Date.now() >= nextResize
-    ) {
-      const cmd = resizeCommand(d)
-      if (cmd) {
-        nextResize = Date.now() + 200
-        control.write(cmd)
-      }
-    }
-    if (op === 'pause' && video?.sender && typeof d === 'boolean' && viewerPaused !== d) {
-      viewerPaused = d
-      updateRecovery()
-      video.wc.send('update', 'pause', d)
-    }
+    routeWindow(sessions, link, op, data)
   }
   ipcMain.on('send', ({ sender }, op, data) => {
     if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
@@ -736,67 +498,13 @@ async function workspace() {
       }
       return
     }
-    if (!video || sender !== video.wc) return
-    if (op === 'interrupted' && typeof data === 'boolean') {
-      mediaInterrupted = data
-      updateRecovery()
-      link.send('interrupted', { token, value: data })
-      return
-    }
-    if (
-      op === 'appAudio' &&
-      video.sender &&
-      audioWindow &&
-      soundEnabled &&
-      soundReady &&
-      data === soundVersion &&
-      !audioPipe
-    ) {
-      if (sourceHidden) {
-        setAppSound(false)
-        return warning('Restore the original before sharing app sound.')
-      }
-      audioPipe = appAudio(video.wc, audioWindow, soundVersion)
-      return
-    }
-    if (op === 'audioAck' && data === soundVersion) return audioPipe?.ack()
-    if (op === 'ready') {
-      video.start()
-      if (!video.sender) {
-        mediaInterrupted = video.w.isMinimized()
-        if (mediaInterrupted) video.wc.send('update', 'viewerPaused', true)
-      }
-    }
-    if (op === 'stop') {
-      finish()
-      if (data) warning(data)
-      return
-    }
-    if (
-      op === 'signal' ||
-      (op === 'presented' && !video.sender) ||
-      (op === 'resize' && !video.sender) ||
-      (op === 'input' &&
-        !mediaInterrupted &&
-        canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
-    )
-      link.send(op, { token, value: data, along: op === 'signal' ? arrival : undefined })
-    if (op === 'audioUnavailable' && video.sender) {
-      if (audioWindow) {
-        if (!soundEnabled || data !== soundVersion) return
-        setAppSound(false)
-      } else status = 'Sharing one window'
-      warning('Audio unavailable. Sharing video only.')
-    }
-    if (op === 'metrics') {
-      if (data.frames > 0) clearTimeout(deadline)
-      metrics = data
-    }
+
+    sessions.find((s) => s.video?.wc === sender)?.ipc(sender, op, data)
   })
   ipcMain.on('drop', ({ sender }, paths, png) => {
     if (!link.online) return
     if (sender !== wc) {
-      if (!landing?.accepts(sender) || !control.fileDrag || video) return
+      if (!landing?.accepts(sender) || !control.fileDrag || active().length) return
       control.dropZone()
       desk.showInactive()
       if (png instanceof Uint8Array) return files.offerPng(png)
@@ -871,14 +579,14 @@ async function workspace() {
         }
       }
       if (op === 'share') await share(data)
-      if (
-        op === 'appSound' &&
-        data?.session === token &&
-        typeof data.enabled === 'boolean' &&
-        soundEnabled !== data.enabled
-      )
-        setAppSound(data.enabled)
-      if (op === 'showViewer' && video && !video.sender) {
+
+      const target = sessions.find((s) => s.token && s.token === data?.session)
+      if (target) {
+        if (op === 'selectWindow') selected = target.slot
+        if (op === 'stop' || typeof data.enabled === 'boolean') target.settings(op, data.enabled)
+      }
+      if (op === 'showViewer' && target?.video && !target.video.sender) {
+        const video = target.video
         if (video.w.isMinimized()) video.w.restore()
         video.w.show()
         video.w.focus()
@@ -910,7 +618,6 @@ async function workspace() {
           return
         files.offer(selection.filePaths)
       }
-      if (op === 'stop') finish()
       if (op === 'clip') {
         localClip = !!data
         link.send('sync', localClip)
@@ -935,18 +642,6 @@ async function workspace() {
           { label: (ready ? 'Clear' : 'Remove') + count, click: () => files.cancel(data) },
         ]).popup({ window: desk })
       }
-      if (op === 'input' && video?.sender) {
-        controlWindow = !!data && control.available && shortcut
-        if (!controlWindow) control.write('reset')
-        announceControl()
-      }
-      if (op === 'park' && video?.sender && control.available && shortcut) {
-        parkOnDisplay = false
-        if (data === false) control.write('unpark')
-        if (data === true && !control.parked && !resizeWindow) control.write('park')
-      }
-      if (op === 'resize' && video?.sender && !control.parked)
-        resizeWindow = data === true && control.available && shortcut
       if (op === 'control') {
         control.allow = !!data && control.available && shortcut
         control.release()
@@ -1015,7 +710,7 @@ async function workspace() {
   setInterval(() => {
     if (wc.isDestroyed()) return
     wc.send('update', 'metrics', {
-      ...metrics,
+      ...current().metrics,
       ...resources(),
       pointer: control.pointerTiming,
       recenter: control.recenterTiming,
@@ -1023,10 +718,7 @@ async function workspace() {
     })
   }, 1500)
   const changed = (restore = true) => {
-    if (restore) {
-      parkOnDisplay = false
-      if (video?.sender) control.write('unpark')
-    }
+    if (restore) for (const s of sessions) s.restore()
     control.release()
     control.advertise()
     state()
@@ -1052,6 +744,7 @@ async function workspace() {
     link.close()
     files.reset()
     control.stop()
+    extra.stop()
     globalShortcut.unregisterAll()
     tray.destroy()
   })

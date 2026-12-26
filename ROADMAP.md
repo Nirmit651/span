@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Two live windows and background playback
+
+- [x] Mac loopback test decoded two moving app frames concurrently, returned one, reused its slot and rejected a stale stop. Offscreen controls targeted the selected share. Simulated permission checks rejected an old sound approval and a view-only restore request.
+- [x] In a muted Mac Chromium fixture, two seconds yielded 60 video frame callbacks with one pixel exposed, zero when covered, then 61 with the taller strip and the same obstruction. This measured rendering in the source app, not YouTube playback or receiver FPS.
+- [ ] Verify actual external windows in each direction with two simultaneous shares, edge returns, different input permissions, audio requests, hidden-video behavior and disconnect recovery. Measure performance under load. No exclusive remote audio routing or general solution for hidden tabs.
+
 ## Hands-on follow-up and next paired build
 
 - [x] On the physical pair at `7200a23`, the user reported smooth Mac-to-Windows control, improved Windows-to-Mac control with occasional jumps, and file transfers in both directions. These results predate the new file queue.

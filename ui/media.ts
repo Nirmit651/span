@@ -49,6 +49,18 @@ function notice(s: string) {
   updateViewer()
 }
 const sound = viewerSound(video, notice)
+const showOriginal = document.querySelector<HTMLButtonElement>('#showOriginal')!
+const requestSound = document.querySelector<HTMLButtonElement>('#requestSound')!
+showOriginal.onclick = () => {
+  showOriginal.blur()
+  send('showOriginal')
+}
+requestSound.onclick = () => {
+  requestSound.blur()
+  requestSound.hidden = true
+  notice('Waiting for sound approval…')
+  send('requestSound')
+}
 const recovery = new MediaRecovery(
   (waiting) => {
     if (waiting && controlEnabled) resetInput()
@@ -223,7 +235,12 @@ listen(async (op, data) => {
         send('audioUnavailable', data.version)
       }
     }
+    if (op === 'parked' && !sender) showOriginal.hidden = !data
+    if (op === 'soundOffered' && !sender) requestSound.hidden = false
+    if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
     if (op === 'soundActive' && !sender) {
+      requestSound.hidden = true
+      if (message === 'Waiting for sound approval…') notice('')
       soundActive = data === true
       // Stopping capture cannot recall packets already queued at the viewer.
       // Silence the receiver too, without changing the listener's mute setting.

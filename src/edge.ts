@@ -86,8 +86,9 @@ export class Control {
   returnPending = false
   private clickError = ''
   busy = () => false
-  viewerId = () => 0
-  dragHint = (_ready: boolean) => {}
+  viewerId = (_id?: number) => 0
+  canOfferWindow = () => this.shareDrag && !this.busy()
+  dragHint = (_ready: boolean, _id?: number) => {}
   constructor(link: Link) {
     this.link = link
   }
@@ -215,7 +216,7 @@ export class Control {
         !this.link.online ||
         this.portal ||
         this.receiving ||
-        (this.busy() && !this.viewerId()) ||
+        (this.busy() && !this.viewerId() && !this.canOfferWindow()) ||
         Date.now() < this.cooldown ||
         (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId())
       )
@@ -289,14 +290,14 @@ export class Control {
       (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId()) ||
       this.portal ||
       this.receiving ||
-      (this.busy() && !this.viewerId())
+      (this.busy() && !this.viewerId() && !this.canOfferWindow())
     )
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
     if (!this.shareDrag && !this.fileDrag && !this.viewerId()) return this.cross(p, !!down)
     const scale = this.monitor.scaleFactor
     const wasReady = this.drag.ready
-    const viewer = this.viewerId()
+    const viewer = this.viewerId(id)
     const drop = this.drag.sample(
       {
         point: p,
@@ -309,7 +310,7 @@ export class Control {
         scale: mac ? 1 : scale,
         zoomed: !mac && zoomed === 1,
         moveSize: !mac && moveSize === 1,
-        title: (!viewer || id === viewer) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
+        title: (!this.viewerId() || id === viewer) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
       },
       this.bounds,
       this.side,
@@ -318,8 +319,8 @@ export class Control {
       !mac,
       viewer,
     )
-    if (wasReady !== this.drag.ready) this.dragHint(this.drag.ready)
-    if (this.fileDrag && !viewer) {
+    if (wasReady !== this.drag.ready) this.dragHint(this.drag.ready, id)
+    if (this.fileDrag && !this.busy()) {
       const zone = this.fileEdge.sample(
         p,
         !!down && !this.drag.moving,

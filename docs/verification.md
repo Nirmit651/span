@@ -1,5 +1,11 @@
 # Verification protocol
 
+## Two simultaneous windows
+
+Run `npm run build` and `npm run check:windows` with other streams stopped. The hidden Electron check sends two disposable app frames via independent local WebRTC streams with TLS signaling. It checks independent returns, slot reuse, stale stop rejection and simulated sound consent. On the Mac, `node_modules/.bin/electron scripts/check-visibility.cjs` briefly shows a muted, non-focusing window and a corner obstruction. Compare video frame callbacks before covering, during full coverage and after changing the placement under the same obstruction. Keep that desktop visible.
+
+For hands-on checks, share an editor and a moving test page from one machine. Grant control to only one. Switch viewers, try a click on both, minimize one, return it by dragging, add another and verify the other viewer stays live. Check that only the granted source receives input. Request app sound from the viewer, decline on the source and verify audio stays local. Retry on a fresh share and approve. Test **Show original** with playback tucked away. Repeat in reverse. Record real playback separately from the synthetic tests.
+
 ## Window and file regression pass
 
 1. Pair matching builds and arrange Windows to the right. Enable Window dragging on Windows. With file targets also enabled, drag a disposable editor by the title bar to within 12 logical pixels of the left edge. Hold for the cue, then release. Repeat from maximized. Confirm one Mac viewer opens per approved share. If it fails, record the text under **Settings → Diagnostics → Last window drag**. Resize the editor and drag an Explorer file to the same edge separately. Neither should offer the editor.

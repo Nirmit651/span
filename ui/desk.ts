@@ -141,6 +141,8 @@ let code = '',
   displayKey = '',
   devicesKey = '',
   soundSession = '',
+  session = '',
+  adding = false,
   active = false,
   sending = false,
   online = false
@@ -157,7 +159,9 @@ function render(s: any) {
   showLinks(s.links ?? [])
   $('sendLink').title = (s.mac ? '⌘' : 'Ctrl+') + 'Shift+L'
   if (!online) linkDialog.close()
-  const stateChanged = active !== s.active || sending !== s.sending
+  const stateChanged = active !== s.active || sending !== s.sending || session !== (s.session ?? '')
+  session = s.session ?? ''
+  if (stateChanged) adding = false
   active = s.active
   sending = s.sending
   if (stateChanged || !online) {
@@ -338,22 +342,23 @@ function render(s: any) {
       (active ? ' (paused during window sharing)' : ' until disconnect'),
   )
   soundSession = s.soundSession || ''
-  hide('appSoundRow', !sending || !soundSession)
+  const managing = sending && !adding
+  hide('appSoundRow', !managing || !soundSession)
   field('appSound').checked = !!s.soundEnabled
   field('appSound').disabled = s.sourceHidden && !s.soundEnabled
-  hide('parkRow', !sending)
-  if (sending) {
+  hide('parkRow', !managing)
+  if (managing) {
     field('input').checked = s.input
     field('resize').checked = s.resize
     field('park').checked = s.parked
     field('park').disabled = !!access || s.resize
   }
   field('input').disabled = field('control').disabled = !!access
-  field('resize').disabled = !!access || (sending && s.parked)
+  field('resize').disabled = !!access || (managing && s.parked)
   label(
     'accessHint',
     access ||
-      (sending && s.parked
+      (managing && s.parked
         ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
           'Span restores the original if minimized. If playback pauses, uncheck Move the original aside.'
         : ''),
@@ -361,7 +366,9 @@ function render(s: any) {
   label(
     'dragHint',
     sending
-      ? 'Stop sharing before offering another window.'
+      ? s.canShare
+        ? 'Drop another window at the ' + s.side + ' edge.'
+        : 'Return a window before sharing another.'
       : active
         ? 'Drop the viewer within 24 px of the ' + s.side + ' edge to return it.'
         : s.directDrag
@@ -388,7 +395,23 @@ function render(s: any) {
       : 'Sync text and images. Copied passwords may be shared.',
   )
   hide('session', !s.status)
-  label('session', s.status || '')
+  const windows = s.windows ?? []
+  const menu = $('sessionList') as HTMLSelectElement
+  hide('another', !sending || !s.canShare)
+  menu.hidden = windows.length < 2
+  if (menu.value !== session || menu.options.length !== windows.length) {
+    menu.replaceChildren(
+      ...windows.map(
+        (item: { label: string; session: string }, i: number) =>
+          new Option((sending ? i + 1 + ' · ' : '') + item.label, item.session),
+      ),
+    )
+    menu.value = session
+  }
+  label(
+    'sessionStatus',
+    windows.length > 1 ? s.status.replace('one window', '2 windows') : s.status || '',
+  )
   $('pick').querySelector('span')!.textContent = sending
     ? 'Sharing controls'
     : active
@@ -457,7 +480,9 @@ listen((op, s) => {
   }
   if (op === 'transfer') renderFiles(s)
 })
-for (const id of ['reject', 'network', 'stop']) $(id).onclick = () => call(id)
+$('sessionList').onchange = () => call('selectWindow', { session: field('sessionList').value })
+$('stop').onclick = () => call('stop', { session })
+for (const id of ['reject', 'network']) $(id).onclick = () => call(id)
 for (const id of ['offerFiles', 'browse'])
   $(id).onclick = () => {
     modal('filePicker').close()
@@ -472,12 +497,16 @@ $('appSound').onchange = () => {
 }
 for (const id of ['input', 'resize', 'park'])
   $(id).onchange = () => {
-    if (sending) void call(id, field(id).checked)
+    if (sending && !adding) void call(id, { session, enabled: field(id).checked })
   }
 $('side').onchange = () => call('side', field('side').value)
 $('alignment').onchange = () => call('alignment', field('alignment').value)
 $('display').onchange = () => call('display', Number(field('display').value))
 picker.onclose = () => {
+  if (adding) {
+    adding = false
+    send('ready')
+  }
   generation++
   choices = []
   field('filter').value = ''
@@ -505,28 +534,38 @@ $('windows').onchange = () => {
   field('share').disabled = !field('windows').value
 }
 $('filter').oninput = filterChoices
-$('pick').onclick = async () => {
-  if (active && !sending) return call('showViewer')
+$('pick').onclick = () => openPicker(false)
+$('another').onclick = () => openPicker(true)
+async function openPicker(another: boolean) {
+  if (active && !sending) return call('showViewer', { session })
+  adding = another
+  const managing = sending && !adding
+  hide('parkRow', !managing)
+  hide('appSoundRow', !managing || !soundSession)
   const opened = ++generation
-  label('pickerTitle', sending ? 'Sharing controls' : 'Share a window')
-  for (const id of ['choices', 'share', 'audioRow']) hide(id, sending)
-  hide('stop', !sending)
-  if (!sending) {
+  label('pickerTitle', managing ? 'Sharing controls' : 'Share a window')
+  for (const id of ['choices', 'share', 'audioRow']) hide(id, managing)
+  hide('stop', !managing)
+  if (!managing) {
     for (const id of ['input', 'resize']) field(id).checked = false
+    if (another) {
+      field('resize').disabled = field('input').disabled
+      label('accessHint', '')
+    }
     field('share').disabled = true
     label('pickerHint', 'Finding windows…')
   }
   picker.showModal()
-  if (sending) return
+  if (managing) return
   field('filter').focus()
   const list = await call('pick')
-  if (generation !== opened || !picker.open || !online || active) return
+  if (generation !== opened || !picker.open || !online || (active && !adding)) return
   choices = list ?? []
   filterChoices()
 }
 $('share').onclick = () => {
   const chosen = choices.find((s) => s.id === field('windows').value)
-  if (!chosen || active || !online) return
+  if (!chosen || (active && !adding) || !online) return
   void call('share', {
     ...chosen,
     audio: field('audio').value,

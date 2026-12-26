@@ -120,10 +120,11 @@ export function mediaPanel(
   audio = false,
   synthetic = false,
   position?: Electron.Rectangle,
+  slot: 0 | 1 = 0,
 ) {
   const sender = !!source || synthetic
   // Separate fixed ports also let a single host run the sender/receiver diagnostics.
-  const port = PORT + (sender ? 1 : 2)
+  const port = PORT + slot * 2 + (sender ? 1 : 2)
   const w = panel(
     'media',
     {

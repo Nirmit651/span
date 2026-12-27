@@ -1,7 +1,7 @@
 import { clipboard, ClipboardItem, nativeImage } from 'electron'
 import { ClipboardSync, sensitive } from './clipboard.ts'
 
-export function systemClipboard(send: ClipboardSync['send']) {
+export function systemClipboard(send: ClipboardSync['send'], version?: () => Promise<number>) {
   return new ClipboardSync(
     async () => {
       const items = await clipboard.read()
@@ -30,11 +30,12 @@ export function systemClipboard(send: ClipboardSync['send']) {
       }
     },
     send,
+    version,
   )
 }
 
 // Hosted runners have disposable clipboards. Never run this on a development machine.
-export async function checkClipboard() {
+export async function checkClipboard(version: () => Promise<number>) {
   const text = 'Span • 東京 ☃'
   const png = nativeImage
     .createFromBitmap(Buffer.alloc(8 * 8 * 4, 255), { width: 8, height: 8 })
@@ -42,13 +43,13 @@ export async function checkClipboard() {
   let sent: any
   const sync = systemClipboard((packet) => {
     sent = packet
-  })
-  await clipboard.writeText('initial')
+  }, version)
+  await clipboard.writeText(text)
   await sync.run()
   if (sent) throw Error('Sent initial clipboard')
   await clipboard.writeText(text)
   await sync.run()
-  if (sent?.content?.value !== text) throw Error('Native text read failed')
+  if (sent?.content?.value !== text) throw Error('Native first re-copy failed')
   await sync.run({ content: { kind: 'png', value: png.toString('base64') }, seq: 1, seen: 1 })
   const image = await sync.read()
   if (

@@ -78,6 +78,23 @@ export class Control {
   directDrag = false
   warn = (s: string) => {}
   offer = (_drop: Drop) => {}
+  private clipRequest = 0
+  private versionReply?: (version?: number) => void
+  clipboardVersion() {
+    // A retired session must never consume the next session's first sample.
+    this.versionReply?.()
+    const request = ++this.clipRequest
+    return new Promise<number>((resolve, reject) => {
+      const timer = setTimeout(() => this.versionReply?.(), 2000)
+      this.versionReply = (version) => {
+        clearTimeout(timer)
+        this.versionReply = undefined
+        if (version !== undefined && Number.isSafeInteger(version) && version >= 0) resolve(version)
+        else reject(Error('Clipboard counter unavailable'))
+      }
+      this.write('clipversion ' + request)
+    })
+  }
   fileClipboard = (paths?: string[]) => {}
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
@@ -109,6 +126,11 @@ export class Control {
       if (line === 'releasefailed') {
         this.fail()
         this.warn('The system could not release all input. Check held keys and buttons locally.')
+        return
+      }
+      if (line.startsWith('clipversion ')) {
+        const [, request, value] = line.split(' ')
+        if (Number(request) === this.clipRequest) this.versionReply?.(Number(value))
         return
       }
       if (line === 'copied')
@@ -234,6 +256,7 @@ export class Control {
     this.write('idle')
   }
   stop() {
+    this.versionReply?.()
     clearInterval(this.polling)
     const helper = this.helper
     this.helper = undefined

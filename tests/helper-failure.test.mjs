@@ -144,3 +144,21 @@ test('audio accepts a fragmented readiness line and rejects a misleading substri
   t.mock.timers.tick(6100)
   assert.deepEqual(wc.send.mock.calls[0].arguments, ['update', 'audioFailed', 2])
 })
+test('clipboard revision replies cannot cross sessions or outlive the helper', async (t) => {
+  const spawn = mockHelper(t)
+  const { Control } = await import('../src/edge.ts')
+  const control = new Control({ online: true })
+  control.start()
+  const helper = spawn.calls[0].result
+  const previous = control.clipboardVersion()
+  const retired = assert.rejects(previous)
+  assert.equal(helper.stdin.read().toString(), 'clipversion 1\n')
+  const next = control.clipboardVersion()
+  assert.equal(helper.stdin.read().toString(), 'clipversion 2\n')
+  helper.stdout.write('clipversion 1 14\nclipversion 2 19\n')
+  assert.equal(await next, 19)
+  await retired
+  const missing = assert.rejects(control.clipboardVersion())
+  control.stop()
+  await missing
+})

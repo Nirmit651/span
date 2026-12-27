@@ -535,3 +535,69 @@ test('TLS queue keeps both directions independent, stages only selected roots, t
   assert.equal(existsSync(dir), false)
   assert.ok(paths.every((p) => existsSync(p)))
 })
+
+test('first fresh link crosses TLS in either direction, including a re-copy and slow initialization', async (t) => {
+  const peers = await pairedPeers(t)
+  for (const first of [0, 1]) {
+    const next = 1 - first
+    const link = { kind: 'text', value: 'https://example.org/watch?v=disposable' }
+    const store = [
+      { kind: 'text', value: 'local' },
+      { kind: 'text', value: 'other' },
+    ]
+    store[first] = link
+    const revisions = [12, 78],
+      sends = [0, 0],
+      reads = [0, 0]
+    const gate = Promise.withResolvers()
+    let slow = true
+    const sync = peers.map((p, i) => {
+      const c = new ClipboardSync(
+        async () => {
+          reads[i]++
+          return store[i]
+        },
+        async (content) => {
+          store[i] = content
+          revisions[i]++
+        },
+        (data) => {
+          sends[i]++
+          p.send('clip', data)
+        },
+        async () => {
+          const before = revisions[i]
+          if (i === next && slow) {
+            slow = false
+            await gate.promise
+          }
+          return before
+        },
+      )
+      p.onData = ({ op, data }) => {
+        if (op === 'clip') void c.run(data)
+      }
+      return c
+    })
+    const pending = sync[next].run()
+    await sync[first].run()
+    await sync[first].run()
+    assert.deepEqual(reads, [0, 0])
+    assert.deepEqual(sends, [0, 0])
+    revisions[first]++
+    await sync[first].run()
+    await until(() => !!sync[next].pending, peers)
+    gate.resolve()
+    await pending
+    assert.deepEqual(store[next], link)
+    await sync[next].run()
+    assert.equal(sends[next], 0)
+    assert.equal(sends[first], 1)
+    store[first] = { kind: 'text', value: 'https://example.org/second' }
+    revisions[first]++
+    await sync[first].run()
+    await until(() => store[next].value === store[first].value && !sync[next].running, peers)
+    assert.equal(sends[first], 2)
+    assert.equal(sends[next], 0)
+  }
+})

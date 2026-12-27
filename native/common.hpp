@@ -92,6 +92,11 @@ bool releaseAll(){
 bool run(std::istringstream& line){
     std::string op;
     line>>op;
+    if(op=="clipversion"){
+        Id request=0;
+        if(line>>request)std::cout<<"clipversion "<<request<<" "<<clipboardVersion()<<std::endl;
+        return true;
+    }
     if(op=="readfiles"){readFiles();return true;}
     // Only the local receiver can arm a single offer. Keep no clipboard content.
     static Id markedOffer=0,version=0;

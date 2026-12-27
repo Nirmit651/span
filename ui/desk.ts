@@ -421,9 +421,19 @@ function render(s: any) {
   )
   label(
     'clipHint',
-    s.clip && !s.remoteClip
-      ? 'Enable on ' + other + ' too. Copies can include secrets.'
-      : 'Sync text and images. Copied passwords may be shared.',
+    !s.clip
+      ? 'Sync text and images. Copied passwords may be shared.'
+      : !s.remoteClip
+        ? 'Enable on ' + other + ' too. Copies can include secrets.'
+        : !s.clipStatus
+          ? 'Starting clipboard…'
+          : s.clipStatus === 'protected'
+            ? 'Protected or unsupported clipboard. Copy plain text here to resume.'
+            : s.clipStatus === 'received'
+              ? 'Received from ' + other + '. Ready to paste.'
+              : s.clipStatus === 'sent'
+                ? 'Sent to ' + other + '.'
+                : 'Ready. Copy text or an image on either computer.',
   )
   hide('session', !s.status)
   const windows = s.windows ?? []

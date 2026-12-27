@@ -467,3 +467,48 @@ test('web handoff validates and normalizes a browser URL without credentials', (
   ])
     assert.equal(webAddress(input), undefined)
 })
+
+test('clipboard counter protects new local data, private formats and shutdown before the first poll', async () => {
+  const content = { kind: 'text', value: 'https://example.org/' }
+  const packet = { content, seen: 0, seq: 1 }
+  const sent = [],
+    written = [],
+    states = []
+  let current = null,
+    revision = 32
+  const sync = new ClipboardSync(
+    async () => current,
+    async (data) => written.push(data),
+    (data) => sent.push(data),
+    async () => revision,
+  )
+  sync.status = (s) => states.push(s)
+  await sync.run(packet)
+  assert.deepEqual(states, ['ready', 'protected'])
+  assert.deepEqual(written, [])
+  current = { kind: 'text', value: 'newer' }
+  revision++
+  await sync.run({ ...packet, seq: 2 })
+  assert.deepEqual(written, [])
+  await sync.run()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].content.value, 'newer')
+  sync.active = false
+  revision++
+  await sync.run()
+  assert.equal(sent.length, 1)
+})
+test('a first incoming packet cannot be swallowed by initialization', async () => {
+  let value
+  const sync = new ClipboardSync(
+    async () => value,
+    async (c) => {
+      value = c
+    },
+    () => assert.fail('echo'),
+  )
+  const content = { kind: 'text', value: 'initial test' }
+  await sync.run({ seq: 1, seen: 0, content })
+  await sync.run()
+  assert.deepEqual(value, content)
+})

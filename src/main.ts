@@ -106,6 +106,7 @@ async function workspace() {
     wasOnline = false,
     quitting = false,
     selected = 0
+  let clipStatus = ''
   let clips: ClipboardSync | undefined,
     localClip = false,
     remoteClip = false
@@ -226,6 +227,7 @@ async function workspace() {
       outgoing: !!control.portal,
       edgeReady: !!control.remote,
       remoteClip,
+      clipStatus,
     })
   }
   function warning(s: string) {
@@ -334,6 +336,7 @@ async function workspace() {
     control.recenterTiming = undefined
     control.peerDisplay = undefined
     control.remote = undefined
+    clipStatus = ''
     localClip = remoteClip = false
     if (clips) clips.active = false
     clips = undefined
@@ -360,10 +363,23 @@ async function workspace() {
     state()
   }
   function clipboardSession() {
-    if (clips) clips.active = false
-    clips = undefined
-    if (!localClip || !remoteClip) return
-    clips = systemClipboard((data) => link.send('clip', data))
+    if (!localClip || !remoteClip) {
+      if (clips) clips.active = false
+      clips = undefined
+      clipStatus = ''
+      return
+    }
+    if (clips) return
+    const session = systemClipboard(
+      (data) => link.send('clip', data),
+      () => control.clipboardVersion(),
+    )
+    clips = session
+    session.status = (next) => {
+      if (session !== clips || clipStatus === next) return
+      clipStatus = next
+      state()
+    }
     void sync()
   }
   async function sync(data?: unknown) {
@@ -378,7 +394,10 @@ async function workspace() {
       warning('Clipboard unavailable. Sync paused.')
     }
   }
-  setInterval(() => void sync(), 650)
+  // Poll a small native counter, not clipboard data. Read the payload only on change.
+  setInterval(() => {
+    if (clips) void sync()
+  }, 90)
   function excluded(id: string) {
     return (
       sessions.some((s) => s.sourceId === id) ||
@@ -828,7 +847,13 @@ else
         process.env.GITHUB_ACTIONS === 'true' &&
         process.argv.includes('--clipboard-test')
       ) {
-        await checkClipboard()
+        const local = new Control(new Link(await identity(), true))
+        local.start()
+        try {
+          await checkClipboard(() => local.clipboardVersion())
+        } finally {
+          local.stop()
+        }
         app.exit(0)
         return
       }

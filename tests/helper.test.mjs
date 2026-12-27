@@ -147,3 +147,19 @@ test(
     assert.equal(r.stdout.length, 0)
   },
 )
+test(
+  'helper reports clipboard revision only, tagged to the requesting session',
+  { skip: !existsSync(executable) },
+  () => {
+    const result = spawnSync(executable, [], {
+      input: 'clipversion 123\nclipversion 125\n',
+      encoding: 'utf8',
+      timeout: 3000,
+    })
+    assert.equal(result.status, 0)
+    assert.match(
+      result.stdout,
+      /^(available|permission)\r?\nclipversion 123 [0-9]+\r?\nclipversion 125 [0-9]+\r?\n$/,
+    )
+  },
+)

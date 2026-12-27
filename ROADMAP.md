@@ -2,6 +2,11 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## First clipboard update
+
+- [x] Reproduced the identical-content startup case with simulated clipboards. Local TLS tests verify the first re-copy from either side, a delayed receiving session, a second copy without reversing direction, and no reflection. The native helper reports only a local change counter.
+- [ ] Confirm on the physical pair by copying the same public URL before and immediately after both computers report Ready. Repeat with the Windows clipboard as the first sender. The new counter path needs the matching native helper.
+
 ## Repeated gestures, file selection and playback
 
 - [x] User confirmed Windows-to-Mac window dragging and nearly jitter-free mouse movement. The exact running versions could not be established after exit.

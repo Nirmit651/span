@@ -20,7 +20,7 @@ import {
   screen,
   Tray,
 } from 'electron'
-import { watchSelection, setShortcut } from './shortcut.ts'
+import { claimInstance, watchSelection, setShortcut } from './shortcut.ts'
 import { profile } from './profile.ts'
 import { isAbsolute, join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -890,7 +890,7 @@ async function workspace() {
   await link.start()
   state()
 }
-if (!testing && !app.requestSingleInstanceLock()) app.quit()
+if (!testing && !claimInstance()) app.quit()
 else
   app
     .whenReady()

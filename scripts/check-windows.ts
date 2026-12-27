@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { app, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
 import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
-import { explorerShortcut } from '../src/shortcut.ts'
+import { claimInstance, watchExplorer, explorerShortcut } from '../src/shortcut.ts'
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
@@ -14,7 +14,14 @@ import { identity, Link, PORT } from '../src/link.ts'
 import { capturePolicy, mac, panel } from '../src/media.ts'
 import { routeWindow, windowSession } from '../src/window-session.ts'
 
-function checkShortcut() {
+// The fixture uses its own single-instance lock, separate from a running Span.
+if (process.platform === 'win32') {
+  const profile = join(__dirname, 'sendto-test-profile')
+  mkdirSync(profile, { recursive: true })
+  app.setPath('userData', profile)
+  if (!claimInstance()) app.exit(0)
+}
+async function checkShortcut() {
   const dir = mkdtempSync(join(app.getPath('temp'), 'span-sendto-'))
   try {
     const link = join(dir, 'Send with Span.lnk'),
@@ -43,6 +50,26 @@ function checkShortcut() {
     assert.throws(() => setup(false), /conflict/)
     assert.equal(shell.readShortcutLink(link).args, '--other')
     console.log('Verified Send To setup, upgrade, opt-out and conflict handling')
+    const selection = [join(dir, 'Span shortcut test.txt'), join(dir, '猫.png')]
+    for (const path of selection) writeFileSync(path, 'test')
+    let delivered: string[] = []
+    watchExplorer((paths) => {
+      delivered = paths
+    })
+    assert.ok(
+      shell.writeShortcutLink(link, 'replace', {
+        target: process.execPath,
+        args:
+          '"' +
+          __filename +
+          '" --send-with-span -- ' +
+          selection.map((path) => '"' + path + '"').join(' '),
+      }),
+    )
+    assert.equal(await shell.openPath(link), '')
+    await until('Explorer secondary instance', () => delivered.length > 0)
+    assert.deepEqual(delivered, selection)
+    console.log('Verified a Windows shortcut delivered both files to the running instance')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -187,7 +214,8 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
-    if (process.platform === 'win32') checkShortcut()
+    if (process.platform === 'win32') await checkShortcut()
+    if (process.argv.includes('--shortcut-only')) return app.exit(0)
     const a = new Link(await identity(), true),
       b = new Link(await identity(), true)
     a.onError = b.onError = fail

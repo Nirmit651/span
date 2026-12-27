@@ -1,7 +1,7 @@
 import { app, shell } from 'electron'
 import { existsSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, win32 } from 'node:path'
-import { explorerSelection } from './selection.ts'
+import { explorerSelection, forwardedSelection } from './selection.ts'
 
 const args = '--send-with-span --'
 const description = 'Offer selected files to the paired computer'
@@ -66,6 +66,22 @@ export function setShortcut(on?: boolean) {
   )(on)
 }
 
+// Chromium can reorder or append switches to second-instance argv. Send
+// just the parsed file list, then validate it again in the receiving app.
+export function claimInstance() {
+  return app.requestSingleInstanceLock(
+    process.platform === 'win32' ? { selection: explorerSelection(process.argv) } : undefined,
+  )
+}
+export function watchExplorer(receive: (paths: string[]) => void) {
+  app.on('second-instance', (_, _argv, _cwd, data) => {
+    const paths = forwardedSelection(data)
+    if (paths.length) receive(paths)
+  })
+  const initial = explorerSelection(process.argv)
+  if (initial.length) receive(initial)
+}
+
 export function watchSelection(receive: (paths: string[]) => void) {
   if (!app.isPackaged) return
   if (process.platform === 'darwin') {
@@ -78,11 +94,6 @@ export function watchSelection(receive: (paths: string[]) => void) {
       take()
     }
   } else if (process.platform === 'win32') {
-    const collect = (argv: string[]) => {
-      const paths = explorerSelection(argv)
-      if (paths.length) receive(paths)
-    }
-    app.on('second-instance', (_, argv) => collect(argv))
-    collect(process.argv)
+    watchExplorer(receive)
   }
 }

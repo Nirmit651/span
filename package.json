@@ -3,6 +3,7 @@
   "productName": "Span",
   "version": "0.1.0",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Pair two nearby desktops and share an individual live window",
   "main": "dist/main.cjs",
   "scripts": {

@@ -161,7 +161,7 @@ static bool focusWindow(Box box,id expected,Pixel point){
     __attribute__((objc_precise_lifetime)) id item=selectedWindow(app,box);
     if(!item||(expected&&!CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)expected)))return false;
     // AX can report focus before WindowServer has uncovered the click point.
-    auto ready=[&](){return allowed(point,true)&&(parked||allowed(point,false));};
+    auto ready=[&](){return allowed(point,true)&&((parked&&!playback)||allowed(point,false));};
     if(ready()&&(!playback||focusedOwner()))return true;
     AXUIElementRef window=(__bridge AXUIElementRef)item;
     AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
@@ -374,8 +374,8 @@ static void returnSource(){
 // Quartz uses top-left coordinates. AppKit reports the usable area from
 // the bottom, excluding e.g. the Dock. Keep a narrow strip of actual content
 // exposed so a covered corner needn't suspend a browser's video renderer.
-static bool secondStrip;
-static CGPoint playbackCorner(CGRect area,bool second=false){
+static unsigned strip;
+static CGPoint playbackCorner(CGRect area,unsigned slot){
     NSArray<NSScreen*>* screens=NSScreen.screens;
     CGFloat top=NSMaxY(screens.firstObject.frame);
     for(NSScreen* screen in screens){
@@ -385,9 +385,10 @@ static CGPoint playbackCorner(CGRect area,bool second=false){
         area=CGRectMake(visible.origin.x,top-NSMaxY(visible),visible.size.width,visible.size.height);
         break;
     }
-    // A wider, shorter second strip leaves part of both windows exposed.
-    return CGPointMake(CGRectGetMaxX(area)-(second?24:8),
-        MAX(CGRectGetMinY(area),CGRectGetMaxY(area)-(second?96:180)));
+    // Leave a visible strip of each window.
+    constexpr int heights[]={180,96,76,56,36};
+    return CGPointMake(CGRectGetMaxX(area)-(8+slot*16),
+        MAX(CGRectGetMinY(area),CGRectGetMaxY(area)-(heights[slot])));
 }
 static bool park(){
     Box b;
@@ -406,7 +407,7 @@ static bool park(){
         CGRect r=CGDisplayBounds(displays[i]);
         if(CGRectGetMaxX(r)>CGRectGetMaxX(area))area=r;
     }
-    CGPoint corner=playbackCorner(area,secondStrip);
+    CGPoint corner=playbackCorner(area,strip);
     parked=w;
     revealed=nil;
     parkedPid=owner;
@@ -418,7 +419,7 @@ static bool park(){
     }
     return true;
 }
-static bool moveToPlayback(CGDirectDisplayID display,bool second){
+static bool moveToPlayback(CGDirectDisplayID display,unsigned slot){
     Box b;
     if(!target||!sourcePid||playback||pendingReturn||!buttons.empty()||!keys.empty()||
        !AXIsProcessTrusted()||!spanPlaybackScreen(display)||!CGDisplayIsActive(display)||
@@ -429,16 +430,14 @@ static bool moveToPlayback(CGDirectDisplayID display,bool second){
     if(!item||(prior&&!CFEqual((__bridge CFTypeRef)prior,(__bridge CFTypeRef)item))||
        [attribute((__bridge AXUIElementRef)item,CFSTR("AXFullScreen")) boolValue])return false;
     CGRect area=CGDisplayBounds(display);
-    area.size.width=floor(area.size.width/2);
-    if(second)area.origin.x+=area.size.width;
-    if(b.w>area.size.width||b.h>area.size.height-64)return false;
+    // Opposite offsets leave every top-left corner exposed in any z-order.
+    CGPoint pos=CGPointMake(area.origin.x+16+32*slot,area.origin.y+40+32*(4-slot));
+    if(pos.x+b.w>CGRectGetMaxX(area)-8||pos.y+b.h>CGRectGetMaxY(area)-8)return false;
     if(!parked)home=CGPointMake(b.x,b.y);
     parkedPid=sourcePid;
     parked=item;
     revealed=nil;
     playback=display;
-    CGPoint pos=CGPointMake(floor(CGRectGetMidX(area)-b.w/2),
-                            floor(CGRectGetMidY(area)-b.h/2+12));
     if(moveBack(item,pos)&&bounds(parkedBox)&&owner==sourcePid&&
        matches(item,parkedBox)&&CGRectContainsRect(area,CGRectMake(parkedBox.x,parkedBox.y,
        parkedBox.w,parkedBox.h)))return true;
@@ -689,11 +688,11 @@ int main(int argc,char** argv){@autoreleasepool {
             std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
             continue;
         }
-        if(line.starts_with("playback ")||line.starts_with("playback2 ")){
-            bool second=line.starts_with("playback2 ");
-            std::istringstream request(line.substr(second?10:9));
+        if(line.starts_with("playback ")){
+            unsigned slot=0;
+            std::istringstream request(line.substr(9));
             CGDirectDisplayID display=0;
-            if((request>>display)&&request.eof()&&display&&moveToPlayback(display,second))
+            if((request>>display>>slot)&&request.eof()&&display&&slot<5&&moveToPlayback(display,slot))
                 std::cout<<"playing"<<std::endl;
             else std::cout<<"playbackfailed"<<std::endl;
             continue;
@@ -703,8 +702,8 @@ int main(int argc,char** argv){@autoreleasepool {
             std::cout<<"playbackend"<<std::endl;
             continue;
         }
-        if(line=="park"||line=="park2"){
-            secondStrip=line=="park2";
+        if(line=="park"||(line.size()==5&&line.starts_with("park")&&line[4]>='2'&&line[4]<='5')){
+            strip=line=="park"?0:line[4]-'1';
             std::cout<<(park()?"parked":"parkfailed")<<std::endl;
             continue;
         }

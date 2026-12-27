@@ -60,7 +60,7 @@ export function testBrowser(name: string) {
     video{width:100vw;height:100vh;object-fit:fill}</style>
     <video src="test.mp4" autoplay muted playsinline loop></video>
     <script>const video=document.querySelector('video')
-    const label=location.hash==='#second'?'Second ${title.slice(5)}':'${title}'
+    const label=location.hash?location.hash.slice(1)+' ${title.slice(5)}':'${title}'
     let clicks=0, keys=0
     function toggle(){if(video.paused)video.play();else video.pause()}
     function update(){document.title=label+' '+(video.paused?'Paused':'Playing')+' · Clicks '+clicks+' · Space '+keys}
@@ -97,9 +97,9 @@ export function testBrowser(name: string) {
       timeout: 10000,
     })
   }
-  function openSecond() {
-    openChooser(pathToFileURL(page).href + '#second')
-    return 'Second ' + title.slice(5)
+  function openVideo(index: number) {
+    openChooser(pathToFileURL(page).href + '#Video' + index)
+    return 'Video' + index + ' ' + title.slice(5)
   }
-  return { title, stop, openChooser, openSecond, status: () => child.exitCode ?? 'running' }
+  return { title, stop, openChooser, openVideo, status: () => child.exitCode ?? 'running' }
 }

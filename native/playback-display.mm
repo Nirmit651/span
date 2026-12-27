@@ -67,10 +67,10 @@ static int serve(){
         if(CGRectGetMaxX(rect)>CGRectGetMaxX(right))right=rect;
     }
     auto main=CGDisplayBounds(CGMainDisplayID());
-    // Keep two lanes from the start. Changing display modes mid-share can
-    // move the first window or cause its browser to stop rendering.
-    unsigned w=2*std::clamp<unsigned>(main.size.width+48,1280,2304);
-    unsigned h=std::clamp<unsigned>(main.size.height+96,900,1440);
+    // One screen, independent of the stream count. Allow room for four
+    // 32-point offsets plus menu and Dock clearance.
+    unsigned w=std::clamp<unsigned>(main.size.width+160,1280,2432);
+    unsigned h=std::clamp<unsigned>(main.size.height+224,900,1568);
     id<SpanDescriptor> desc=[NSClassFromString(@"CGVirtualDisplayDescriptor") new];
     desc.name=@"Span Playback";
     desc.queue=dispatch_get_main_queue();

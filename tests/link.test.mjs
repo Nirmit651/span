@@ -235,8 +235,10 @@ test('a silent peer times out even when this side is sending heartbeats', async 
   assert.equal(a.online, false)
 })
 
-async function pairedPeers(t) {
-  const peers = await Promise.all([0, 1].map(async () => new Link(await identity(), true)))
+async function pairedPeers(t, limits = []) {
+  const peers = await Promise.all(
+    [0, 1].map(async (i) => new Link(await identity(), true, limits[i])),
+  )
   t.after(() => peers.forEach((peer) => peer.close()))
   const [a, b] = peers
   const [, port] = await Promise.all(peers.map((peer) => peer.start()))
@@ -602,11 +604,16 @@ test('first fresh link crosses TLS in either direction, including a re-copy and 
   }
 })
 
-test('a trusted outbound link redials after loss, then respects pause', async (t) => {
-  const [a, b] = await pairedPeers(t)
+test('a trusted outbound link redials after loss, negotiates the smaller limit and respects pause', async (t) => {
+  const [a, b] = await pairedPeers(t, [5, 3])
+  assert.equal(a.windowLimit, 3)
+  assert.equal(b.windowLimit, 3)
   b.disconnect()
   await until(() => !a.online)
+  assert.equal(a.windowLimit, 2)
   await until(() => a.online && b.online)
+  assert.equal(a.windowLimit, 3)
+  assert.equal(b.windowLimit, 3)
   assert.equal(a.code, '')
   b.disconnect()
   await until(() => !a.online)

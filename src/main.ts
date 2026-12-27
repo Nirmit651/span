@@ -1,4 +1,5 @@
 import { windowSession, routeWindow, availableSession } from './window-session.ts'
+import { MAX_WINDOWS, LoadGuard } from './capacity.ts'
 import type { AudioMode } from './audio.ts'
 import type { Drop } from './drag.ts'
 import { sides } from './input.ts'
@@ -147,8 +148,9 @@ async function workspace() {
   const releaseKey = 'Control+Shift+F12'
   let shortcut = false
 
-  const extra = new Control(link, control)
-  extra.warn = warning
+  let load = new LoadGuard()
+  let peerBusy = false
+  const busy = () => load.busy || peerBusy
   const host = {
     desktop: control,
     state,
@@ -193,7 +195,11 @@ async function workspace() {
       state()
     },
   }
-  const sessions = [windowSession(0, control, host), windowSession(1, extra, host)]
+  const sessions = Array.from({ length: MAX_WINDOWS }, (_, slot) => {
+    const input = slot === 0 ? control : new Control(link, control, slot)
+    input.warn = warning
+    return windowSession(slot, input, host)
+  })
   const playbackBuild = mac && existsSync(join(__dirname, 'playback-display'))
   const playbackOnDrop = () => playbackBuild && saved.playbackOnDrop !== false
   const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
@@ -201,7 +207,8 @@ async function workspace() {
   const active = () => sessions.filter((s) => s.video)
   const current = () =>
     sessions[selected]?.video ? sessions[selected] : (active()[0] ?? sessions[0])
-  const canShare = () => !!availableSession(sessions)
+  const admissionLimit = () => (busy() ? 2 : link.windowLimit)
+  const canShare = () => !!availableSession(sessions, admissionLimit())
   function state() {
     if (wc.isDestroyed() || quitting) return
     wc.send('update', 'state', {
@@ -250,6 +257,8 @@ async function workspace() {
       ...current().snapshot(),
       windows: active().map((s) => ({ session: s.token, label: s.label })),
       canShare: canShare(),
+      windowLimit: link.windowLimit,
+      busy: busy(),
       screen: permissions(),
       access:
         mac && !link.online
@@ -410,8 +419,9 @@ async function workspace() {
       wasOnline = link.online
       if (!wasOnline) {
         reset()
-        control.disconnect()
-        extra.disconnect()
+        load = new LoadGuard()
+        peerBusy = false
+        for (const s of sessions) s.control.disconnect()
         if (shortcut) globalShortcut.unregister(releaseKey)
         shortcut = false
       } else {
@@ -501,7 +511,7 @@ async function workspace() {
         return warning('Window dragging stopped. Check permissions and the emergency shortcut.')
       }
 
-      availableSession(sessions)?.share(
+      availableSession(sessions, admissionLimit())?.share(
         source,
         request,
         drop,
@@ -592,7 +602,14 @@ async function workspace() {
     if (op === 'clip') return void sync(data)
     if (['layout', 'display', 'desktop', 'leave', 'enter'].includes(op))
       return control.receive(op, data)
-    routeWindow(sessions, link, op, data)
+    if (op === 'windowBusy') {
+      if (typeof data === 'boolean' && peerBusy !== data) {
+        peerBusy = data
+        state()
+      }
+      return
+    }
+    routeWindow(sessions, link, op, data, admissionLimit())
   }
   ipcMain.on('send', ({ sender }, op, data) => {
     if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
@@ -836,6 +853,10 @@ async function workspace() {
   })
   setInterval(() => {
     if (wc.isDestroyed()) return
+    if (link.online && load.sample()) {
+      link.send('windowBusy', load.busy)
+      state()
+    }
     wc.send('update', 'metrics', {
       ...current().metrics,
       ...resources(),
@@ -881,8 +902,7 @@ async function workspace() {
     quitting = true
     link.close()
     files.reset()
-    control.stop()
-    extra.stop()
+    for (const s of sessions) s.control.stop()
     globalShortcut.unregisterAll()
     tray.destroy()
   })

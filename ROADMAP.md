@@ -7,14 +7,21 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] The Windows app enables Send with Span by default and repairs a shortcut with the known name, arguments, description and executable name. The opt-out survives a temporary pairing. Disposable Windows shortcut checks cover setup, replacement, opt-out and an unrelated link.
 - [x] The edge gesture has one setting under Files. A detected drag always shows its drop box when enabled. Local Mac checks cover an early cue, release, cancellation, multiple offers and receiving after a second drag.
 - [x] A local TLS test reconnected trusted peers after connection loss and verified a manual pause prevented retries.
-- [ ] Verify the packaged Explorer selection on the paired PC, a real lock and unlock, and a network interruption with both machines. Check grants are off after reconnect.
+- [x] On paired build `1992520be`, the user verified that Explorer’s Send with Span shortcut and a subsequent edge drop arrived as separate offers on the Mac.
+- [ ] Verify a real lock and unlock and a network interruption with both machines. Check grants are off after reconnect.
 
-## Two windows on one temporary display
+## Up to five windows on one temporary display
+
+- [x] Mac loopback accepted five TLS-signaled WebRTC streams, rejected a sixth offer, replaced the third stream and ignored a stale stop.
+- [x] Five disposable Chrome videos moved together on one 1672 × 1206 point display at 2×. A simultaneous sample showed 29–30 fps per 1520 × 1000 viewer. Span’s summed Electron working sets were about 678 MB with one, 937 MB with two and 2311 MB with five. Both ends ran on the Mac. Chrome and WindowServer are outside that measurement. A second run returned the first of the final two windows and verified motion in the survivor. Viewer counters reached 57 fps with a 30 fps source, so repeated frames are included.
+- [ ] Verify five live videos and independent audio routes across the physical pair. Check sustained performance, thermal load and recovery. Test the capacity estimates on smaller machines.
+
+### Earlier two-window checks
 
 - [x] Removed the single-window restriction and queued placement while the second input helper starts. Unit checks cover shared startup, reuse, failed placement, independent return and display process failure.
 - [x] Two Mac loopback runs with separate Chrome windows on one 3120 × 1078 point display at 2× verified simultaneous motion, both return orders, independent clicks and cleanup. WebRTC samples showed 54–58 fps per 1520 × 1000 stream for a simple 30 fps test pattern. These include repeated frames. Electron working set totals were 716–725 MB with one stream and 1051–1068 MB with two. Both sender and receiver ran locally. These figures exclude Chrome and WindowServer.
 - [x] On paired build `76372e069`, the user confirmed that two Mac Chrome video windows and their separate sound routes worked on Windows. Span reported two shares, and macOS reported one Span Playback display alongside the physical screen.
-- [ ] Repeat from Windows, switch Spaces with both videos running, test recovery and measure sustained performance with real content. Measure hardware capacity before extending the two-window limit.
+- [ ] Repeat from Windows, switch Spaces with both videos running, test recovery and measure sustained performance with real content.
 
 ## Independent browser tab audio
 

@@ -49,7 +49,7 @@ void unpark(){
     parked={};
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
 }
-bool park(bool second=false){
+bool park(int slot){
     HWND w=handle();
     if(!w||parked.window||!buttons.empty()||!keys.empty()||IsIconic(w)||IsZoomed(w)||
        !IsWindowVisible(w)||GetAncestor(w,GA_ROOT)!=w||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION))
@@ -62,8 +62,8 @@ bool park(bool second=false){
     Parking saved={w};
     saved.thread=GetWindowThreadProcessId(w,&saved.pid);
     if(!saved.valid()||!GetWindowRect(w,&saved.home))return false;
-    const int x=MulDiv(second?64:36,GetDpiForWindow(w),96);
-    const int y=MulDiv(second?24:36,GetDpiForWindow(w),96);
+    const int x=MulDiv(36+28*slot,GetDpiForWindow(w),96);
+    const int y=MulDiv(slot?28-4*slot:36,GetDpiForWindow(w),96);
     parked=saved;
     if(moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y))return true;
     unpark();
@@ -285,7 +285,7 @@ int main(int argc,char** argv){
             std::cout<<(ok?"pulse":"pulsefailed")<<std::endl;
             continue;
         }
-        if(line=="park"||line=="park2"){std::cout<<(park(line=="park2")?"parked":"parkfailed")<<std::endl;continue;}
+        if(line=="park"||(line.size()==5&&line.compare(0,4,"park")==0&&line[4]>='2'&&line[4]<='5')){std::cout<<(park(line=="park"?0:line[4]-'1')?"parked":"parkfailed")<<std::endl;continue;}
         if(line=="unpark"){unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("target "))unpark();

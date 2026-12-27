@@ -163,6 +163,7 @@ function render(s: any) {
   hide('explorerError', !s.explorerError)
   label('explorerError', s.explorerError || '')
   hide('explorerRow', s.explorer === undefined)
+  hide('explorerHint', s.mac || !s.explorer)
   field('explorer').checked = !!s.explorer
   hide('finderHint', !s.mac)
   if (selectionId !== s.selectionId) {
@@ -332,6 +333,16 @@ function render(s: any) {
   hide('shortcut', !online || !s.shortcut)
   hide('noShortcut', !online || s.shortcut)
   const windows = s.windows ?? []
+  hide('windowLimit', !online || !s.windowLimit)
+  if (online && s.windowLimit)
+    label(
+      'windowLimit',
+      windows.length +
+        ' of ' +
+        s.windowLimit +
+        ' live windows' +
+        (s.busy ? ' · High CPU use. Additional windows will be available when load drops.' : ''),
+    )
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
   hide('placement', !s.mac && !sharing)
@@ -421,7 +432,9 @@ function render(s: any) {
     sending
       ? s.canShare
         ? 'Drop another window at the ' + s.side + ' edge.'
-        : 'Return a window before sharing another.'
+        : s.busy && windows.length < s.windowLimit
+          ? 'High CPU use. Wait for load to drop or return a window.'
+          : 'Return a window before sharing another.'
       : active
         ? 'Drop the viewer within 24 px of the ' + s.side + ' edge to return it.'
         : s.directDrag
@@ -462,7 +475,11 @@ function render(s: any) {
   hide('showChooser', !sending || !s.canShowChooser)
   hide('another', !sending || !s.canShare || s.canShowChooser)
   menu.hidden = windows.length < 2
-  if (menu.value !== session || menu.options.length !== windows.length) {
+  if (
+    menu.value !== session ||
+    menu.options.length !== windows.length ||
+    windows.some((w: { session: string }, i: number) => menu.options[i].value !== w.session)
+  ) {
     menu.replaceChildren(
       ...windows.map(
         (item: { label: string; session: string }, i: number) =>
@@ -473,7 +490,9 @@ function render(s: any) {
   }
   label(
     'sessionStatus',
-    windows.length > 1 ? s.status.replace('one window', '2 windows') : s.status || '',
+    windows.length > 1
+      ? s.status.replace('one window', windows.length + ' windows')
+      : s.status || '',
   )
   $('pick').querySelector('span')!.textContent = sending
     ? 'Sharing controls'
@@ -485,7 +504,7 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
   if (s.playback)
     return s.playback === 'playing'
       ? count > 1
-        ? 'Keep both video tabs selected. Turn this off to bring the originals back.'
+        ? 'Keep each video tab selected. Turn this off to bring the originals back.'
         : 'Keep the video tab selected. Turn this off to bring the window back.'
       : 'Updating the temporary display…'
   if (sharing && access) return access

@@ -32,6 +32,8 @@ import {
 export class Control {
   link: Link
   private helper?: ChildProcessWithoutNullStreams
+  private idle = false
+  private secondary: boolean
   private polling?: ReturnType<typeof setInterval>
   private probeSince?: number
   available = false
@@ -112,16 +114,19 @@ export class Control {
   viewerId = (_id?: number) => 0
   canOfferWindow = () => this.shareDrag && !this.busy()
   dragHint = (_ready: boolean, _id?: number) => {}
-  constructor(link: Link, first?: Control) {
+  constructor(link: Link, first?: Control, slot = first ? 1 : 0) {
     this.link = link
+    this.secondary = !!first
     this.playback = new Playback(
       (line) => this.write(line),
       (message) => this.warn(message),
       () => this.changed(),
       first?.playback,
+      slot,
     )
   }
   start() {
+    this.idle = false
     if (this.failed || this.helper) return
     const helper = (this.helper = spawn(join(__dirname, mac ? 'input' : 'input.exe')))
     const lost = () => {
@@ -139,7 +144,7 @@ export class Control {
         this.playback.reply(line)
         return
       }
-      if (line === 'idle' && !this.link.online) return this.stop()
+      if (line === 'idle' && this.idle) return this.stop()
       if (line === 'releasefailed') {
         this.fail()
         this.warn('The system could not release all input. Check held keys and buttons locally.')
@@ -185,7 +190,7 @@ export class Control {
         }, 1500).unref()
       }
       if (['parked', 'unparked', 'parkfailed', 'restorefailed'].includes(line)) {
-        if (this.returnPending && !this.link.online) this.write('idle')
+        if (this.returnPending && this.idle) this.write('idle')
         this.returnPending = false
         this.parked = line === 'parked'
         this.changed()
@@ -248,6 +253,7 @@ export class Control {
         this.detect(line.split(' ').slice(1).map(Number))
       }
     })
+    if (this.secondary) return
     this.polling = setInterval(() => {
       if (this.pulseSince && performance.now() - this.pulseSince > 500) {
         this.pulseSince = 0
@@ -274,6 +280,7 @@ export class Control {
     }, 16)
   }
   disconnect() {
+    this.idle = true
     // The Mac helper may still owe a hidden window its original position.
     this.write('idle')
   }

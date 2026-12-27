@@ -61,7 +61,7 @@ jobs:
       - name: Check receiving a file by dragging the offer
         run: npm run drag -- --check-receive
         timeout-minutes: 1
-      - name: Stream two test windows and return each independently
+      - name: Stream five test windows and return each independently
         run: npm run check:windows
         timeout-minutes: 2
       - name: Move through the desktop controller without clicking

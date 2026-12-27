@@ -1,3 +1,4 @@
+import { validLimit } from './capacity.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
@@ -8,15 +9,16 @@ type Live = {
   child: ChildProcessWithoutNullStreams
   before: Display[]
   id?: number
+  limit: number
   members: Set<Playback>
   closing?: NodeJS.Timeout
 }
 
-// One display process for both windows. Each input helper owns its own AX
+// One display process for all windows. Each input helper owns its own AX
 // reference and must return that window before releasing its display slot.
 export class Playback {
   private pool: { live?: Live }
-  private second: boolean
+  private slot: number
   private timer?: NodeJS.Timeout
   private state?: Phase
   private write: (line: string) => void
@@ -27,12 +29,13 @@ export class Playback {
     warn: (message: string) => void,
     changed: () => void,
     first?: Playback,
+    slot = first ? 1 : 0,
   ) {
     this.write = write
     this.warn = warn
     this.changed = changed
     this.pool = first?.pool ?? {}
-    this.second = !!first
+    this.slot = slot
   }
   get phase() {
     return this.state
@@ -59,14 +62,24 @@ export class Playback {
       ),
     )
   }
-  start(
-    before: Display[],
-    launch = () => spawn(join(__dirname, 'playback-display'), ['--temporary']),
-  ) {
-    if (this.state || !before.length) return
+  start(before: Display[], launch?: () => ChildProcessWithoutNullStreams, limit = 2) {
+    if (
+      this.state ||
+      !before.length ||
+      !validLimit(limit) ||
+      !Number.isInteger(this.slot) ||
+      this.slot < 0 ||
+      this.slot >= limit
+    )
+      return
     const existing = this.pool.live
     if (existing) {
-      if (existing.closing || !this.expected(before) || existing.members.size >= 2) {
+      if (
+        existing.closing ||
+        !this.expected(before) ||
+        existing.limit !== limit ||
+        [...existing.members].some((m) => m.slot === this.slot)
+      ) {
         this.warn(
           'Sharing in place. Try moving this window from Settings after the display settles.',
         )
@@ -77,12 +90,12 @@ export class Playback {
     }
     let child: ChildProcessWithoutNullStreams
     try {
-      child = launch()
+      child = launch ? launch() : spawn(join(__dirname, 'playback-display'), ['--temporary'])
     } catch {
       this.warn('Could not start the playback display. Normal window sharing is still available.')
       return
     }
-    const s: Live = { child, before, members: new Set() }
+    const s: Live = { child, before, limit, members: new Set() }
     this.pool.live = s
     const failed = () => {
       if (this.pool.live !== s || s.closing) return
@@ -129,7 +142,7 @@ export class Playback {
   private move(id: number) {
     if (this.state !== 'starting') return
     this.state = 'moving'
-    this.write((this.second ? 'playback2 ' : 'playback ') + id)
+    this.write('playback ' + id + ' ' + this.slot)
   }
   reply(line: string) {
     if (line === 'playing' && this.state === 'moving') {

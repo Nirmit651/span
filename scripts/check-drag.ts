@@ -805,11 +805,42 @@ async function checkReceive() {
     document.querySelector('#stop').click()
   `)
   assert.deepEqual(ops.splice(0), ['stop first'])
-  wc.send('update', 'state', { ...firstShare, mac: false, playbackBuild: false })
+  const five = {
+    ...both,
+    windowLimit: 5,
+    windows: [
+      ...both.windows,
+      ...['third', 'fourth', 'fifth'].map((session) => ({ session, label: session })),
+    ],
+  }
+  wc.send('update', 'state', five)
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    document.querySelector('#sessionList').length===5 &&
+    document.querySelector('#sessionStatus').textContent==='Sharing 5 windows' &&
+    document.querySelector('#windowLimit').textContent==='5 of 5 live windows' &&
+    document.querySelector('#another').hidden && document.querySelector('#explorerHint').hidden
+  `),
+  )
+  wc.send('update', 'state', {
+    ...five,
+    windows: [...five.windows.slice(0, 4), { session: 'replacement', label: 'Replacement' }],
+  })
+  await painted()
+  await wc.executeJavaScript(`
+    const list=document.querySelector('#sessionList')
+    list.value='replacement'
+    list.dispatchEvent(new Event('change'))
+  `)
+  assert.deepEqual(ops.splice(0), ['selectWindow replacement'])
+  wc.send('update', 'state', { ...firstShare, mac: false, explorer: true, playbackBuild: false })
   await painted()
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#playbackRow').hidden && document.querySelector('#moveAsideOnDropRow').hidden &&
+    !document.querySelector('#explorerHint').hidden &&
+    document.querySelector('#explorerHint').textContent.trim().includes('Show more options → Send to → Send with Span') &&
     !document.querySelector('#parkRow').hidden
   `),
   )

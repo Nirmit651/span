@@ -160,7 +160,14 @@ export class WindowDrag {
   }
 }
 
-export function viewerBounds(area: Rect, side: Side, along: number, existing?: Rect): Rect {
+export function viewerBounds(
+  area: Rect,
+  side: Side,
+  along: number,
+  existing?: Rect,
+  occupied: Rect[] = [],
+): Rect {
+  const display = area
   // Use the wider free strip without moving or resizing the first viewer.
   if (existing && existing.y < area.y + area.height && existing.y + existing.height > area.y) {
     const left = existing.x - area.x
@@ -189,6 +196,20 @@ export function viewerBounds(area: Rect, side: Side, along: number, existing?: R
     if (Math.abs(rect.x - existing.x) < 40) {
       rect.height = Math.max(260, height - 48)
       rect.y = y < 40 ? area.y + area.height - rect.height : area.y
+    }
+  }
+  // Cascade additional arrivals without moving the user's existing viewers.
+  if (
+    occupied.length > 1 &&
+    occupied.some((r) => Math.abs(r.x - rect.x) < 40 && Math.abs(r.y - rect.y) < 40)
+  ) {
+    for (let offset = 0; offset <= display.height - 260; offset += 44) {
+      const y = display.y + offset
+      if (occupied.every((r) => Math.abs(r.y - y) >= 40)) {
+        rect.y = y
+        rect.height = Math.min(height, display.height - offset)
+        break
+      }
     }
   }
   return rect

@@ -11,7 +11,7 @@ import { mac, sources, mediaPanel } from './media.ts'
 // Keep the window, native target, input grants, capture and timers together.
 // Window titles stay local. The peer only sees a random session token.
 export function windowSession(
-  slot: 0 | 1,
+  slot: number,
   control: Control,
   host: {
     desktop: Control
@@ -55,7 +55,7 @@ export function windowSession(
   let soundReady = false
   let asked = false
   let consent: AbortController | undefined
-  const parkCommand = slot ? 'park2' : 'park'
+  const parkCommand = slot ? 'park' + (slot + 1) : 'park'
   let arrival: number | undefined
   let parkOnDisplay = false
   let token = '',
@@ -178,6 +178,7 @@ export function windowSession(
     metrics = {}
     control.write('reset')
     if (old.sender) control.write(mac ? 'return' : 'unpark')
+    if (control !== desktop) control.disconnect()
     if (!old.w.isDestroyed()) old.w.destroy()
     controlWindow = resizeWindow = remoteInput = false
     host.end()
@@ -187,7 +188,7 @@ export function windowSession(
     source?: Electron.DesktopCapturerSource | Electron.WebFrameMain,
     audio: AudioMode = 'local',
     along?: number,
-    existing?: Electron.Rectangle,
+    existing?: Electron.Rectangle[],
   ) {
     generation = host.begin(slot)
     desktop.release()
@@ -195,7 +196,7 @@ export function windowSession(
     const edge = typeof along === 'number' && along >= 0 && along <= 1 ? along : undefined
     const position =
       !source && (edge !== undefined || existing)
-        ? viewerBounds(desktop.monitor.workArea, desktop.side, edge ?? 0.5, existing)
+        ? viewerBounds(desktop.monitor.workArea, desktop.side, edge ?? 0.5, existing?.[0], existing)
         : undefined
     const current = (video = mediaPanel(source, audio === 'system', false, position, slot))
     if (source && 'id' in source) {
@@ -291,7 +292,7 @@ export function windowSession(
     deadline = setTimeout(() => {
       end()
       warning(
-        'Stream timed out. Close other Span tests, check UDP ports 47622–47625 and restore the original window.',
+        'Stream timed out. Close other Span tests, check UDP ports 47622–47631 and restore the original window.',
       )
     }, 20000)
     state()
@@ -314,11 +315,11 @@ export function windowSession(
       desktop.portal
     )
       return false
-    // The second helper may still be starting. Queue placement after its
+    // The window helper may still be starting. Queue placement after its
     // target command. The native helper checks Accessibility before moving.
     parkOnDisplay = false
     desktop.release()
-    control.playback.start(screen.getAllDisplays())
+    control.playback.start(screen.getAllDisplays(), undefined, link.windowLimit)
     return true
   }
   function share(
@@ -344,7 +345,7 @@ export function windowSession(
     }
     state()
   }
-  function receive(op: string, data: any, existing?: Electron.Rectangle) {
+  function receive(op: string, data: any, existing?: Electron.Rectangle[]) {
     const d = data.value
     if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
       if (d.type !== 'offer' && d.type !== 'answer') return
@@ -353,7 +354,7 @@ export function windowSession(
         link.send('stop', { token: data.token })
         if (video && data.token === token) finish(false)
         return warning(
-          'Unexpected media port. Update both devices and check UDP ports 47622–47625.',
+          'Unexpected media port. Update both devices and check UDP ports 47622–47631.',
         )
       }
       if (d.type === 'offer') {
@@ -613,9 +614,15 @@ export function windowSession(
   }
 }
 
-export function availableSession(sessions: ReturnType<typeof windowSession>[]) {
+export function availableSession(
+  sessions: ReturnType<typeof windowSession>[],
+  limit = sessions.length,
+) {
   if (sessions.some((s) => s.video && !s.video.sender)) return
-  return sessions.find((s) => !s.video && !s.control.returnPending && !s.control.playback.phase)
+  if (sessions.filter((s) => s.video).length >= limit) return
+  return sessions.find(
+    (s) => s.slot < limit && !s.video && !s.control.returnPending && !s.control.playback.phase,
+  )
 }
 
 export function routeWindow(
@@ -623,6 +630,7 @@ export function routeWindow(
   link: Link,
   op: string,
   data: any,
+  limit = link.windowLimit,
 ) {
   if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
 
@@ -631,19 +639,23 @@ export function routeWindow(
     const slot = data.slot === undefined ? 0 : data.slot
     if (
       target ||
-      (slot !== 0 && slot !== 1) ||
+      !Number.isInteger(slot) ||
+      slot < 0 ||
+      slot >= Math.min(limit, sessions.length, link.windowLimit) ||
+      sessions.filter((s) => s.video).length >= limit ||
       sessions[slot].video ||
+      sessions[slot].control.returnPending ||
+      sessions[slot].control.playback.phase ||
       sessions.some((s) => s.video?.sender)
     ) {
       if (!target) link.send('stop', { token: data.token })
       return
     }
-    const other = sessions[1 - slot].video?.w
-    return sessions[slot].receive(
-      op,
-      data,
-      other && !other.isDestroyed() && !other.isMinimized() ? other.getBounds() : undefined,
-    )
+    const others = sessions.flatMap((s) => {
+      const w = s.video?.w
+      return w && !w.isDestroyed() && !w.isMinimized() ? [w.getBounds()] : []
+    })
+    return sessions[slot].receive(op, data, others.length ? others : undefined)
   }
   target?.receive(op, data)
 }

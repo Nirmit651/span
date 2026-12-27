@@ -1,4 +1,4 @@
-// Two independent, app-owned moving WebFrames. No OS capture, input or clipboard.
+// Independent, app-owned moving WebFrames. No OS capture, input or clipboard.
 import { checkTabUI } from './check-tab-ui.ts'
 import { checkPlayback } from './check-playback.ts'
 import assert from 'node:assert/strict'
@@ -12,7 +12,7 @@ import { Control } from '../src/edge.ts'
 import { browserPath } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
 import { capturePolicy, mac, panel } from '../src/media.ts'
-import { routeWindow, windowSession } from '../src/window-session.ts'
+import { availableSession, routeWindow, windowSession } from '../src/window-session.ts'
 
 // The fixture uses its own single-instance lock, separate from a running Span.
 if (process.platform === 'win32') {
@@ -189,10 +189,9 @@ function peer(link: Link) {
     begin: () => ++generation,
     end() {},
   }
-  const sessions = [
-    windowSession(0, desktop, host),
-    windowSession(1, new Control(link, desktop), host),
-  ]
+  const sessions = Array.from({ length: link.windowLimit }, (_, i) =>
+    windowSession(i, i ? new Control(link, desktop, i) : desktop, host),
+  )
   link.onData = ({ op, data }) => routeWindow(sessions, link, op, data)
   ipcMain.on('send', ({ sender }, op, data) => {
     for (const s of sessions) s.ipc(sender, op, data)
@@ -216,8 +215,10 @@ app
     capturePolicy()
     if (process.platform === 'win32') await checkShortcut()
     if (process.argv.includes('--shortcut-only')) return app.exit(0)
-    const a = new Link(await identity(), true),
-      b = new Link(await identity(), true)
+    const count =
+      process.argv.includes('--playback-display') && !process.argv.includes('--five') ? 2 : 5
+    const a = new Link(await identity(), true, count),
+      b = new Link(await identity(), true, count)
     a.onError = b.onError = fail
     const port = await b.start()
     await a.start()
@@ -236,7 +237,13 @@ app
     const senders = peer(a),
       viewers = peer(b)
     if (mac && process.argv.includes('--playback-display')) {
-      await checkPlayback(senders[0], viewers[0], senders[1], viewers[1])
+      await checkPlayback(
+        senders[0],
+        viewers[0],
+        senders[1],
+        viewers[1],
+        senders.slice(2).map((sender) => ({ sender, viewer: viewers[sender.slot] })),
+      )
       a.close()
       b.close()
       return app.exit(0)
@@ -259,6 +266,56 @@ app
       assert.equal(senders[i].snapshot().input, false)
     }
     console.log('Concurrent decoded frames', frames(0), frames(1))
+    assert.equal(availableSession(senders, 2), undefined)
+    for (const slot of [-1, 2.5, '2', 5, 100, null]) {
+      routeWindow(viewers, b, 'signal', { token: 'b'.repeat(36), slot, value: { type: 'offer' } })
+    }
+    for (let i = 2; i < count; i++) {
+      const w = panel('fixture', { width: 420, height: 320 })
+      windows.push(w)
+      await until('additional source loaded', () => !w.webContents.isLoading())
+      assert.equal(availableSession(senders), senders[i])
+      start(i)
+      await until('stream ' + i, () => frames(i) > 5)
+    }
+    const baseline = viewers.map((_, i) => frames(i))
+    await until('all moving', () => baseline.every((f, i) => frames(i) > f + 5))
+    assert.equal(new Set(viewers.map((v) => v.token)).size, count)
+    assert.equal(availableSession(senders), undefined)
+    const tokens = viewers.map((s) => s.token)
+    const sixthToken = 'a'.repeat(36)
+    const refused = new Set<string>()
+    const forward = a.onData
+    a.onData = (p) => {
+      if (p.op === 'stop') refused.add(p.data?.token)
+      forward(p)
+    }
+    try {
+      const offer = { token: sixthToken, slot: count, value: { type: 'offer' } }
+      a.send('signal', offer)
+      await until('sixth offer refused', () => refused.has(sixthToken))
+      assert.deepEqual(
+        viewers.map((s) => s.token),
+        tokens,
+      )
+      viewers[2].finish()
+      await until('middle slot returned', () => !senders[2].video)
+      assert.equal(availableSession(senders, 2), undefined)
+      assert.equal(availableSession(senders), senders[2])
+      start(2)
+      await until('middle slot reused', () => frames(2) > 5)
+      assert.notEqual(viewers[2].token, tokens[2])
+      b.send('stop', { token: tokens[2] })
+      const later = viewers.map((_, i) => frames(i))
+      await until('all moving after reuse', () => later.every((f, i) => frames(i) > f + 5))
+      for (const i of [0, 1, 3, 4]) assert.equal(viewers[i].token, tokens[i])
+      console.log('Verified rejection of a sixth offer and replacement of the third stream')
+    } finally {
+      a.onData = forward
+    }
+    for (const s of viewers.slice(2)) s.finish()
+    await until('return extras', () => senders.slice(2).every((s) => !s.video))
+    console.log('Verified five concurrent streams and independent returns')
     const token = senders[0].token
     // Mock the Mac visibility signal. Count actual WebRTC track replacements
     // in the disposable sender, then require more decoded frames on the same viewer.
@@ -303,4 +360,4 @@ app
     app.exit(0)
   })
   .catch(fail)
-setTimeout(() => fail('Two-window test timed out'), 60000)
+setTimeout(() => fail('Multi-window test timed out'), 90000)

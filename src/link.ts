@@ -4,13 +4,14 @@ import { isIPv4 } from 'node:net'
 import dgram from 'node:dgram'
 import { X509Certificate } from 'node:crypto'
 import { generate } from 'selfsigned'
-// The two-window loopback build must not contend with a live desktop share.
+import { hardwareLimit, validLimit } from './capacity.ts'
+// The multi-window loopback build must not contend with a live desktop share.
 declare const SPAN_LOOPBACK_PORT: number
 export const PORT = typeof SPAN_LOOPBACK_PORT === 'number' ? SPAN_LOOPBACK_PORT : 47621
 export const MAX = 6 * 1024 * 1024
 export type Identity = { cert: string; key: string }
-export type Peer = { ip: string; id: string; mac: boolean; build?: string }
-export type Packet = { build?: string; op: string; data?: any }
+export type Peer = { ip: string; id: string; mac: boolean; build?: string; limit?: number }
+export type Packet = { build?: string; op: string; data?: any; limit?: number }
 export async function identity(): Promise<Identity> {
   const pem = await generate([{ name: 'commonName', value: 'Span' }], {
     algorithm: 'sha256',
@@ -105,6 +106,10 @@ export class Link {
   private fallback?: NodeJS.Timeout
   private retry?: NodeJS.Timeout
   private lastDial?: { peer: Peer; port: number }
+  readonly capacity: number = hardwareLimit()
+  get windowLimit() {
+    return Math.min(this.capacity, this.peer?.limit ?? 2)
+  }
   private nextInvite = 0
   private receivedAt = 0
   private pairingUntil = 0
@@ -114,7 +119,8 @@ export class Link {
   onData = (p: Packet) => {}
   onError = (s: string) => {}
   onTrust = (id: string) => {}
-  constructor(credentials: Identity, localOnly = false) {
+  constructor(credentials: Identity, localOnly = false, loopbackLimit?: number) {
+    if (localOnly && validLimit(loopbackLimit)) this.capacity = loopbackLimit
     this.credentials = credentials
     this.id = new X509Certificate(credentials.cert).fingerprint256
     this.localOnly = localOnly
@@ -322,6 +328,7 @@ export class Link {
           }
           if (!this.online) {
             if (p.op !== 'confirm' || this.otherAccepted) throw Error()
+            if (validLimit(p.limit)) this.peer!.limit = p.limit
             this.otherAccepted = true
             this.activate()
             return
@@ -335,7 +342,7 @@ export class Link {
     this.write({ op: 'hello', data: this.mac, build: this.build })
     if (expected) this.lastDial = { peer: this.peer, port }
     else this.lastDial = undefined
-    if (this.accepted) this.write({ op: 'confirm' })
+    if (this.accepted) this.write({ op: 'confirm', limit: this.capacity })
   }
   confirm(code: string) {
     if (
@@ -347,7 +354,7 @@ export class Link {
     )
       return
     this.accepted = true
-    this.write({ op: 'confirm' })
+    this.write({ op: 'confirm', limit: this.capacity })
     this.activate()
   }
   private activate() {

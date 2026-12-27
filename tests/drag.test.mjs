@@ -283,3 +283,18 @@ test('a second viewer uses free space or leaves the first title bar reachable', 
     }
   }
 })
+
+test('five viewers have distinct origins and stay within the usable display', () => {
+  for (const width of [1024, 1440, 1920, 3840]) {
+    const area = { x: -width, y: 30, width, height: 740 },
+      windows = []
+    for (let n = 0; n < 5; n++) {
+      const next = viewerBounds(area, 'left', 0.5, windows[0], windows)
+      assert.ok(
+        next.x >= area.x && next.x + next.width <= 0 && next.y >= 30 && next.y + next.height <= 770,
+      )
+      assert.ok(windows.every((w) => Math.abs(w.x - next.x) >= 40 || Math.abs(w.y - next.y) >= 40))
+      windows.push(next)
+    }
+  }
+})

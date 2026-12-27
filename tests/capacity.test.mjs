@@ -1,0 +1,31 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { LoadGuard, hardwareLimit, validLimit } from '../src/capacity.ts'
+test('the limiting hardware resource decides the initial window budget', () => {
+  for (const [threads, gib, expected] of [
+    [4, 32, 2],
+    [16, 8, 2],
+    [6, 12, 3],
+    [8, 16, 4],
+    [12, 23.8, 5],
+    [24, 16, 4],
+    [64, 128, 5],
+  ]) {
+    assert.equal(hardwareLimit(threads, gib * 2 ** 30), expected)
+  }
+  for (const invalid of [1, 2.5, 6, Infinity, '4', null, {}, undefined])
+    assert.ok(!validLimit(invalid))
+})
+test('a CPU spike does not reduce capacity and recovery needs sustained headroom', () => {
+  const load = new LoadGuard()
+  let idle = 0,
+    total = 0
+  const add = (n) => load.sample({ idle: (idle += n), total: (total += 100) })
+  for (const i of [40, 4, 5, 30, 3, 4]) assert.equal(add(i), false)
+  assert.equal(load.busy, false)
+  assert.equal(add(5), true)
+  assert.equal(load.busy, true)
+  for (const i of [10, 45, 15, 24, 35]) assert.equal(add(i), false)
+  assert.equal(add(30), true)
+  assert.equal(load.busy, false)
+})

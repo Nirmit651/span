@@ -6,7 +6,7 @@ import { Playback } from '../src/playback.ts'
 
 const screen = { id: 5, bounds: { x: 0, y: 0, width: 1512, height: 982 }, scaleFactor: 2 }
 const extra = { ...screen, id: 9, bounds: { ...screen.bounds, x: 1512, y: 982 } }
-function fixture(t) {
+function fixture(t, limit = 2) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const writes = [],
     warnings = []
@@ -20,7 +20,7 @@ function fixture(t) {
     stdout: new PassThrough(),
     kill: t.mock.fn(),
   })
-  trial.start([screen], () => child)
+  trial.start([screen], () => child, limit)
   return { trial, child, writes, warnings }
 }
 test('temporary screen is isolated from arrangement and returned before shutdown', (t) => {
@@ -38,7 +38,7 @@ test('temporary screen is isolated from arrangement and returned before shutdown
   assert.equal(trial.expected([{ ...screen, scaleFactor: 1 }, extra]), false)
   trial.stop()
   trial.stop()
-  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+  assert.deepEqual(writes, ['playback 9 0', 'endplayback'])
   assert.equal(child.stdin.writableEnded, false)
   trial.reply('playbackend')
   assert.equal(child.stdin.writableEnded, true)
@@ -61,7 +61,7 @@ test('display process crash restores the source without terminating the peer', (
   child.stdout.write('ready 9\n')
   trial.reply('playing')
   child.emit('close', 1)
-  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+  assert.deepEqual(writes, ['playback 9 0', 'endplayback'])
   assert.equal(warnings.length, 1)
   assert.equal(trial.phase, undefined)
 })
@@ -92,7 +92,7 @@ test('a missing placement acknowledgement has bounded cleanup', (t) => {
   assert.equal(warnings.length, 1)
   t.mock.timers.tick(3000)
   assert.ok(child.stdin.writableEnded)
-  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+  assert.deepEqual(writes, ['playback 9 0', 'endplayback'])
 })
 
 function attach(t, trial) {
@@ -114,8 +114,8 @@ test('two simultaneous drops share one display and either slot can be reused', (
   const { second, launch } = pair
   second.start([screen], launch)
   child.stdout.write('ready 9\n')
-  assert.deepEqual(writes, ['playback 9'])
-  assert.deepEqual(pair.writes, ['playback2 9'])
+  assert.deepEqual(writes, ['playback 9 0'])
+  assert.deepEqual(pair.writes, ['playback 9 1'])
   for (const member of [trial, second]) member.reply('playing')
   for (const member of [trial, second]) {
     member.stop()
@@ -161,9 +161,41 @@ test('display failure returns both originals and clears every timer', (t) => {
   pair.second.reply('playing')
   child.emit('close', 1)
   t.mock.timers.tick(10000)
-  assert.deepEqual(writes, ['playback 9', 'endplayback'])
-  assert.deepEqual(pair.writes, ['playback2 9', 'endplayback'])
+  assert.deepEqual(writes, ['playback 9 0', 'endplayback'])
+  assert.deepEqual(pair.writes, ['playback 9 1', 'endplayback'])
   assert.equal(trial.phase, undefined)
   assert.equal(pair.second.phase, undefined)
   assert.equal(child.kill.mock.callCount(), 0)
+})
+
+test('only active playback windows share one helper and keep independent placements', (t) => {
+  const { trial, child, writes } = fixture(t, 5)
+  const members = [trial]
+  for (let slot = 1; slot < 5; slot++) {
+    const next = new Playback(
+      (line) => writes.push(line),
+      assert.fail,
+      () => {},
+      trial,
+      slot,
+    )
+    next.start([screen], () => assert.fail('duplicate display'), 5)
+    members.push(next)
+  }
+  child.stdout.write('ready 9\n')
+  assert.deepEqual(
+    writes,
+    members.map((_, i) => 'playback 9 ' + i),
+  )
+  const invalid = new Playback(assert.fail, assert.fail, () => {}, trial, 5)
+  invalid.start([screen, extra], assert.fail, 5)
+  assert.equal(invalid.phase, undefined)
+  for (const m of members) m.reply('playing')
+  for (const i of [2, 0, 4, 1, 3]) {
+    assert.equal(child.stdin.writableEnded, false)
+    members[i].stop()
+    members[i].reply('playbackend')
+  }
+  assert.ok(child.stdin.writableEnded)
+  child.emit('close')
 })

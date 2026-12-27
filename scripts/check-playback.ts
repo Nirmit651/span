@@ -16,6 +16,7 @@ export async function checkPlayback(
   receiver: Session,
   second: Session,
   secondViewer: Session,
+  extra: { sender: Session; viewer: Session }[],
 ) {
   sender.control.warn = (msg) => console.log('Placement', msg)
   const before = screen.getAllDisplays()
@@ -137,7 +138,7 @@ export async function checkPlayback(
       assert.ok(other && auto && name !== 'webkit')
       console.log('One stream, local sender and receiver', resources())
       assert.equal(availableSession([sender, second]), second)
-      const label = other.openSecond()
+      const label = other.openVideo(2)
       let source2
       for (let i = 0; i < 40 && !source2; i++) {
         await wait(150)
@@ -163,6 +164,71 @@ export async function checkPlayback(
       assert.ok(trial.expected(screen.getAllDisplays()))
       await Promise.all([sample('First video'), sample('Second video', secondViewer)])
       console.log('Two streams, local senders and receivers', resources())
+      if (process.argv.includes('--five')) {
+        assert.equal(extra.length, 3)
+        for (const [i, pair] of extra.entries()) {
+          const title = other.openVideo(i + 3)
+          let item
+          for (let j = 0; j < 40 && !item; j++) {
+            await wait(150)
+            item = (await sources()).find((s) => s.name.includes(title))
+          }
+          assert.ok(item, 'Additional browser window unavailable')
+          pair.sender.control.warn = (message) => console.log('Placement', message)
+          pair.sender.share(
+            item,
+            { input: true },
+            { id: Number(item.id.split(':')[1]), origin, along: 0.5 },
+            'playback',
+          )
+          await until(
+            title,
+            () =>
+              pair.sender.control.playback.phase === 'playing' &&
+              Number((pair.viewer.metrics as { frames?: number }).frames) > 5,
+          )
+        }
+        assert.equal(screen.getAllDisplays().length, before.length + 1)
+        assert.ok(trial.expected(screen.getAllDisplays()))
+        await Promise.all(
+          [receiver, secondViewer, ...extra.map((p) => p.viewer)].map((v, i) =>
+            sample('Concurrent ' + (i + 1), v),
+          ),
+        )
+        console.log('Five streams, local senders and receivers', resources())
+        assert.deepEqual(
+          screen.getAllDisplays().find((d) => d.id === owned.id)?.bounds,
+          owned.bounds,
+        )
+        for (const [session, item] of [
+          [sender, source],
+          [extra[2].sender, undefined],
+        ] as const) {
+          for (const type of ['down', 'up'] as const)
+            session.control.input({ type, x: 0.5, y: 0.45, button: 0 })
+          await wait(800)
+          const all = await sources()
+          const title = item
+            ? all.find((s) => s.id === item.id)?.name
+            : all.find((s) => s.name.includes('Video5 ' + other.title.slice(5)))?.name
+          assert.ok(
+            title?.includes('Paused · Clicks 1 · Space 0'),
+            'Click did not reach the overlapping window',
+          )
+          for (const type of ['down', 'up'] as const)
+            session.control.input({ type, x: 0.5, y: 0.45, button: 0 })
+          await wait(800)
+        }
+        await Promise.all(
+          [receiver, secondViewer, ...extra.map((p) => p.viewer)].map((v, i) =>
+            sample('After focus ' + (i + 1), v),
+          ),
+        )
+        for (const pair of extra) pair.viewer.finish()
+        await until('return additional windows', () =>
+          extra.every((p) => !p.sender.video && !p.sender.control.playback.phase),
+        )
+      }
       const first = process.argv.includes('--return-first')
       if (first) {
         for (const clicks of [1, 2]) {
@@ -178,7 +244,11 @@ export async function checkPlayback(
             'Second video did not respond independently',
           )
           assert.ok(
-            windows.find((s) => s.id === source!.id)?.name.includes('Playing · Clicks 0 · Space 0'),
+            windows
+              .find((s) => s.id === source!.id)
+              ?.name.includes(
+                'Playing · Clicks ' + (process.argv.includes('--five') ? 2 : 0) + ' · Space 0',
+              ),
           )
         }
         console.log('Verified second video input without changing the first')
@@ -286,6 +356,7 @@ export async function checkPlayback(
       assert.ok(row, 'Lost disposable browser')
       return row.name.match(/(Playing|Paused) · Clicks [0-9]+ · Space [0-9]+/)?.[0]
     }
+    const previousClicks = process.argv.includes('--five') ? 2 : 0
     for (const clicks of [1, 2]) {
       await readStatus()
       for (const type of ['down', 'up'] as const)
@@ -295,7 +366,10 @@ export async function checkPlayback(
       console.log('Browser response', result)
       assert.equal(
         result,
-        (clicks === 1 ? 'Paused' : 'Playing') + ' · Clicks ' + clicks + ' · Space 0',
+        (clicks === 1 ? 'Paused' : 'Playing') +
+          ' · Clicks ' +
+          (clicks + previousClicks) +
+          ' · Space 0',
       )
       assert.notEqual(
         screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
@@ -308,7 +382,7 @@ export async function checkPlayback(
     await wait(1000)
     const text = await readStatus()
     console.log('Keyboard', text)
-    assert.equal(text, 'Paused · Clicks 2 · Space 1')
+    assert.equal(text, 'Paused · Clicks ' + (previousClicks + 2) + ' · Space 1')
     if (process.argv.includes('--switch-off')) {
       trial.stop()
       await until(
@@ -329,13 +403,21 @@ export async function checkPlayback(
       assert.deepEqual(screen.getAllDisplays().find((a) => a.id === d.id)?.bounds, d.bounds)
     console.log('Verified viewer return and physical display layout')
   } finally {
+    for (const p of extra) p.sender.finish()
     second.finish()
     sender.finish()
     second.control.playback.stop()
     trial.stop()
-    await until('cleanup', () => !trial.phase && !second.control.playback.phase)
+    await until(
+      'cleanup',
+      () =>
+        !trial.phase &&
+        !second.control.playback.phase &&
+        extra.every((p) => !p.sender.control.playback.phase),
+    )
     original?.destroy()
     await other?.stop()
+    for (const p of extra) p.sender.control.stop()
     second.control.stop()
     control.stop()
   }

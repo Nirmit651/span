@@ -67,7 +67,9 @@ static int serve(){
         if(CGRectGetMaxX(rect)>CGRectGetMaxX(right))right=rect;
     }
     auto main=CGDisplayBounds(CGMainDisplayID());
-    unsigned w=std::clamp<unsigned>(main.size.width+48,1280,2304);
+    // Keep two lanes from the start. Changing display modes mid-share can
+    // move the first window or cause its browser to stop rendering.
+    unsigned w=2*std::clamp<unsigned>(main.size.width+48,1280,2304);
     unsigned h=std::clamp<unsigned>(main.size.height+96,900,1440);
     id<SpanDescriptor> desc=[NSClassFromString(@"CGVirtualDisplayDescriptor") new];
     desc.name=@"Span Playback";

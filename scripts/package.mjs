@@ -75,7 +75,10 @@ const appFiles = [
 ]
 for (const file of appFiles) cpSync(join('dist', file), join(app, 'dist', file))
 const { name, productName, version, main, license } = pkg
-writeFileSync(join(app, 'package.json'), JSON.stringify({ name, productName, version, main, license }))
+writeFileSync(
+  join(app, 'package.json'),
+  JSON.stringify({ name, productName, version, main, license }),
+)
 cpSync('LICENSE.md', join(app, 'LICENSE.md'))
 const notices = []
 for (const [path, info] of Object.entries(require('../package-lock.json').packages)) {

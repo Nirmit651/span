@@ -6,12 +6,17 @@ import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
-import { sources } from '../src/media.ts'
+import { sources, resources } from '../src/media.ts'
 import { tabBridge } from '../src/tab-audio.ts'
-import type { windowSession } from '../src/window-session.ts'
+import { availableSession, type windowSession } from '../src/window-session.ts'
 
 type Session = ReturnType<typeof windowSession>
-export async function checkPlayback(sender: Session, receiver: Session) {
+export async function checkPlayback(
+  sender: Session,
+  receiver: Session,
+  second: Session,
+  secondViewer: Session,
+) {
   sender.control.warn = (msg) => console.log('Placement', msg)
   const before = screen.getAllDisplays()
   const control = sender.control
@@ -76,9 +81,9 @@ export async function checkPlayback(sender: Session, receiver: Session) {
     assert.ok(control.available, 'Test helper needs Accessibility')
     if (name && name !== 'webkit')
       assert.ok(sender.snapshot().canMoveSound, 'Browser owner did not match shared window')
-    const wc = receiver.video!.wc
-    const sample = async (label: string) => {
-      const results = await wc.executeJavaScript(`new Promise(resolve=>{
+    resources()
+    const sample = async (label: string, viewer = receiver) => {
+      const results = await viewer.video!.wc.executeJavaScript(`new Promise(resolve=>{
         const v=document.querySelector('video'), canvas=document.createElement('canvas')
         canvas.width=96; canvas.height=1
         const ctx=canvas.getContext('2d',{willReadFrequently:true})
@@ -106,7 +111,8 @@ export async function checkPlayback(sender: Session, receiver: Session) {
           resolve({frames,columns:columns.size,maxStillMs:Math.round(Math.max(peak,performance.now()-last))})
         },3000)
       })`)
-      console.log(label, results)
+      const { fps, mbps, size } = viewer.metrics as Record<string, unknown>
+      console.log(label, results, { fps, mbps, size })
       if (label !== 'Original')
         assert.ok(results.columns >= 15 && results.maxStillMs < 1000, 'Frozen decoded video')
     }
@@ -127,6 +133,84 @@ export async function checkPlayback(sender: Session, receiver: Session) {
     if (original) assert.equal(screen.getDisplayMatching(original.getBounds()).id, owned.id)
     console.log('Temporary screen', owned.bounds, owned.scaleFactor)
     await sample('Extended')
+    if (process.argv.includes('--two')) {
+      assert.ok(other && auto && name !== 'webkit')
+      console.log('One stream, local sender and receiver', resources())
+      assert.equal(availableSession([sender, second]), second)
+      const label = other.openSecond()
+      let source2
+      for (let i = 0; i < 40 && !source2; i++) {
+        await wait(150)
+        source2 = (await sources()).find((s) => s.name.includes(label))
+      }
+      assert.ok(source2 && source2.id !== source.id, 'Second browser window unavailable')
+      const origin = { x: before[0].workArea.x + 150, y: before[0].workArea.y + 110 }
+      second.share(
+        source2,
+        { input: true },
+        { id: Number(source2.id.split(':')[1]), origin, along: 0.5 },
+        'playback',
+      )
+      await until(
+        'second placement',
+        () =>
+          second.control.playback.phase === 'playing' &&
+          Number((secondViewer.metrics as { frames?: number }).frames) > 5,
+      )
+      assert.equal(second.snapshot().canMoveSound, true)
+      assert.equal(availableSession([sender, second]), undefined)
+      assert.equal(screen.getAllDisplays().length, before.length + 1)
+      assert.ok(trial.expected(screen.getAllDisplays()))
+      await Promise.all([sample('First video'), sample('Second video', secondViewer)])
+      console.log('Two streams, local senders and receivers', resources())
+      const first = process.argv.includes('--return-first')
+      if (first) {
+        for (const clicks of [1, 2]) {
+          for (const type of ['down', 'up'] as const)
+            second.control.input({ type, x: 0.5, y: 0.33, button: 0 })
+          await wait(900)
+          const windows = await sources()
+          const name2 = windows.find((s) => s.id === source2.id)?.name
+          assert.ok(
+            name2?.includes(
+              (clicks === 1 ? 'Paused' : 'Playing') + ' · Clicks ' + clicks + ' · Space 0',
+            ),
+            'Second video did not respond independently',
+          )
+          assert.ok(
+            windows.find((s) => s.id === source!.id)?.name.includes('Playing · Clicks 0 · Space 0'),
+          )
+        }
+        console.log('Verified second video input without changing the first')
+      }
+      const closing = first ? receiver : secondViewer
+      const closingSource = first ? sender : second
+      const remaining = first ? secondViewer : receiver
+      const remainingSource = first ? second : sender
+      const token = remaining.token
+      closing.finish()
+      await until(
+        'independent return',
+        () => !closingSource.video && !closingSource.control.playback.phase,
+      )
+      assert.equal(remaining.token, token)
+      assert.equal(availableSession([sender, second]), closingSource)
+      assert.equal(remainingSource.control.playback.phase, 'playing')
+      assert.ok(screen.getAllDisplays().some((d) => d.id === owned.id))
+      await sample('Survivor', remaining)
+      if (first) {
+        remaining.finish()
+        await until(
+          'final return',
+          () =>
+            !remainingSource.video &&
+            !remainingSource.control.playback.phase &&
+            screen.getAllDisplays().length === before.length,
+        )
+        console.log('Verified first window returned before second')
+        return
+      }
+    }
     if (other && name !== 'webkit' && process.argv.includes('--chooser')) {
       const results: boolean[] = []
       control.chooserResult = (visible) => results.push(visible)
@@ -245,11 +329,14 @@ export async function checkPlayback(sender: Session, receiver: Session) {
       assert.deepEqual(screen.getAllDisplays().find((a) => a.id === d.id)?.bounds, d.bounds)
     console.log('Verified viewer return and physical display layout')
   } finally {
+    second.finish()
     sender.finish()
+    second.control.playback.stop()
     trial.stop()
-    await until('cleanup', () => !trial.phase)
+    await until('cleanup', () => !trial.phase && !second.control.playback.phase)
     original?.destroy()
     await other?.stop()
+    second.control.stop()
     control.stop()
   }
 }

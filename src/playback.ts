@@ -4,37 +4,49 @@ import { join } from 'node:path'
 
 type Display = Pick<Electron.Display, 'id' | 'bounds' | 'scaleFactor'>
 type Phase = 'starting' | 'moving' | 'playing' | 'returning' | 'closing'
+type Live = {
+  child: ChildProcessWithoutNullStreams
+  before: Display[]
+  id?: number
+  members: Set<Playback>
+  closing?: NodeJS.Timeout
+}
 
-// One temporary display per Mac. Keep the display alive until the input helper
-// has moved the source home. No network message can choose a display ID.
+// One display process for both windows. Each input helper owns its own AX
+// reference and must return that window before releasing its display slot.
 export class Playback {
-  private live?: {
-    child: ChildProcessWithoutNullStreams
-    before: Display[]
-    id?: number
-    phase: Phase
-    timer?: NodeJS.Timeout
-  }
+  private pool: { live?: Live }
+  private second: boolean
+  private timer?: NodeJS.Timeout
+  private state?: Phase
   private write: (line: string) => void
   private warn: (message: string) => void
   private changed: () => void
-  constructor(write: (line: string) => void, warn: (message: string) => void, changed: () => void) {
+  constructor(
+    write: (line: string) => void,
+    warn: (message: string) => void,
+    changed: () => void,
+    first?: Playback,
+  ) {
     this.write = write
     this.warn = warn
     this.changed = changed
+    this.pool = first?.pool ?? {}
+    this.second = !!first
   }
   get phase() {
-    return this.live?.phase
+    return this.state
   }
   physical(d: Display) {
-    return !this.live || this.live.before.some((old) => old.id === d.id)
+    const live = this.pool.live
+    return !live || live.before.some((old) => old.id === d.id)
   }
   expected(displays: Display[]) {
-    const s = this.live
+    const s = this.pool.live
     if (!s) return false
     const extra = displays.filter((d) => !this.physical(d))
     if (extra.length > 1 || (s.id && extra.some((d) => d.id !== s.id))) return false
-    if (s.phase === 'playing' && !extra.length) return false
+    if (!extra.length && [...s.members].some((m) => m.state === 'playing')) return false
     return s.before.every((old) =>
       displays.some(
         (d) =>
@@ -51,7 +63,18 @@ export class Playback {
     before: Display[],
     launch = () => spawn(join(__dirname, 'playback-display'), ['--temporary']),
   ) {
-    if (this.live || !before.length) return
+    if (this.state || !before.length) return
+    const existing = this.pool.live
+    if (existing) {
+      if (existing.closing || !this.expected(before) || existing.members.size >= 2) {
+        this.warn(
+          'Sharing in place. Try moving this window from Settings after the display settles.',
+        )
+        return
+      }
+      this.join(existing)
+      return
+    }
     let child: ChildProcessWithoutNullStreams
     try {
       child = launch()
@@ -59,11 +82,11 @@ export class Playback {
       this.warn('Could not start the playback display. Normal window sharing is still available.')
       return
     }
-    const s: NonNullable<Playback['live']> = { child, before, phase: 'starting' }
-    this.live = s
+    const s: Live = { child, before, members: new Set() }
+    this.pool.live = s
     const failed = () => {
-      if (this.live !== s || s.phase === 'closing' || s.phase === 'returning') return
-      this.stop()
+      if (this.pool.live !== s || s.closing) return
+      for (const member of [...s.members]) member.stop()
       this.warn(
         'Playback display unavailable. Check “Displays have separate Spaces” and turn off mirroring, or use normal sharing.',
       )
@@ -71,57 +94,75 @@ export class Playback {
     child.stdin.on('error', failed)
     child.on('error', failed)
     child.on('close', () => {
-      if (s !== this.live) return
+      if (this.pool.live !== s) return
       failed()
-      clearTimeout(s.timer)
-      this.live = undefined
-      this.changed()
+      clearTimeout(s.closing)
+      this.pool.live = undefined
+      for (const member of s.members) {
+        clearTimeout(member.timer)
+        member.state = undefined
+        member.changed()
+      }
+      s.members.clear()
     })
     const lines = createInterface({ input: child.stdout })
     lines.on('error', failed)
     lines.on('line', (line) => {
-      if (s !== this.live || s.phase !== 'starting') return
+      if (this.pool.live !== s || s.closing || s.id) return
       const id = Number(/^ready ([1-9][0-9]{0,9})$/.exec(line)?.[1])
       if (!Number.isInteger(id) || id > 0xffffffff || before.some((d) => d.id === id))
         return failed()
       s.id = id
-      s.phase = 'moving'
-      this.write('playback ' + id)
+      for (const member of s.members) member.move(id)
     })
-    s.timer = setTimeout(failed, 7500)
-    this.changed()
+    this.join(s)
+  }
+  private join(s: Live) {
+    s.members.add(this)
+    this.state = 'starting'
+    this.timer = setTimeout(() => {
+      this.stop()
+      this.warn('The window could not move to the playback display in time. Sharing in place.')
+    }, 7500)
+    if (s.id) this.move(s.id)
+  }
+  private move(id: number) {
+    if (this.state !== 'starting') return
+    this.state = 'moving'
+    this.write((this.second ? 'playback2 ' : 'playback ') + id)
   }
   reply(line: string) {
-    const s = this.live
-    if (!s) return
-    if (line === 'playing' && s.phase === 'moving') {
-      clearTimeout(s.timer)
-      s.phase = 'playing'
+    if (line === 'playing' && this.state === 'moving') {
+      clearTimeout(this.timer)
+      this.state = 'playing'
       this.changed()
     }
-    if (line === 'playbackfailed' && s.phase === 'moving') {
+    if (line === 'playbackfailed' && this.state === 'moving') {
       this.stop()
       this.warn('Could not move this window. Restore it, exit full screen or reduce its size.')
     }
-    if (line === 'playbackend' && s.phase === 'returning') this.close()
+    if (line === 'playbackend' && this.state === 'returning') this.release()
   }
   stop() {
-    const s = this.live
-    if (!s || s.phase === 'closing' || s.phase === 'returning') return
-    if (s.phase === 'starting') return this.close()
-    clearTimeout(s.timer)
-    s.phase = 'returning'
+    if (!this.state || this.state === 'closing' || this.state === 'returning') return
+    if (this.state === 'starting') return this.release()
+    clearTimeout(this.timer)
+    this.state = 'returning'
+    this.timer = setTimeout(() => this.release(), 2500)
     this.write('endplayback')
-    s.timer = setTimeout(() => this.close(), 2500)
-    this.changed()
   }
-  private close() {
-    const s = this.live
-    if (!s || s.phase === 'closing') return
-    clearTimeout(s.timer)
-    s.phase = 'closing'
+  private release() {
+    const s = this.pool.live
+    if (!s?.members.has(this) || s.closing) return
+    clearTimeout(this.timer)
+    if (s.members.size > 1) {
+      s.members.delete(this)
+      this.state = undefined
+      this.changed()
+      return
+    }
+    this.state = 'closing'
+    s.closing = setTimeout(() => s.child.kill('SIGKILL'), 2000)
     s.child.stdin.end()
-    s.timer = setTimeout(() => s.child.kill('SIGKILL'), 2000)
-    this.changed()
   }
 }

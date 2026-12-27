@@ -267,3 +267,19 @@ test('Windows outline drag must finish with the same moved, unresized window', (
   assert.equal(run(held, { ...release, origin: start.origin }), undefined)
   assert.equal(run(held, { ...release, id: 5 }), undefined)
 })
+
+test('a second viewer uses free space or leaves the first title bar reachable', () => {
+  for (const width of [1280, 1920, 2560]) {
+    for (const side of ['left', 'right']) {
+      const area = { x: -width, y: 40, width, height: 900 }
+      const first = viewerBounds(area, side, 0.5)
+      const other = viewerBounds(area, side, 0.5, first)
+      assert.ok(other.x >= area.x && other.x + other.width <= 0)
+      assert.ok(other.y >= area.y && other.y + other.height <= area.y + area.height)
+      assert.ok(other.width >= 460)
+      if (width >= 1920)
+        assert.ok(other.x + other.width <= first.x || first.x + first.width <= other.x)
+      else assert.notEqual(other.x, first.x)
+    }
+  }
+})

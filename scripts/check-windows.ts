@@ -126,7 +126,10 @@ function peer(link: Link) {
     begin: () => ++generation,
     end() {},
   }
-  const sessions = [windowSession(0, desktop, host), windowSession(1, new Control(link), host)]
+  const sessions = [
+    windowSession(0, desktop, host),
+    windowSession(1, new Control(link, desktop), host),
+  ]
   link.onData = ({ op, data }) => routeWindow(sessions, link, op, data)
   ipcMain.on('send', ({ sender }, op, data) => {
     for (const s of sessions) s.ipc(sender, op, data)
@@ -168,7 +171,7 @@ app
     const senders = peer(a),
       viewers = peer(b)
     if (mac && process.argv.includes('--playback-display')) {
-      await checkPlayback(senders[0], viewers[0])
+      await checkPlayback(senders[0], viewers[0], senders[1], viewers[1])
       a.close()
       b.close()
       return app.exit(0)

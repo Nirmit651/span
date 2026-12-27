@@ -160,7 +160,17 @@ export class WindowDrag {
   }
 }
 
-export function viewerBounds(area: Rect, side: Side, along: number): Rect {
+export function viewerBounds(area: Rect, side: Side, along: number, existing?: Rect): Rect {
+  // Use the wider free strip without moving or resizing the first viewer.
+  if (existing && existing.y < area.y + area.height && existing.y + existing.height > area.y) {
+    const left = existing.x - area.x
+    const right = area.width - left - existing.width
+    const free = Math.max(left, right)
+    if (free >= 460 && free < area.width) {
+      area = { ...area, x: left >= right ? area.x : area.x + area.width - free, width: free }
+      side = left >= right ? 'right' : 'left'
+    }
+  }
   const width = Math.min(1024, area.width),
     height = Math.min(630, area.height)
   const x = vertical(side)
@@ -173,7 +183,15 @@ export function viewerBounds(area: Rect, side: Side, along: number): Rect {
     : side === 'top'
       ? 0
       : area.height - height
-  return { x: Math.round(area.x + x), y: Math.round(area.y + y), width, height }
+  const rect = { x: Math.round(area.x + x), y: Math.round(area.y + y), width, height }
+  if (existing && Math.abs(rect.x - existing.x) < 40 && Math.abs(rect.y - existing.y) < 40) {
+    rect.x = x < (area.width - width) / 2 ? area.x + area.width - width : area.x
+    if (Math.abs(rect.x - existing.x) < 40) {
+      rect.height = Math.max(260, height - 48)
+      rect.y = y < 40 ? area.y + area.height - rect.height : area.y
+    }
+  }
+  return rect
 }
 
 // A primary press alone cannot identify a file. Offer a target only after

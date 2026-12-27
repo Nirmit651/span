@@ -187,13 +187,15 @@ export function windowSession(
     source?: Electron.DesktopCapturerSource | Electron.WebFrameMain,
     audio: AudioMode = 'local',
     along?: number,
+    existing?: Electron.Rectangle,
   ) {
     generation = host.begin(slot)
     desktop.release()
     token = id
+    const edge = typeof along === 'number' && along >= 0 && along <= 1 ? along : undefined
     const position =
-      !source && typeof along === 'number' && along >= 0 && along <= 1
-        ? viewerBounds(desktop.monitor.workArea, desktop.side, along)
+      !source && (edge !== undefined || existing)
+        ? viewerBounds(desktop.monitor.workArea, desktop.side, edge ?? 0.5, existing)
         : undefined
     const current = (video = mediaPanel(source, audio === 'system', false, position, slot))
     if (source && 'id' in source) {
@@ -302,7 +304,9 @@ export function windowSession(
       !video?.sender ||
       !sourceId ||
       !host.canUsePlayback() ||
-      !control.available ||
+      control.playback.phase ||
+      control.failed ||
+      !desktop.available ||
       !host.shortcut() ||
       resizeWindow ||
       sourceHidden ||
@@ -310,8 +314,8 @@ export function windowSession(
       desktop.portal
     )
       return false
-    // Only a local drop or Settings action may create a display. Never wait
-    // for a peer's first-frame message or move the source into the corner first.
+    // The second helper may still be starting. Queue placement after its
+    // target command. The native helper checks Accessibility before moving.
     parkOnDisplay = false
     desktop.release()
     control.playback.start(screen.getAllDisplays())
@@ -335,14 +339,12 @@ export function windowSession(
       )
       if (placement === 'playback') {
         if (!startPlayback())
-          warning(
-            'Sharing in place. The temporary display needs one window, Accessibility and the release shortcut.',
-          )
+          warning('Sharing in place. Check Accessibility and the emergency shortcut.')
       } else parkOnDisplay = mac && placement === 'aside' && desktop.available && shortcut
     }
     state()
   }
-  function receive(op: string, data: any) {
+  function receive(op: string, data: any, existing?: Electron.Rectangle) {
     const d = data.value
     if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
       if (d.type !== 'offer' && d.type !== 'answer') return
@@ -357,7 +359,7 @@ export function windowSession(
       if (d.type === 'offer') {
         if (video || desktop.receiving || desktop.portal)
           return link.send('stop', { token: data.token })
-        openVideo(data.token, undefined, 'local', data.along).signal(d)
+        openVideo(data.token, undefined, 'local', data.along, existing).signal(d)
       } else if (d.type === 'answer' && video?.sender && data.token === token) {
         video.signal(d)
         announceControl()
@@ -611,6 +613,11 @@ export function windowSession(
   }
 }
 
+export function availableSession(sessions: ReturnType<typeof windowSession>[]) {
+  if (sessions.some((s) => s.video && !s.video.sender)) return
+  return sessions.find((s) => !s.video && !s.control.returnPending && !s.control.playback.phase)
+}
+
 export function routeWindow(
   sessions: ReturnType<typeof windowSession>[],
   link: Link,
@@ -619,7 +626,7 @@ export function routeWindow(
 ) {
   if (!data || typeof data.token !== 'string' || !/^[0-9a-f-]{36}$/.test(data.token)) return
 
-  let target = sessions.find((s) => s.token === data.token)
+  const target = sessions.find((s) => s.token === data.token)
   if (op === 'signal' && data.value?.type === 'offer') {
     const slot = data.slot === undefined ? 0 : data.slot
     if (
@@ -631,7 +638,12 @@ export function routeWindow(
       if (!target) link.send('stop', { token: data.token })
       return
     }
-    target = sessions[slot]
+    const other = sessions[1 - slot].video?.w
+    return sessions[slot].receive(
+      op,
+      data,
+      other && !other.isDestroyed() && !other.isMinimized() ? other.getBounds() : undefined,
+    )
   }
   target?.receive(op, data)
 }

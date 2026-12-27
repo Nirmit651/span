@@ -94,3 +94,76 @@ test('a missing placement acknowledgement has bounded cleanup', (t) => {
   assert.ok(child.stdin.writableEnded)
   assert.deepEqual(writes, ['playback 9', 'endplayback'])
 })
+
+function attach(t, trial) {
+  const writes = [],
+    warnings = []
+  const second = new Playback(
+    (line) => writes.push(line),
+    (message) => warnings.push(message),
+    () => {},
+    trial,
+  )
+  const launch = t.mock.fn(() => assert.fail('Duplicate display'))
+  return { second, writes, warnings, launch }
+}
+
+test('two simultaneous drops share one display and either slot can be reused', (t) => {
+  const { trial, child, writes } = fixture(t)
+  const pair = attach(t, trial)
+  const { second, launch } = pair
+  second.start([screen], launch)
+  child.stdout.write('ready 9\n')
+  assert.deepEqual(writes, ['playback 9'])
+  assert.deepEqual(pair.writes, ['playback2 9'])
+  for (const member of [trial, second]) member.reply('playing')
+  for (const member of [trial, second]) {
+    member.stop()
+    member.reply('playbackend')
+    assert.equal(member.phase, undefined)
+    assert.equal(child.stdin.writableEnded, false)
+    member.start([screen, extra], launch)
+    member.reply('playing')
+    assert.ok(member.expected([screen, extra]))
+    assert.ok(!member.physical(extra))
+  }
+  trial.stop()
+  second.stop()
+  second.reply('playbackend')
+  assert.equal(child.stdin.writableEnded, false)
+  trial.reply('playbackend')
+  assert.equal(child.stdin.writableEnded, true)
+  child.emit('close')
+  t.mock.timers.tick(10000)
+  assert.deepEqual(pair.warnings, [])
+  assert.equal(child.kill.mock.callCount(), 0)
+})
+
+test('a second placement failure preserves the first video and display', (t) => {
+  const { trial, child } = fixture(t)
+  child.stdout.write('ready 9\n')
+  trial.reply('playing')
+  const { second, warnings, launch } = attach(t, trial)
+  second.start([screen, extra], launch)
+  second.reply('playbackfailed')
+  second.reply('playbackend')
+  assert.equal(warnings.length, 1)
+  assert.equal(second.phase, undefined)
+  assert.equal(trial.phase, 'playing')
+  assert.equal(child.stdin.writableEnded, false)
+})
+test('display failure returns both originals and clears every timer', (t) => {
+  const { trial, child, writes } = fixture(t)
+  child.stdout.write('ready 9\n')
+  trial.reply('playing')
+  const pair = attach(t, trial)
+  pair.second.start([screen, extra], pair.launch)
+  pair.second.reply('playing')
+  child.emit('close', 1)
+  t.mock.timers.tick(10000)
+  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+  assert.deepEqual(pair.writes, ['playback2 9', 'endplayback'])
+  assert.equal(trial.phase, undefined)
+  assert.equal(pair.second.phase, undefined)
+  assert.equal(child.kill.mock.callCount(), 0)
+})

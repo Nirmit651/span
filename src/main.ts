@@ -1,4 +1,4 @@
-import { windowSession, routeWindow } from './window-session.ts'
+import { windowSession, routeWindow, availableSession } from './window-session.ts'
 import type { AudioMode } from './audio.ts'
 import type { Drop } from './drag.ts'
 import { sides } from './input.ts'
@@ -134,14 +134,14 @@ async function workspace() {
   const releaseKey = 'Control+Shift+F12'
   let shortcut = false
 
-  const extra = new Control(link)
+  const extra = new Control(link, control)
   extra.warn = warning
   const host = {
     desktop: control,
     state,
     warning,
     shortcut: () => shortcut,
-    canUsePlayback: (): boolean => playbackBuild && !playback() && active().length === 1,
+    canUsePlayback: (): boolean => playbackBuild,
     async requestSound(
       title: string,
       signal: AbortSignal,
@@ -188,10 +188,7 @@ async function workspace() {
   const active = () => sessions.filter((s) => s.video)
   const current = () =>
     sessions[selected]?.video ? sessions[selected] : (active()[0] ?? sessions[0])
-  const canShare = () =>
-    !playback() &&
-    !active().some((s) => !s.video?.sender) &&
-    sessions.some((s) => !s.video && !s.control.returnPending)
+  const canShare = () => !!availableSession(sessions)
   function state() {
     if (wc.isDestroyed() || quitting) return
     wc.send('update', 'state', {
@@ -487,14 +484,12 @@ async function workspace() {
         return warning('Window dragging stopped. Check permissions and the emergency shortcut.')
       }
 
-      sessions
-        .find((s) => !s.video && !s.control.returnPending)
-        ?.share(
-          source,
-          request,
-          drop,
-          playbackOnDrop() ? 'playback' : saved.moveAsideOnDrop === false ? 'visible' : 'aside',
-        )
+      availableSession(sessions)?.share(
+        source,
+        request,
+        drop,
+        playbackOnDrop() ? 'playback' : saved.moveAsideOnDrop === false ? 'visible' : 'aside',
+      )
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
     }
@@ -645,7 +640,7 @@ async function workspace() {
     ) {
       saved.playbackOnDrop = data.enabled
       save()
-      if (!data.enabled) playback()?.stop()
+      if (!data.enabled) for (const s of sessions) s.control.playback.stop()
       else if (data.session && data.session === current().token) current().startPlayback()
     }
     if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {

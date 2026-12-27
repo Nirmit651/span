@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Two windows on one temporary display
+
+- [x] Removed the single-window restriction and queued placement while the second input helper starts. Unit checks cover shared startup, reuse, failed placement, independent return and display process failure.
+- [x] Two Mac loopback runs with separate Chrome windows on one 3120 × 1078 point display at 2× verified simultaneous motion, both return orders, independent clicks and cleanup. WebRTC samples showed 54–58 fps per 1520 × 1000 stream for a simple 30 fps test pattern. These include repeated frames. Electron working set totals were 716–725 MB with one stream and 1051–1068 MB with two. Both sender and receiver ran locally. These figures exclude Chrome and WindowServer.
+- [ ] Verify physical paired drops, both video and audio routes, Spaces changes, recovery and sustained performance with real content. Measure hardware capacity before extending the two-window limit.
+
 ## Independent browser tab audio
 
 - [x] User confirmed a Mac-to-Windows YouTube stream continued unfocused and the selected Windows speaker worked. App audio was audible at both ends.

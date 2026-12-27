@@ -105,19 +105,21 @@ export class Control {
     if (!visible) this.warn('Could not bring Tab sound forward. Check the browser’s Window menu.')
   }
   parked = false
-  playback = new Playback(
-    (line) => this.write(line),
-    (message) => this.warn(message),
-    () => this.changed(),
-  )
+  playback: Playback
   returnPending = false
   private clickError = ''
   busy = () => false
   viewerId = (_id?: number) => 0
   canOfferWindow = () => this.shareDrag && !this.busy()
   dragHint = (_ready: boolean, _id?: number) => {}
-  constructor(link: Link) {
+  constructor(link: Link, first?: Control) {
     this.link = link
+    this.playback = new Playback(
+      (line) => this.write(line),
+      (message) => this.warn(message),
+      () => this.changed(),
+      first?.playback,
+    )
   }
   start() {
     if (this.failed || this.helper) return

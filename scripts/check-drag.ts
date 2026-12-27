@@ -725,12 +725,12 @@ async function checkReceive() {
   await painted()
   await wc.executeJavaScript("document.querySelector('#playbackNow').click()")
   assert.deepEqual(ops.splice(0), ['playbackNow first'])
-  wc.send('update', 'state', { ...firstShare, playback: 'playing', canShare: false })
+  wc.send('update', 'state', { ...firstShare, playback: 'playing', canShare: true })
   await painted()
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#playback').checked && document.querySelector('#parkRow').hidden &&
-    document.querySelector('#resize').disabled
+    document.querySelector('#resize').disabled && !document.querySelector('#another').hidden
   `),
   )
   await wc.executeJavaScript(
@@ -765,7 +765,7 @@ async function checkReceive() {
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#sessionList').value==='second' && document.querySelector('#another').hidden &&
-    !document.querySelector('#playback').disabled && document.querySelector('#playbackNow').hidden &&
+    !document.querySelector('#playback').disabled && !document.querySelector('#playbackNow').hidden &&
     document.querySelector('#placementWindow').textContent==='Second test'
   `),
   )

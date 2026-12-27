@@ -347,13 +347,7 @@ function render(s: any) {
   field('playback').checked = automatic
   hide(
     'playbackNow',
-    !automatic ||
-      !sharing ||
-      !!s.playback ||
-      windows.length !== 1 ||
-      !!access ||
-      s.resize ||
-      s.sourceHidden,
+    !automatic || !sharing || !!s.playback || !!access || s.resize || s.sourceHidden,
   )
   label('placementHint', placementHint(s, sharing, windows.length, access))
   if (!online) return
@@ -425,9 +419,7 @@ function render(s: any) {
     sending
       ? s.canShare
         ? 'Drop another window at the ' + s.side + ' edge.'
-        : s.playback
-          ? 'Turn off the temporary display in Settings to share a second window.'
-          : 'Return a window before sharing another.'
+        : 'Return a window before sharing another.'
       : active
         ? 'Drop the viewer within 24 px of the ' + s.side + ' edge to return it.'
         : s.directDrag
@@ -490,14 +482,15 @@ function render(s: any) {
 function placementHint(s: any, sharing: boolean, count: number, access: string) {
   if (s.playback)
     return s.playback === 'playing'
-      ? 'Keep the video tab selected. Turn this off to bring the window back.'
+      ? count > 1
+        ? 'Keep both video tabs selected. Turn this off to bring the originals back.'
+        : 'Keep the video tab selected. Turn this off to bring the window back.'
       : 'Updating the temporary display…'
   if (sharing && access) return access
   if (sharing && s.resize) return 'Turn off resizing in Sharing controls to move this window.'
   if (s.playbackBuild && s.playbackOnDrop !== false) {
     if (!sharing)
       return 'Drag a window across to keep its video playing while you switch desktops. Keep the video tab selected.'
-    if (count !== 1) return 'The temporary display works with one shared window at a time.'
     if (s.sourceHidden) return 'Ready for the next drop. The current window is hidden on the Mac.'
     return 'Ready for the next drop. This window is still on your Mac desktop.'
   }

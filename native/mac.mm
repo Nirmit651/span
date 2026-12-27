@@ -418,7 +418,7 @@ static bool park(){
     }
     return true;
 }
-static bool moveToPlayback(CGDirectDisplayID display){
+static bool moveToPlayback(CGDirectDisplayID display,bool second){
     Box b;
     if(!target||!sourcePid||playback||pendingReturn||!buttons.empty()||!keys.empty()||
        !AXIsProcessTrusted()||!spanPlaybackScreen(display)||!CGDisplayIsActive(display)||
@@ -429,6 +429,8 @@ static bool moveToPlayback(CGDirectDisplayID display){
     if(!item||(prior&&!CFEqual((__bridge CFTypeRef)prior,(__bridge CFTypeRef)item))||
        [attribute((__bridge AXUIElementRef)item,CFSTR("AXFullScreen")) boolValue])return false;
     CGRect area=CGDisplayBounds(display);
+    area.size.width=floor(area.size.width/2);
+    if(second)area.origin.x+=area.size.width;
     if(b.w>area.size.width||b.h>area.size.height-64)return false;
     if(!parked)home=CGPointMake(b.x,b.y);
     parkedPid=sourcePid;
@@ -687,10 +689,11 @@ int main(int argc,char** argv){@autoreleasepool {
             std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
             continue;
         }
-        if(line.starts_with("playback ")){
-            std::istringstream request(line.substr(9));
+        if(line.starts_with("playback ")||line.starts_with("playback2 ")){
+            bool second=line.starts_with("playback2 ");
+            std::istringstream request(line.substr(second?10:9));
             CGDirectDisplayID display=0;
-            if((request>>display)&&request.eof()&&display&&moveToPlayback(display))
+            if((request>>display)&&request.eof()&&display&&moveToPlayback(display,second))
                 std::cout<<"playing"<<std::endl;
             else std::cout<<"playbackfailed"<<std::endl;
             continue;

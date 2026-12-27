@@ -22,11 +22,7 @@ export function windowSession(
     canUsePlayback: () => boolean
     begin: (slot: number) => number
     end: () => void
-    requestSound: (
-      title: string,
-      signal: AbortSignal,
-      canMove: boolean,
-    ) => Promise<'tab' | 'application' | 'local'>
+    requestSound: (title: string, signal: AbortSignal) => Promise<'application' | 'local'>
   },
 ) {
   const { desktop, state, warning } = host
@@ -133,17 +129,17 @@ export function windowSession(
   async function requestSound() {
     if (!video?.sender || !audioWindow || !soundReady || asked || soundEnabled) return
     asked = true
+    // The browser's per-tab picker is the local grant. Never fall back to
+    // application audio if the user cancels it.
+    if (browser) return setAppSound(true, true)
     const current = video
     const pending = (consent = new AbortController())
     const timeout = setTimeout(() => pending.abort(), 30000)
-    const approved = await host
-      .requestSound(title, pending.signal, !!browser)
-      .catch(() => 'local' as const)
+    const approved = await host.requestSound(title, pending.signal).catch(() => 'local' as const)
     clearTimeout(timeout)
     if (current !== video || pending !== consent) return
     consent = undefined
-    if (approved !== 'local' && !pending.signal.aborted && !sourceHidden)
-      setAppSound(true, approved === 'tab')
+    if (approved !== 'local' && !pending.signal.aborted && !sourceHidden) setAppSound(true)
     else link.send('soundDeclined', { token })
   }
   function finish(notify = true) {
@@ -475,6 +471,7 @@ export function windowSession(
         audioPipe = tabAudio(
           video.wc,
           browser,
+          title || 'Window ' + (slot + 1),
           version,
           () => {
             if (!video?.sender || soundVersion !== version || !tabSound) return
@@ -488,14 +485,12 @@ export function windowSession(
             setAppSound(false)
             if (failed) warning('Tab audio unavailable. Check the browser and try again.')
           },
-          mac
-            ? (tag) => {
-                if (!video?.sender || soundVersion !== version || !tabSound) return
-                chooserTag = tag
-                showChooser()
-                state()
-              }
-            : undefined,
+          (tag) => {
+            if (!video?.sender || soundVersion !== version || !tabSound) return
+            chooserTag = tag
+            showChooser()
+            state()
+          },
         )
       } else audioPipe = appAudio(video.wc, audioWindow, soundVersion)
       return

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { WebSocketServer, type WebSocket } from 'ws'
 import type { WebContents } from 'electron'
+import { MAX_WINDOWS } from './capacity.ts'
 import { AudioPackets } from './audio.ts'
 
 // The native window owner can only select a known browser, never a command or path.
@@ -27,23 +28,49 @@ export function browserPath(name: string) {
   return paths.find((path) => existsSync(path))
 }
 
-// One local browser page per approved share. The fragment is never sent in HTTP
-// requests and is erased from the address bar before the picker becomes usable.
+type OpenPanel = (url: string, fail: () => void) => void
+type Route = {
+  label: string
+  packet: (data: Buffer) => void
+  ended: (failed: boolean) => void
+  show?: (tag: string) => void
+  timeout: NodeJS.Timeout
+  streaming: boolean
+  since: number
+  count: number
+}
+
+// A picker must run in the browser that owns the source tab. Reuse that
+// browser's authenticated page, even for requests made before it has loaded.
+const panels = new Map<string | OpenPanel, ReturnType<typeof createPanel>>()
 export function tabBridge(
   directory: string,
-  open: (url: string, fail: () => void) => void,
-  packet: (data: Buffer) => void,
-  ended: (failed: boolean) => void,
-  showChooser?: (tag: string) => void,
+  open: OpenPanel,
+  packet: Route['packet'],
+  ended: Route['ended'],
+  show?: Route['show'],
+  label = 'Shared window',
+  key: string | OpenPanel = open,
 ) {
+  let panel = panels.get(key)
+  if (!panel) {
+    panel = createPanel(directory, open, () => panels.delete(key))
+    panels.set(key, panel)
+  }
+  return panel(label, packet, ended, show)
+}
+
+function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
+  const routes = new Map<number, Route>()
+  // Never recycle a route number while the page can still send old packets.
+  let next = 0
   const secret = randomBytes(32).toString('hex')
   // A public placement tag must never reveal the browser's connection secret.
   const tag = randomBytes(8).toString('hex')
   let host = ''
   let active = true
-  let streaming = false
   let socket: WebSocket | undefined
-  const ws = new WebSocketServer({ noServer: true, maxPayload: 3840, perMessageDeflate: false })
+  const ws = new WebSocketServer({ noServer: true, maxPayload: 3844, perMessageDeflate: false })
   const server = createServer(
     { maxHeaderSize: 4096, headersTimeout: 5000, requestTimeout: 5000 },
     (req, res) => {
@@ -70,11 +97,7 @@ export function tabBridge(
             'Permissions-Policy': 'microphone=(), camera=(), display-capture=(self)',
             'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src ws://${host}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
           })
-          .end(
-            page && showChooser
-              ? bytes.toString().replace('</title>', ' ' + tag + '</title>')
-              : bytes,
-          )
+          .end(page ? bytes.toString().replace('</title>', ' ' + tag + '</title>') : bytes)
       } catch {
         res.writeHead(500).end()
         finish(true)
@@ -82,17 +105,33 @@ export function tabBridge(
     },
   )
   server.maxConnections = 8
-  let timeout = setTimeout(() => finish(true), 300000)
   function finish(failed?: boolean) {
     if (!active) return
     active = false
-    clearTimeout(timeout)
+    dispose()
     socket?.close()
     if (socket) setTimeout(() => socket?.terminate(), 1000).unref()
     server.close()
     server.closeAllConnections()
     ws.close()
-    if (failed !== undefined) ended(failed)
+    for (const [id] of routes) remove(id, failed)
+  }
+  function remove(id: number, failed?: boolean) {
+    const route = routes.get(id)
+    if (!route) return
+    routes.delete(id)
+    clearTimeout(route.timeout)
+    if (active && socket && socket.readyState === socket.OPEN)
+      socket.send(JSON.stringify({ remove: id }))
+    if (!routes.size) finish()
+    if (failed !== undefined) route.ended(failed)
+  }
+  function announce(id: number, route: Route) {
+    if (!socket || socket.readyState !== socket.OPEN) return
+    socket.send(JSON.stringify({ id, label: route.label }))
+    setTimeout(() => {
+      if (routes.has(id) && !route.streaming) route.show?.(tag)
+    }, 250).unref()
   }
   server.on('error', () => finish(true))
   server.on('upgrade', (req, stream, head) => {
@@ -110,29 +149,31 @@ export function tabBridge(
     }
     ws.handleUpgrade(req, stream, head, (client) => {
       socket = client
-      if (showChooser)
-        setTimeout(() => {
-          if (active && !streaming && client.readyState === client.OPEN) showChooser(tag)
-        }, 250).unref()
       client.on('error', () => finish(true))
       client.on('close', () => finish(false))
-      let since = 0,
-        count = 0
+      for (const [id, route] of routes) announce(id, route)
       client.on('message', (data, binary) => {
         if (!active) return
-        if (!binary && data.toString() === 'stop') return finish(false)
-        if (!binary || !Buffer.isBuffer(data) || data.length !== 3840) return finish(true)
-        streaming = true
+        if (!binary || !Buffer.isBuffer(data) || (data.length !== 4 && data.length !== 3844))
+          return finish(true)
+        const id = data.readUInt32BE()
+        if (!id || id > next) return finish(true)
+        const route = routes.get(id)
+        if (!route) return
+        if (data.length === 4) return remove(id, false)
         const now = performance.now()
-        if (now - since > 1000) {
-          since = now
-          count = 0
+        if (now - route.since > 1000) {
+          route.since = now
+          route.count = 0
         }
-        if (++count > 75) return finish(true)
-        // Even a silent tab supplies PCM. Return audio if the worklet stalls.
-        clearTimeout(timeout)
-        timeout = setTimeout(() => finish(true), 6000)
-        packet(data)
+        if (++route.count > 75) return remove(id, true)
+        // Even a silent tab supplies PCM. Expire stalled worklets separately.
+        if (!route.streaming) {
+          route.streaming = true
+          clearTimeout(route.timeout)
+          route.timeout = setTimeout(() => remove(id, true), 6000)
+        } else route.timeout.refresh()
+        route.packet(data.subarray(4))
       })
     })
   })
@@ -144,12 +185,33 @@ export function tabBridge(
     open('http://' + host + '/#' + secret, () => finish(true))
   })
   server.listen(0, '127.0.0.1')
-  return () => finish()
+  return (label: string, packet: Route['packet'], ended: Route['ended'], show?: Route['show']) => {
+    if (routes.size >= MAX_WINDOWS) throw Error('Tab sound limit reached')
+    const id = ++next
+    const route = {
+      packet,
+      ended,
+      show,
+      label: label.slice(0, 180),
+      timeout: setTimeout(() => remove(id, true), 300000),
+      streaming: false,
+      since: 0,
+      count: 0,
+    }
+    routes.set(id, route)
+    announce(id, route)
+    return () => remove(id)
+  }
+}
+
+export function panelArgs(url: string) {
+  return ['--app=' + url, '--window-size=480,520']
 }
 
 export function tabAudio(
   wc: WebContents,
   browser: string,
+  label: string,
   version: number,
   ready: () => void,
   ended: (failed: boolean) => void,
@@ -161,7 +223,7 @@ export function tabAudio(
     __dirname,
     (url, fail) => {
       // A separate window keeps the chooser out of the shared video window.
-      const child = spawn(browser, ['--new-window', url], { stdio: 'ignore', detached: true })
+      const child = spawn(browser, panelArgs(url), { stdio: 'ignore', detached: true })
       child.on('error', fail)
       child.unref()
     },
@@ -177,6 +239,8 @@ export function tabAudio(
     },
     ended,
     showChooser,
+    label,
+    browser,
   )
   return { close, ack: () => packets.ack() }
 }

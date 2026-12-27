@@ -283,6 +283,7 @@ export async function checkPlayback(
     }
     if (other && name !== 'webkit' && process.argv.includes('--chooser')) {
       const results: boolean[] = []
+      let panelTag = ''
       control.chooserResult = (visible) => results.push(visible)
       const close = tabBridge(
         __dirname,
@@ -290,6 +291,7 @@ export async function checkPlayback(
         () => assert.fail('No audio permission requested'),
         () => assert.fail('Unexpected chooser shutdown'),
         (tag) => {
+          panelTag = tag
           const request = 'chooser ' + source!.id.split(':')[1] + ' '
           control.write(request + '0000000000000000')
           control.write(request + tag)
@@ -299,9 +301,16 @@ export async function checkPlayback(
         await until('chooser on physical display', () => results.length === 2)
         assert.deepEqual(results, [false, true])
         await sample('Chooser visible')
+        assert.equal((await sources()).filter((s) => s.name.includes(panelTag)).length, 1)
       } finally {
         close()
       }
+      for (let i = 0; i < 30; i++) {
+        await wait(100)
+        if (!(await sources()).some((s) => s.name.includes(panelTag))) break
+        assert.ok(i < 29, 'Last return left the tab sound panel open')
+      }
+      console.log('Verified compact chooser cleanup after final return')
     }
     if (process.argv.includes('--crash-display')) {
       assert.ok(original && child)

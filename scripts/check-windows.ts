@@ -146,6 +146,11 @@ async function checkGrants(link: Link) {
     s.receive('returnSound', { token: s.token })
     assert.equal(s.snapshot().soundEnabled, false)
     assert.equal(s.snapshot().tabSound, false)
+    const before = prompts
+    s.receive('requestSound', { token: s.token })
+    s.receive('requestSound', { token: s.token })
+    assert.equal(s.snapshot().tabSound, true)
+    assert.equal(prompts, before)
   }
   s.finish(false)
   assert.equal(s.snapshot().canMoveSound, false)

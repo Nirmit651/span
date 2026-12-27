@@ -104,7 +104,7 @@ export class Control {
   sourceStatus = (_generation: number, _state: string) => {}
   browserOwner = (_id: number, _name: string) => {}
   chooserResult = (visible: boolean) => {
-    if (!visible) this.warn('Could not bring Tab sound forward. Check the browser’s Window menu.')
+    if (!visible) this.warn('Look for the Tab sound panel in your browser’s windows.')
   }
   parked = false
   playback: Playback

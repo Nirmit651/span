@@ -45,8 +45,8 @@ test('the chooser accepts only the one local session, never browser paths from i
   const second = f.socket()
   await once(second, 'error')
   const bytes = Buffer.alloc(3840, 3)
-  client.send(bytes)
-  client.send('stop')
+  client.send(Buffer.concat([header(1), bytes]))
+  client.send(header(1))
   assert.equal(await f.ended, false)
   assert.deepEqual(f.received, [bytes])
 })
@@ -61,7 +61,7 @@ test('closing a share revokes the audio socket and pending setup', async (t) => 
   await assert.rejects(fetch(f.url.origin))
   assert.deepEqual(f.received, [])
 })
-for (const size of [10, 3841])
+for (const size of [10, 3840, 3845])
   test('tab audio rejects invalid packet size ' + size, async (t) => {
     const f = await fixture(t)
     const client = f.socket()
@@ -70,3 +70,79 @@ for (const size of [10, 3841])
     assert.equal(await f.ended, true)
     assert.deepEqual(f.received, [])
   })
+
+function header(id) {
+  const bytes = Buffer.alloc(4)
+  bytes.writeUInt32BE(id)
+  return bytes
+}
+
+test('five requests share one panel, ignore retired packets and close independently', async (t) => {
+  const ready = Promise.withResolvers()
+  let opened = 0
+  const open = (url) => {
+    opened++
+    ready.resolve(new URL(url))
+  }
+  const events = []
+  function add(i) {
+    const close = tabBridge(
+      resolve('ui'),
+      open,
+      (b) => events.push([i, b[0]]),
+      (failed) => events.push([i, failed]),
+      undefined,
+      'Window ' + i,
+    )
+    t.after(close)
+    return close
+  }
+  const close = [1, 2, 3, 4, 5].map(add)
+  const url = await ready.promise
+  const ws = new WebSocket('ws://' + url.host + '/audio', url.hash.slice(1), { origin: url.origin })
+  t.after(() => ws.terminate())
+  const messages = []
+  const next = (count) =>
+    new Promise((resolve) => {
+      const check = () => {
+        if (messages.length >= count) {
+          ws.off('message', check)
+          resolve()
+        }
+      }
+      ws.on('message', check)
+      check()
+    })
+  ws.on('message', (data) => messages.push(JSON.parse(data.toString())))
+  await next(5)
+  assert.deepEqual(
+    messages,
+    [1, 2, 3, 4, 5].map((id) => ({ id, label: 'Window ' + id })),
+  )
+  close[2]()
+  add(6)
+  await next(7)
+  assert.deepEqual(messages.slice(5), [{ remove: 3 }, { id: 6, label: 'Window 6' }])
+  assert.equal(opened, 1)
+  for (const id of [1, 2, 3, 4, 5, 6]) ws.send(Buffer.concat([header(id), Buffer.alloc(3840, id)]))
+  ws.send(header(1))
+  await next(8)
+  assert.deepEqual(events, [
+    [1, 1],
+    [2, 2],
+    [4, 4],
+    [5, 5],
+    [6, 6],
+    [1, false],
+  ])
+  const done = once(ws, 'close')
+  ws.close()
+  await done
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  assert.deepEqual(events.slice(6), [
+    [2, false],
+    [4, false],
+    [5, false],
+    [6, false],
+  ])
+})

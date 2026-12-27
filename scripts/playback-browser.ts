@@ -1,3 +1,4 @@
+import { panelArgs } from '../src/tab-audio.ts'
 import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
@@ -92,10 +93,17 @@ export function testBrowser(name: string) {
   }
   function openChooser(url: string) {
     if (!app) throw Error('Requires a test browser profile')
-    spawn(executable, ['--user-data-dir=' + join(dir, 'profile'), '--new-window', url], {
-      stdio: 'ignore',
-      timeout: 10000,
-    })
+    spawn(
+      executable,
+      [
+        '--user-data-dir=' + join(dir, 'profile'),
+        ...(url.startsWith('http:') ? panelArgs(url) : ['--new-window', url]),
+      ],
+      {
+        stdio: 'ignore',
+        timeout: 10000,
+      },
+    )
   }
   function openVideo(index: number) {
     openChooser(pathToFileURL(page).href + '#Video' + index)

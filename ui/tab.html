@@ -4,37 +4,58 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Span · Tab sound</title>
   <style>
+    * {
+      box-sizing: border-box;
+    }
     body {
       font:
-        16px/1.5 system-ui,
+        14px/1.45 system-ui,
         sans-serif;
       color: #11292e;
       margin: 0;
       background: #f5f9f8;
     }
     main {
-      max-width: 430px;
-      margin: 12vh auto;
-      padding: 32px;
-    }
-    strong {
-      display: flex;
-      align-items: center;
-      gap: 12px;
-      font-size: 21px;
-    }
-    svg {
-      width: 34px;
-      height: 34px;
+      max-width: 520px;
+      margin: auto;
+      padding: 22px;
     }
     h1 {
-      font-size: 30px;
-      margin: 32px 0 8px;
-      letter-spacing: -1px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 21px;
+      letter-spacing: -0.5px;
+      margin: 0;
+    }
+    svg {
+      width: 30px;
+      height: 30px;
     }
     p {
-      margin: 0 0 24px;
+      margin: 12px 0 16px;
       color: #425b60;
+    }
+    section {
+      display: grid;
+      gap: 8px;
+    }
+    article {
+      background: white;
+      border: 1px solid #d6e6e2;
+      border-radius: 12px;
+      display: flex;
+      gap: 10px;
+      padding: 12px;
+      align-items: center;
+    }
+    strong {
+      min-width: 0;
+      flex: 1;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 600;
     }
     button {
       font: inherit;
@@ -42,36 +63,40 @@
       background: #007666;
       color: white;
       border: 0;
-      border-radius: 10px;
-      padding: 11px 20px;
+      border-radius: 8px;
+      padding: 8px 12px;
       cursor: pointer;
     }
+    button:focus-visible {
+      outline: 3px solid #11292e;
+      outline-offset: 2px;
+    }
     button:disabled {
-      opacity: 0.5;
+      opacity: 0.55;
+    }
+    button.local {
+      background: #e2f5ef;
+      color: #005e50;
     }
     small {
       display: block;
-      margin-top: 24px;
+      margin-top: 14px;
       color: #52656b;
     }
   </style>
   <main>
-    <strong
-      ><svg viewBox="0 0 32 32" aria-hidden="true">
+    <h1>
+      <svg viewBox="0 0 32 32" aria-hidden="true">
         <rect x="1" y="9" width="22" height="20" rx="5" fill="#80dbc1" />
         <rect x="9" y="3" width="22" height="20" rx="5" fill="#007666" /></svg
-      >Span</strong
-    >
-    <h1>Move one tab’s sound</h1>
+      >Tab sound
+    </h1>
     <p role="status">
-      Choose the tab playing your video and leave “Share tab audio” on. Only its audio goes to the
-      paired computer. Other tabs stay here.
+      Choose the matching tab for each window. Keep “Share tab audio” on. Span discards the picker’s
+      video track.
     </p>
-    <button disabled>Choose tab</button>
-    <small
-      >The browser asks for video too. Span discards that track and keeps your existing window
-      stream.</small
-    >
+    <section aria-label="Shared windows" aria-live="polite"></section>
+    <small>You can minimize this panel. Closing it returns all sound here.</small>
   </main>
   <script src="/tab.js"></script>
 </html>

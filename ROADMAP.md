@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Shared browser sound panel
+
+- [x] The user confirmed all five live streams played on the physical pair with build `db3aa0d36`. The Mac had one temporary display and all five sender ports in use.
+- [x] One disposable Chrome panel authenticated five requests. The Mac playback check verified panel placement, closure on final return, motion, input and display cleanup. An offscreen test used simulated picker results and five real audio worklets to check independent returns.
+- [ ] Verify a second real browser selection in the same panel on paired machines, cancellation, independent mute and restoration after closing the panel. Browser indicators and the per-tab picker remain required.
+
 ## Explorer, edge offers and reconnects
 
 - [x] The Windows app enables Send with Span by default and repairs a shortcut with the known name, arguments, description and executable name. The opt-out survives a temporary pairing. Disposable Windows shortcut checks cover setup, replacement, opt-out and an unrelated link.

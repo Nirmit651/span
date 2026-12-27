@@ -8,6 +8,30 @@
 #include "common.hpp"
 
 HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
+// A second request can arrive while the shared browser panel is minimized.
+static bool showChooser(const std::string& command){
+    std::istringstream input(command);
+    Id expected=0;
+    std::string tag;
+    if(!(input>>expected>>tag)||!input.eof()||!expected||expected!=target||
+       tag.size()!=16||tag.find_first_not_of("0123456789abcdef")!=std::string::npos)return false;
+    DWORD pid=0;
+    if(!GetWindowThreadProcessId(handle(),&pid)||!pid)return false;
+    const auto prefix=L"Span \u00b7 Tab sound "+std::wstring(tag.begin(),tag.end());
+    HWND panel=nullptr;
+    for(HWND w=GetTopWindow(nullptr);w;w=GetWindow(w,GW_HWNDNEXT)){
+        DWORD owner=0;
+        if(w==handle()||!GetWindowThreadProcessId(w,&owner)||owner!=pid||!IsWindowVisible(w))continue;
+        wchar_t title[128];
+        if(!GetWindowTextW(w,title,128)||wcsncmp(title,prefix.c_str(),prefix.size()))continue;
+        if(panel)return false;
+        panel=w;
+    }
+    if(!panel)return false;
+    if(IsIconic(panel))ShowWindowAsync(panel,SW_RESTORE);
+    if(!SetForegroundWindow(panel))FlashWindow(panel,TRUE);
+    return true;
+}
 struct Parking {
     HWND window;
     DWORD thread,pid;
@@ -283,6 +307,10 @@ int main(int argc,char** argv){
             bool ok=timer&&SetWaitableTimer(timer,&delay,0,nullptr,nullptr,FALSE)
                 &&WaitForSingleObject(timer,50)==WAIT_OBJECT_0;
             std::cout<<(ok?"pulse":"pulsefailed")<<std::endl;
+            continue;
+        }
+        if(line.starts_with("chooser ")){
+            std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
             continue;
         }
         if(line=="park"||(line.size()==5&&line.compare(0,4,"park")==0&&line[4]>='2'&&line[4]<='5')){std::cout<<(park(line=="park"?0:line[4]-'1')?"parked":"parkfailed")<<std::endl;continue;}

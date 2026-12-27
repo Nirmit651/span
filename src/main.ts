@@ -157,30 +157,18 @@ async function workspace() {
     warning,
     shortcut: () => shortcut,
     canUsePlayback: (): boolean => playbackBuild,
-    async requestSound(
-      title: string,
-      signal: AbortSignal,
-      canMove: boolean,
-    ): Promise<'tab' | 'application' | 'local'> {
+    async requestSound(title: string, signal: AbortSignal): Promise<'application' | 'local'> {
       show()
       const result = await dialog.showMessageBox(desk, {
-        message: canMove
-          ? 'Where should the sound play?'
-          : 'Share app sound with the paired computer?',
+        message: 'Share app sound with the paired computer?',
         detail:
-          title +
-          (canMove
-            ? '\n\nChoose one tab in your browser to play it only on the paired computer. Sharing all browser sound plays every tab and window on both computers.'
-            : '\n\nIncludes all tabs and windows of this app. Sound will still play here.'),
-        buttons: canMove
-          ? ['Keep here', 'Move one tab’s sound…', 'Share all browser sound']
-          : ['Keep here', 'Also share sound'],
+          title + '\n\nIncludes all tabs and windows of this app. Sound will still play here.',
+        buttons: ['Keep here', 'Also share sound'],
         defaultId: 0,
         cancelId: 0,
         signal,
       })
-      if (canMove && result.response === 1) return 'tab'
-      return result.response === (canMove ? 2 : 1) ? 'application' : 'local'
+      return result.response === 1 ? 'application' : 'local'
     },
     clearInputWarning() {
       if (warn === inputWarning) warn = ''

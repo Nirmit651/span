@@ -64,6 +64,10 @@
         </button>
       </header>
       <p id="temporary" hidden>Temporary session · Pairing and layout are forgotten on quit.</p>
+      <p id="mismatch" role="alert" hidden>
+        Different Span builds. Update both computers for individual file offers, links and window
+        controls.
+      </p>
       <p id="warning" role="alert" hidden></p>
       <div id="workspace" hidden>
         <div id="devicesView">
@@ -84,6 +88,14 @@
             </div>
           </div>
         </div>
+        <section id="selection" hidden>
+          <strong>Send with Span</strong>
+          <ul></ul>
+          <div class="row">
+            <button id="clearSelection" class="text">Cancel</button
+            ><button class="primary" id="sendSelection">Offer files</button>
+          </div>
+        </section>
         <section id="pair">
           <h2 id="pairTitle">Connect your computers</h2>
           <p id="pairHint"></p>
@@ -185,7 +197,15 @@
       </div>
       <h3>Permissions</h3>
       <p id="permissions"></p>
+      <label id="explorerRow" hidden
+        ><input type="checkbox" id="explorer" />Add “Send with Span” to Explorer’s Send to
+        menu</label
+      >
+      <p id="finderHint" hidden>
+        In Finder, right-click files and choose Services → Send with Span.
+      </p>
       <h3>Diagnostics</h3>
+      <p id="build"></p>
       <p id="addresses"></p>
       <p id="diagnostics"></p>
       <p id="windowDrop" hidden></p>

@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Repeated gestures, file selection and playback
+
+- [x] User confirmed Windows-to-Mac window dragging and nearly jitter-free mouse movement. The exact running versions could not be established after exit.
+- [x] Mac Electron accepted 20 individual files and a repeated 21st offer, showed multiple cues, switched a silent output and recovered after a planned video pause. A private Finder pasteboard check accepted two file URLs.
+- [ ] On the physical pair verify repeated gestures during live shares, Finder and Explorer shortcuts, actual headphone sound, YouTube lip sync and repeated Mac desktop changes. No guarantee that a hidden third-party app renders.
+
 ## Two live windows and background playback
 
 - [x] Mac loopback test decoded two moving app frames concurrently, returned one, reused its slot and rejected a stale stop. Offscreen controls targeted the selected share. Simulated permission checks rejected an old sound approval and a view-only restore request.

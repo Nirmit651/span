@@ -7,8 +7,8 @@ import { generate } from 'selfsigned'
 export const PORT = 47621
 export const MAX = 6 * 1024 * 1024
 export type Identity = { cert: string; key: string }
-export type Peer = { ip: string; id: string; mac: boolean }
-export type Packet = { op: string; data?: any }
+export type Peer = { ip: string; id: string; mac: boolean; build?: string }
+export type Packet = { build?: string; op: string; data?: any }
 export async function identity(): Promise<Identity> {
   const pem = await generate([{ name: 'commonName', value: 'Span' }], {
     algorithm: 'sha256',
@@ -80,7 +80,9 @@ export class Frames {
     if (this.pending.length > limit) throw Error('Partial frame too large')
   }
 }
+declare const SPAN_BUILD: string
 export class Link {
+  readonly build = typeof SPAN_BUILD === 'string' ? SPAN_BUILD : 'dev'
   id: string
   mac = process.platform === 'darwin'
   trusted = ''
@@ -304,6 +306,8 @@ export class Link {
           if (!hello) {
             if (p.op !== 'hello' || typeof p.data !== 'boolean') throw Error()
             this.peer!.mac = p.data
+            if (typeof p.build === 'string' && /^(dev|[a-f0-9]{7,12}(-dirty)?)$/.test(p.build))
+              this.peer!.build = p.build
             hello = true
             this.onState()
             return
@@ -320,7 +324,7 @@ export class Link {
         s.destroy()
       }
     })
-    this.write({ op: 'hello', data: this.mac })
+    this.write({ op: 'hello', data: this.mac, build: this.build })
     if (this.accepted) this.write({ op: 'confirm' })
   }
   confirm(code: string) {

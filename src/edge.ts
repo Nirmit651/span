@@ -192,8 +192,7 @@ export class Control {
       if (line.startsWith('probe ')) {
         const sent = this.probeSince
         this.probeSince = undefined
-        if (sent === undefined || Date.now() < this.cooldown || this.portal || this.receiving)
-          return
+        if (sent === undefined || this.portal || this.receiving) return
         if (line === 'probe failed' || performance.now() - sent > 48) {
           this.crossing.reset(true)
           if (this.drag.ready) this.dragHint(false)
@@ -216,8 +215,8 @@ export class Control {
         !this.link.online ||
         this.portal ||
         this.receiving ||
-        (this.busy() && !this.viewerId() && !this.canOfferWindow()) ||
-        Date.now() < this.cooldown ||
+        (this.busy() && !this.fileDrag && !this.viewerId() && !this.canOfferWindow()) ||
+        (Date.now() < this.cooldown && !this.shareDrag && !this.fileDrag && !this.viewerId()) ||
         (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId())
       )
         return
@@ -290,7 +289,7 @@ export class Control {
       (!this.allow && !this.shareDrag && !this.fileDrag && !this.viewerId()) ||
       this.portal ||
       this.receiving ||
-      (this.busy() && !this.viewerId() && !this.canOfferWindow())
+      (this.busy() && !this.fileDrag && !this.viewerId() && !this.canOfferWindow())
     )
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
@@ -320,7 +319,7 @@ export class Control {
       viewer,
     )
     if (wasReady !== this.drag.ready) this.dragHint(this.drag.ready, id)
-    if (this.fileDrag && !this.busy()) {
+    if (this.fileDrag) {
       const zone = this.fileEdge.sample(
         p,
         !!down && !this.drag.moving,
@@ -331,13 +330,14 @@ export class Control {
       )
       this.dropZone(zone, !down)
     }
-    if (drop) {
+    if (drop && (viewer || this.canOfferWindow())) {
       this.crossing.reset()
       this.cooldown = Date.now() + 800
       this.offer(drop)
     } else this.cross(p, !!down)
   }
   cross(p: Point, down: boolean, now = performance.now()) {
+    if (Date.now() < this.cooldown) return
     const b = this.bounds
     const t =
       !this.busy() && this.allow && this.remote && edge(p, b, this.side)

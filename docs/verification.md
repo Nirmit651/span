@@ -1,5 +1,11 @@
 # Verification protocol
 
+## One-command desktop checks
+
+Use `npm ci` once, then `npm run verify:desktop` with live shares stopped. The suite builds, runs the unit and local TLS tests, checks a real Chromium drop of 20 disposable files followed by a repeated offer, replays edge gestures during sharing, streams two local windows and checks both speaker selection and video recovery. The speaker test uses silence. It skips hardware switching if no alternate output is exposed. Use the Mac package executable with `--span-test --permissions` to query grants without pairing or requesting access.
+
+For final acceptance compare both build IDs under **Settings → Diagnostics**. Repeat three edge drags without restarting Span. Use Finder Services and Explorer Send to with two disposable items, cancel the first review, then offer and verify separate rows. Change the viewer to headphones, listen there and then switch back to default. Source speakers remain active. Compare playback on the same desktop and after two Spaces changes, noting whether motion returns automatically.
+
 ## Two simultaneous windows
 
 Run `npm run build` and `npm run check:windows` with other streams stopped. The hidden Electron check sends two disposable app frames via independent local WebRTC streams with TLS signaling. It checks independent returns, slot reuse, stale stop rejection and simulated sound consent. On the Mac, `node_modules/.bin/electron scripts/check-visibility.cjs` briefly shows a muted, non-focusing window and a corner obstruction. Compare video frame callbacks before covering, during full coverage and after changing the placement under the same obstruction. Keep that desktop visible.

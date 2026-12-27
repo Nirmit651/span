@@ -124,6 +124,7 @@ export function windowSession(
     viewerId = 0
     arrival = undefined
     parkOnDisplay = false
+    if (desktop.drag.ready) desktop.dragHint(false)
     desktop.drag.cancel()
     clearTimeout(deadline)
     clearInterval(watch)
@@ -201,6 +202,7 @@ export function windowSession(
           if (sourceHidden === hidden) return
           sourceHidden = hidden
           if (hidden) control.write('reset')
+          current.wc.send('update', 'refreshCapture', !hidden)
           announceControl()
           link.send('sourceHidden', { token, value: hidden })
           state()
@@ -425,6 +427,8 @@ export function windowSession(
         along: op === 'signal' ? arrival : undefined,
         slot: op === 'signal' ? slot : undefined,
       })
+    if (op === 'refreshFailed' && video.sender && !sourceHidden)
+      warning('Video could not refresh. Bring the original into view or share the window again.')
     if (op === 'audioUnavailable' && video.sender) {
       if (audioWindow) {
         if (!soundEnabled || data !== soundVersion) return

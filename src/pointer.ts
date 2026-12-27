@@ -13,6 +13,7 @@ export class DesktopPointer {
   private lastArrival?: number
   private lastStall = -Infinity
   private repeats = 0
+  private period = 0
   private current: Point
   private size: Rect
   private emit: (p: Point) => void
@@ -48,12 +49,19 @@ export class DesktopPointer {
       if (interval >= 40) this.timing.pauses++
       if (excess > 20) this.timing.gaps++
       this.timing.peak = Math.max(this.timing.peak, Math.round(excess))
-      // Five delayed arrivals in the same half-second rhythm as the Wi-Fi traces.
+      // Infer the spacing from this connection. Diagnostics never affect motion.
       // Do not classify a user pausing between movements as a network stall.
       if (interval < 40 && excess >= 40) {
         const spacing = now - this.lastStall
         this.lastStall = now
-        this.repeats = Math.abs(spacing - 524) <= 25 ? this.repeats + 1 : 0
+        if (!Number.isFinite(spacing) || spacing < 100 || spacing > 2000) this.repeats = 0
+        else if (
+          !this.repeats ||
+          Math.abs(spacing - this.period) > Math.max(10, this.period * 0.05)
+        ) {
+          this.period = spacing
+          this.repeats = 1
+        } else this.repeats++
         if (this.repeats >= 4) this.timing.periodic = true
       }
     }

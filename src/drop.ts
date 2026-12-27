@@ -14,6 +14,8 @@ export function fileTarget(macPeer: boolean, windowHint = false) {
     skipTaskbar: true,
     alwaysOnTop: true,
   })
+  if (process.platform === 'darwin')
+    w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
   if (windowHint) w.setIgnoreMouseEvents(true)
   let timer: NodeJS.Timeout | undefined
   let current: Rect | undefined
@@ -23,6 +25,15 @@ export function fileTarget(macPeer: boolean, windowHint = false) {
   }
   w.once('closed', clear)
   w.webContents.on('render-process-gone', () => w.destroy())
+  function present() {
+    if (!current || w.isDestroyed() || w.webContents.isLoading()) return
+    w.setBounds(current)
+    w.webContents.send('update', windowHint ? 'windowHint' : 'peer', macPeer)
+    w.showInactive()
+    w.moveTop()
+  }
+  // A quick first gesture can precede the renderer. Never replay a cancelled gesture.
+  w.webContents.on('did-stop-loading', present)
   function update(zone?: Rect, released = false) {
     if (w.isDestroyed()) return
     if (!zone && released && current) {
@@ -36,11 +47,9 @@ export function fileTarget(macPeer: boolean, windowHint = false) {
       current = undefined
       return
     }
-    if (current === zone || w.webContents.isLoading()) return
+    if (current === zone && w.isVisible()) return
     current = zone
-    w.setBounds(zone)
-    w.webContents.send('update', windowHint ? 'windowHint' : 'peer', macPeer)
-    w.showInactive()
+    present()
   }
   function accepts(sender: WebContents) {
     return !windowHint && !!current && !w.isDestroyed() && sender === w.webContents && w.isVisible()

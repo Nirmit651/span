@@ -157,3 +157,56 @@ test('a rejected output choice leaves the previous output selected and track end
   assert.equal(sound.hidden, true)
   assert.match(notices.at(-1), /Audio ended/)
 })
+
+test('each viewer routes its own audio to the requested output and mutes the element', async (t) => {
+  const { speaker, video, track, sound } = await viewer(t)
+  const contexts = []
+  class Context {
+    state = 'running'
+    gain = { gain: { value: 0 }, connect() {}, disconnect() {} }
+    constructor() {
+      contexts.push(this)
+    }
+    async setSinkId(id) {
+      this.sinkId = id
+    }
+    async resume() {}
+    async close() {
+      this.state = 'closed'
+    }
+    createGain() {
+      return this.gain
+    }
+    createMediaStreamSource(stream) {
+      assert.deepEqual(stream.tracks, [track])
+      return { connect() {} }
+    }
+  }
+  for (const [key, value] of Object.entries({
+    AudioContext: Context,
+    MediaStream: class {
+      constructor(tracks) {
+        this.tracks = tracks
+      }
+    },
+  })) {
+    const prior = Object.getOwnPropertyDescriptor(globalThis, key)
+    Object.defineProperty(globalThis, key, { value, configurable: true })
+    t.after(() => (prior ? Object.defineProperty(globalThis, key, prior) : delete globalThis[key]))
+  }
+  video.volume = 0.2
+  speaker.value = 'headphones'
+  await speaker.onchange()
+  await settle()
+  assert.equal(contexts[0].sinkId, 'headphones')
+  assert.equal(video.muted, true)
+  assert.equal(contexts[0].gain.gain.value, 0.2)
+  sound.onclick()
+  assert.equal(contexts[0].gain.gain.value, 0)
+  speaker.value = ''
+  await speaker.onchange()
+  assert.equal(contexts[0].state, 'closed')
+  assert.equal(video.muted, true)
+  sound.onclick()
+  assert.equal(video.muted, false)
+})

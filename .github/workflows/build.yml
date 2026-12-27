@@ -50,6 +50,11 @@ jobs:
         if: runner.os == 'macOS'
         run: npm run site:test
         timeout-minutes: 1
+      - name: Exercise the Finder service with a private pasteboard
+        if: runner.os == 'macOS'
+        run: |
+          clang++ -std=c++20 -fobjc-arc -framework AppKit tests/service.mm -o dist/check-service
+          dist/check-service
       - name: Check the edge file target without opening any files
         run: npm run drag -- --check-target
         timeout-minutes: 1
@@ -91,6 +96,9 @@ jobs:
         run: npm run smoke -- --clipboard-test
         timeout-minutes: 2
       - run: node scripts/package.mjs
+      - name: Check service loading and report grants without requesting access
+        if: runner.os == 'macOS'
+        run: out/Span.app/Contents/MacOS/Electron --span-test --permissions
       - name: Capture the disposable window using the Windows window picker API
         if: runner.os == 'Windows'
         timeout-minutes: 2

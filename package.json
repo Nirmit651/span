@@ -8,6 +8,7 @@
   "scripts": {
     "build": "tsc --noEmit && node scripts/build.mjs",
     "start": "npm run build && electron .",
+    "verify:desktop": "npm run build && npm test && npm run drag -- --check-receive && npm run drag -- --check-target && npm run check:windows && electron scripts/check-output.cjs && npm run av -- --switch-test --background && npm run av -- --video-only --background --resume-test",
     "test": "node --test tests/*.test.mjs",
     "smoke": "electron . --span-test",
     "av": "electron . --span-test --av-test",

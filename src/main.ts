@@ -20,6 +20,7 @@ import {
   screen,
   Tray,
 } from 'electron'
+import { watchSelection, setShortcut, shortcutEnabled } from './shortcut.ts'
 import { profile } from './profile.ts'
 import { isAbsolute, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -96,6 +97,9 @@ async function workspace() {
   }
   const files = new FileQueue((op, data) => link.send(op, data))
   const links = new Map<string, string>()
+  let selection: string[] = []
+  let selectionId = 0
+  let explorer = shortcutEnabled()
   let shareGeneration = 0
   let moveAsideOnDrop = true
   let warn = '',
@@ -173,6 +177,10 @@ async function workspace() {
       online: link.online,
       links: [...links],
       temporary,
+      build: link.build,
+      explorer: !mac && app.isPackaged ? explorer : undefined,
+      selection,
+      selectionId,
       enabled: link.enabled,
       helperFailed: control.failed,
       pausedByLock,
@@ -226,6 +234,20 @@ async function workspace() {
     state()
   }
   link.onError = control.warn = warning
+  try {
+    watchSelection((paths) => {
+      show()
+      if (selection.length + paths.length > 256)
+        return warning('Review the current selection before adding more files.')
+      if (control.receiving)
+        return warning('Return control to this computer before using Send with Span.')
+      selection = [...selection, ...paths]
+      selectionId++
+      state()
+    })
+  } catch {
+    warning('Send with Span is unavailable. Drop files into this window instead.')
+  }
   let landing: ReturnType<typeof fileTarget> | undefined
   function disableEdgeFiles() {
     control.fileDrag = false
@@ -236,7 +258,7 @@ async function workspace() {
   control.dropZone = (zone, released) => {
     if (!landing) return
     if (!control.fileDrag) return disableEdgeFiles()
-    if (active().length || !link.online) landing.update()
+    if (!link.online) landing.update()
     else landing.update(zone, released)
   }
   let fileFrame: NodeJS.Timeout | undefined
@@ -275,12 +297,16 @@ async function workspace() {
     for (const s of sessions)
       if (s.viewerId) s.video?.wc.send('update', 'returnHint', ready && s.viewerId === id)
     if (!dragCue) return
-    if (!ready || !control.canOfferWindow()) return dragCue.update()
+    if (!ready || !control.canOfferWindow() || control.viewerId(id)) return dragCue.update()
     const { x, y, width, height } = control.bounds
     const side = control.side
     dragCue.update({
-      x: x + (side === 'left' ? 32 : side === 'right' ? width - 200 : (width - 168) / 2),
-      y: y + (side === 'top' ? 32 : side === 'bottom' ? height - 116 : (height - 84) / 2),
+      x: Math.round(
+        x + (side === 'left' ? 32 : side === 'right' ? width - 200 : (width - 168) / 2),
+      ),
+      y: Math.round(
+        y + (side === 'top' ? 32 : side === 'bottom' ? height - 116 : (height - 84) / 2),
+      ),
       width: 168,
       height: 84,
     })
@@ -302,6 +328,8 @@ async function workspace() {
   }
   function reset() {
     clipboardPeer = undefined
+    selection = []
+    selectionId++
     control.pointerTiming = undefined
     control.recenterTiming = undefined
     control.peerDisplay = undefined
@@ -486,7 +514,10 @@ async function workspace() {
     if (sender === control.portal?.webContents && op === 'portal') return control.forward(data)
     if (sender === wc) {
       if (op === 'quit') return app.quit()
-      if (op === 'ready') state()
+      if (op === 'ready') {
+        state()
+        wc.send('update', 'transfer', files.state())
+      }
       if (op === 'out' && desk.isFocused() && link.online) {
         const paths = files.paths(data)
         if (!paths) return
@@ -504,7 +535,7 @@ async function workspace() {
   ipcMain.on('drop', ({ sender }, paths, png) => {
     if (!link.online) return
     if (sender !== wc) {
-      if (!landing?.accepts(sender) || !control.fileDrag || active().length) return
+      if (!landing?.accepts(sender) || !control.fileDrag) return
       control.dropZone()
       desk.showInactive()
       if (png instanceof Uint8Array) return files.offerPng(png)
@@ -523,6 +554,28 @@ async function workspace() {
   ipcMain.handle('call', async ({ sender }, op, data) => {
     if (sender !== wc) return
     warn = ''
+    if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {
+      try {
+        setShortcut(data)
+      } catch {
+        warning(
+          'Could not change Send To. Check for an existing Send with Span shortcut in shell:sendto.',
+        )
+      }
+      explorer = shortcutEnabled()
+    }
+    if (
+      (op === 'sendSelection' || op === 'clearSelection') &&
+      selection.length &&
+      data === selectionId
+    ) {
+      if (op === 'sendSelection') {
+        if (!link.online || !desk.isFocused() || control.receiving) return
+        files.offer(selection)
+      }
+      selection = []
+      selectionId++
+    }
     if (op === 'connect') {
       const peer = link.peers.get(data)
       if (peer) link.pair(peer)
@@ -684,7 +737,7 @@ async function workspace() {
           control.shareDrag = choice.response === 1 || control.directDrag
           if (mac && canControl && control.shareDrag && 'checkboxChecked' in choice)
             moveAsideOnDrop = choice.checkboxChecked === true
-          if (control.shareDrag && !mac) dragCue = fileTarget(!!link.peer?.mac, true)
+          if (control.shareDrag) dragCue = fileTarget(!!link.peer?.mac, true)
         }
       }
       if (
@@ -757,6 +810,17 @@ else
   app
     .whenReady()
     .then(async () => {
+      if (testing && process.argv.includes('--permissions')) {
+        if (mac && app.isPackaged) watchSelection(() => {})
+        console.log(
+          JSON.stringify({
+            screen: permissions(),
+            accessibility: !mac || systemPreferences.isTrustedAccessibilityClient(false),
+          }),
+        )
+        app.exit(0)
+        return
+      }
       capturePolicy()
       if (testing && process.argv.includes('--lan-test')) return lanTest()
       if (

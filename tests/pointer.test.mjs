@@ -90,6 +90,7 @@ test('recurring half-second stalls are distinguished from pauses and irregular j
     return p.timing.periodic
   }
   assert.equal(replay([524, 524, 521, 530, 523]), true)
+  assert.equal(replay([255, 250, 255, 248, 253]), true)
   assert.equal(replay([524, 524, 521, 530, 523], 92), false)
   assert.equal(replay([524, 524, 950, 270, 360]), false)
   assert.equal(replay([524, 524, 524]), false)

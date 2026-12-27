@@ -1,3 +1,4 @@
+import { captureRecovery } from './capture.ts'
 import { playoutTimes } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
@@ -17,8 +18,9 @@ let lastAudioPackets = 0
 let remoteAudio: MediaStreamTrack | undefined
 let soundActive = true
 let pictureReady = false
+let lastSignal = performance.now()
 let minimized = false
-let videoSender: RTCRtpSender | undefined
+let capture: ReturnType<typeof captureRecovery> | undefined
 let verifyPattern = false
 let avTest = false
 let listenTest = false
@@ -39,7 +41,7 @@ function updateViewer() {
       : 'Control enabled'
     : 'View only'
   stats.textContent = hiddenSource
-    ? 'Restore the original on the Mac'
+    ? 'Switch back to the Mac desktop with the original window'
     : waiting
       ? 'Waiting for live video…'
       : message
@@ -107,8 +109,13 @@ pc.ontrack = (event) => {
     remoteAudio = event.track
     remoteAudio.enabled = soundActive
   }
-  if (video.srcObject === event.streams[0]) return
-  video.srcObject = event.streams[0]
+  // A track may arrive without an MSID, or in a different stream. Never
+  // replace the picture with an audio-only stream (or lose the audio).
+  if (video.srcObject instanceof MediaStream) {
+    if (!video.srcObject.getTracks().includes(event.track)) video.srcObject.addTrack(event.track)
+    return
+  }
+  video.srcObject = event.streams[0] ?? new MediaStream([event.track])
   video.onplaying = () => {
     if (message === 'Connecting…' || message === 'Click to play audio') notice('')
   }
@@ -120,6 +127,7 @@ video.onclick = () => {
   void video.play()
 }
 window.onpagehide = () => {
+  capture?.cancel()
   recovery.close()
   capturedAudio?.close()
   stream?.getTracks().forEach((t) => t.stop())
@@ -199,7 +207,16 @@ async function start(data: any) {
       if (track.kind === 'video') track.contentHint = 'detail'
       const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
       if (track.kind === 'video') {
-        videoSender = tx.sender
+        capture = captureRecovery(tx.sender, stream, () =>
+          navigator.mediaDevices.getDisplayMedia({
+            video: {
+              width: { max: 4096 },
+              height: { max: 2160 },
+              frameRate: { ideal: 60, max: 60 },
+            },
+            audio: false,
+          }),
+        )
         const codecs = RTCRtpSender.getCapabilities('video')?.codecs ?? []
         if (codecs.some((c) => c.mimeType === 'video/H264'))
           tx.setCodecPreferences(
@@ -242,6 +259,9 @@ listen(async (op, data) => {
       requestSound.hidden = true
       if (message === 'Waiting for sound approval…') notice('')
       soundActive = data === true
+      lastSignal = performance.now()
+      if (!soundActive) notice('Sound stayed on the original computer.')
+      else if (message === 'Sound stayed on the original computer.') notice('')
       // Stopping capture cannot recall packets already queued at the viewer.
       // Silence the receiver too, without changing the listener's mute setting.
       if (remoteAudio) remoteAudio.enabled = soundActive
@@ -278,9 +298,13 @@ listen(async (op, data) => {
       if (!sender) await negotiate()
     }
     // Detach video only. Disabling a track would transmit black frames during the pause.
-    if (op === 'pause' && videoSender && stream)
-      await videoSender.replaceTrack(data ? null : stream.getVideoTracks()[0])
+    if (op === 'pause') await capture?.pause(data)
+    if (op === 'refreshCapture' && capture) {
+      if (data) await capture.refresh().catch(() => send('refreshFailed'))
+      else capture.cancel()
+    }
     if (op === 'end') {
+      capture?.cancel()
       recovery.close()
       capturedAudio?.close()
       stream?.getTracks().forEach((t) => t.stop())
@@ -338,6 +362,13 @@ setInterval(async () => {
           r.packetsReceived > lastAudioPackets
         )
           sound(remoteAudio)
+        if (soundActive && remoteAudio && !avTest && Number.isFinite(r.audioLevel)) {
+          const quiet = 'No sound detected from the source'
+          if (r.audioLevel > 0.001) {
+            lastSignal = performance.now()
+            if (message === quiet) notice('')
+          } else if (!message && performance.now() - lastSignal > 6000) notice(quiet)
+        }
         lastAudioPackets = r.packetsReceived
         const { buffer } = audioTimes(r)
         if (buffer !== undefined) metric.audioBufferMs = buffer

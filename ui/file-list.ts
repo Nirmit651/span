@@ -125,6 +125,8 @@ export function renderFiles(next: FileRow[]) {
       views.delete(id)
       v.el.remove()
     }
+  const follow = !hold && list.scrollTop + list.clientHeight >= list.scrollHeight - 4
+  const appended = next.some((r) => !views.has(r.offerNumber))
   rows = next
   document.getElementById('transfer')!.hidden = !rows.length
   for (const r of rows) {
@@ -146,6 +148,7 @@ export function renderFiles(next: FileRow[]) {
     bar.value = r.done / (r.total || 1)
   }
   paint()
+  if (follow && appended && !selected.size) list.scrollTop = list.scrollHeight
 }
 
 button('selectFiles').onclick = () => {

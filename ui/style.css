@@ -897,3 +897,41 @@ main:has(#transfer:not([hidden]), #links:not([hidden])) {
 #fileRows .fileName {
   font-size: 14px;
 }
+
+#mismatch {
+  color: #774b00;
+}
+.offering::after,
+.offering #filePicker[open]::after {
+  content: 'Release to offer files';
+  position: fixed;
+  inset: 10px;
+  z-index: 5;
+  display: grid;
+  place-content: center;
+  border: 2px dashed #0b8376;
+  border-radius: 14px;
+  background: #eafff9ed;
+  color: #005b55;
+  font-size: 20px;
+  font-weight: 600;
+  pointer-events: none;
+}
+.offering:has(#filePicker[open])::after {
+  display: none;
+}
+
+#selection ul {
+  max-height: 112px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-left: 20px;
+  font-size: 13px;
+}
+#selection {
+  margin: 16px 0;
+}
+#selection .row {
+  justify-content: flex-end;
+  gap: 12px;
+}

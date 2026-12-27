@@ -67,6 +67,7 @@ function sign(target, signed, jit = false) {
 }
 export function signMac(app, signed) {
   sign(join(app, 'Contents/Resources/app/dist/input'), signed)
+  sign(join(app, 'Contents/Resources/app/dist/service.node'), signed)
   const frameworks = join(app, 'Contents/Frameworks')
   const electron = join(frameworks, 'Electron Framework.framework/Versions/A')
   for (const folder of ['Helpers', 'Libraries']) {

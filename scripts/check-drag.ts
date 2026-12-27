@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { mkdtempSync, writeFileSync, rmSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { Transfer } from '../src/files.ts'
+import { FileQueue, Transfer } from '../src/files.ts'
 import { fileTarget } from '../src/drop.ts'
 import { app, BrowserWindow, ipcMain, nativeImage, screen } from 'electron'
 import assert from 'node:assert/strict'
@@ -31,9 +32,31 @@ app
     if (process.argv.includes('--check-target')) {
       const windows = process.platform === 'win32'
       const target = fileTarget(windows)
+      const hint = fileTarget(windows, true)
+      const zone = {
+        x: Math.round(control.bounds.x + 20),
+        y: Math.round(control.bounds.y + 80),
+        width: 168,
+        height: 84,
+      }
+      hint.update(zone)
       const { w } = target
       const wc = w.webContents
-      await once(wc, 'did-stop-loading')
+      if (wc.isLoading()) await once(wc, 'did-stop-loading')
+      if (hint.w.webContents.isLoading()) await once(hint.w.webContents, 'did-stop-loading')
+      for (let i = 0; i < 3; i++) {
+        hint.update(zone)
+        await wait(80)
+        assert.ok(hint.w.isVisible())
+        assert.equal(hint.w.isFocused(), false)
+        assert.match(
+          await hint.w.webContents.executeJavaScript('document.body.innerText'),
+          /Release to share/,
+        )
+        hint.update()
+        assert.ok(!hint.w.isVisible())
+      }
+      hint.w.destroy()
       assert.equal(target.accepts(wc), false)
       control.fileDrag = true
       control.peerDisplay = { ...control.bounds, scale: 1, side: control.side, alignment: 'full' }
@@ -77,6 +100,7 @@ app
       assert.ok(target.accepts(wc))
       await wait(350)
       assert.equal(target.accepts(wc), false)
+      control.busy = () => true
       sample(start, 1)
       sample(edge, 1)
       assert.ok(target.accepts(wc))
@@ -287,6 +311,12 @@ async function checkReceive() {
   sample(12, false)
   assert.deepEqual(sequence, ['cue', 'hide', 'offer 42'])
 
+  right.busy = () => true
+  right.canOfferWindow = () => true
+  sample(180, true)
+  sample(12, true)
+  sample(12, false)
+  assert.deepEqual(sequence.slice(3), ['cue', 'hide', 'offer 42'])
   const w = new BrowserWindow({
     width: 720,
     height: 728,
@@ -442,7 +472,66 @@ async function checkReceive() {
     wc.executeJavaScript(
       'new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))',
     )
-  wc.send('update', 'state', desktop)
+  wc.send('update', 'state', { ...desktop, build: '1234567' })
+  await painted()
+  assert.ok(await wc.executeJavaScript("!document.querySelector('#mismatch').hidden"))
+  wc.send('update', 'state', {
+    ...desktop,
+    build: '1234567',
+    peer: { ...desktop.peer, build: '1234567' },
+  })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(
+      "document.querySelector('#mismatch').hidden && document.querySelector('#sendLink').offsetWidth>0",
+    ),
+  )
+  // Chromium creates real File objects from these disposable paths. This crosses
+  // the preload boundary instead of replacing it with a renderer mock.
+  const root = mkdtempSync(join(tmpdir(), 'span-check-'))
+  const inbox = new FileQueue(() => true)
+  const outbox = new FileQueue((_op, data) => inbox.receive(data))
+  const dropped = (e: Electron.IpcMainEvent, paths: string[]) => {
+    if (e.sender !== wc) return
+    outbox.offer(paths)
+    wc.send('update', 'transfer', inbox.state())
+  }
+  ipcMain.on('drop', dropped)
+  try {
+    const items = Array.from({ length: 20 }, (_, i) => join(root, 'Disposable ' + i + '.txt'))
+    items.forEach((p, i) => writeFileSync(p, String(i)))
+    const gesture = async (files: string[], count: number) => {
+      for (const type of ['dragEnter', 'dragOver', 'drop'])
+        await wc.debugger.sendCommand('Input.dispatchDragEvent', {
+          type,
+          x: 120,
+          y: 145,
+          data: { items: [], files, dragOperationsMask: 1 },
+        })
+      for (let i = 0; i < 40 && inbox.state().length < count; i++) await wait(25)
+      await painted()
+      assert.equal(inbox.state().length, count)
+      assert.equal(
+        await wc.executeJavaScript("document.querySelectorAll('.fileRow').length"),
+        count,
+      )
+    }
+    await wc.executeJavaScript("document.querySelector('#sendFiles').click()")
+    await gesture(items, 20)
+    await gesture([items[12]], 21)
+    assert.equal(
+      await wc.executeJavaScript(
+        "document.getElementById('fileRows').scrollHeight>document.getElementById('fileRows').clientHeight",
+      ),
+      true,
+    )
+    console.log('Verified 20 individual file drops, scrolling and a repeated offer')
+  } finally {
+    ipcMain.removeListener('drop', dropped)
+    inbox.reset()
+    outbox.reset()
+    rmSync(root, { recursive: true, force: true })
+  }
   wc.send('update', 'transfer', rows)
   await painted()
   assert.ok(

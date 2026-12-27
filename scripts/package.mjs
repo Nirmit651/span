@@ -67,7 +67,7 @@ const appFiles = [
   'ridge.svg',
   'tide.svg',
   'span.png',
-  mac ? 'input' : 'input.exe',
+  ...(mac ? ['input', 'service.node'] : ['input.exe']),
 ]
 for (const file of appFiles) cpSync(join('dist', file), join(app, 'dist', file))
 const { name, productName, version, main } = pkg
@@ -98,6 +98,21 @@ if (mac) {
   set('CFBundleName', 'Span')
   set('CFBundleDisplayName', 'Span')
   set('CFBundleIdentifier', 'dev.span.workspace')
+  execFileSync('plutil', [
+    '-insert',
+    'NSServices',
+    '-json',
+    JSON.stringify([
+      {
+        NSMenuItem: { default: 'Send with Span' },
+        NSMessage: 'sendWithSpan',
+        NSPortName: 'Span',
+        NSSendTypes: ['public.file-url', 'NSFilenamesPboardType'],
+        NSRequiredContext: { NSApplicationIdentifier: 'com.apple.finder' },
+      },
+    ]),
+    plist,
+  ])
   set('CFBundleVersion', version)
   set('CFBundleShortVersionString', version)
   set(

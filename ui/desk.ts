@@ -153,7 +153,42 @@ function machine(id: string, mac: boolean, name: string) {
   $(id).className = mac ? 'laptop' : 'desktop'
   $(id).querySelector('strong')!.textContent = name
 }
+let selectionId = -1
 function render(s: any) {
+  hide('explorerRow', s.explorer === undefined)
+  field('explorer').checked = !!s.explorer
+  hide('finderHint', !s.mac)
+  if (selectionId !== s.selectionId) {
+    selectionId = s.selectionId
+    hide('selection', !s.selection?.length)
+    $('selection')
+      .querySelector('ul')!
+      .replaceChildren(
+        ...(s.selection ?? []).map((path: string) => {
+          const row = document.createElement('li')
+          row.textContent = path
+          return row
+        }),
+      )
+    for (const op of ['sendSelection', 'clearSelection']) {
+      const id = selectionId
+      $(op).onclick = () => call(op, id)
+    }
+  }
+  field('sendSelection').disabled = !s.online || s.incoming
+  label(
+    'sendSelection',
+    s.online ? 'Offer to ' + (s.peer?.mac ? 'Mac' : 'Windows PC') : 'Pair first',
+  )
+
+  const mismatch = s.online && s.build && s.peer?.build !== s.build
+  label(
+    'build',
+    'Build ' +
+      (s.build || 'development') +
+      (s.online ? ' · Peer ' + (s.peer?.build || 'older build') : ''),
+  )
+  hide('mismatch', !mismatch)
   code = s.code
   online = s.online
   showLinks(s.links ?? [])
@@ -334,13 +369,7 @@ function render(s: any) {
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
   for (const id of ['control', 'drag', 'clip', 'fileDrag']) field(id).checked = s[id]
-  label(
-    'fileDragLabel',
-    'Show a file drop target at the ' +
-      s.side +
-      ' edge' +
-      (active ? ' (paused during window sharing)' : ' until disconnect'),
-  )
+  label('fileDragLabel', 'Show a file drop target at the ' + s.side + ' edge' + ' until disconnect')
   soundSession = s.soundSession || ''
   const managing = sending && !adding
   hide('appSoundRow', !managing || !soundSession)
@@ -360,7 +389,9 @@ function render(s: any) {
     access ||
       (managing && s.parked
         ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
-          'Span restores the original if minimized. If playback pauses, uncheck Move the original aside.'
+          (s.mac
+            ? 'For other desktops, right-click the source app in the Dock → Options → Assign To → All Desktops. This affects all its windows.'
+            : 'If playback pauses, uncheck Move the original aside.')
         : ''),
   )
   label(
@@ -437,7 +468,7 @@ listen((op, s) => {
         'pointerTiming',
         `Pointer · ${p.samples} intervals · ${p.pauses} source pauses · ${p.gaps} arrival delays over 20 ms · ${p.peak} ms peak delay` +
           (p.periodic
-            ? '. Delays repeated about every half second. If the Mac uses Wi-Fi, compare with AirDrop receiving off, then restore it.'
+            ? '. Delays recur at regular intervals. Check connection stability on both computers.'
             : ''),
       )
     label(
@@ -491,6 +522,7 @@ for (const id of ['offerFiles', 'browse'])
 $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip', 'fileDrag'])
   $(id).onchange = () => call(id, field(id).checked)
+$('explorer').onchange = () => call('explorer', field('explorer').checked)
 $('appSound').onchange = () => {
   if (sending && soundSession)
     void call('appSound', { session: soundSession, enabled: field('appSound').checked })
@@ -593,8 +625,24 @@ window.onpaste = (e) => {
   modal('filePicker').close()
   void offerImage(files[0])
 }
-window.ondragover = (e) => e.preventDefault()
+function canDrop(e: DragEvent) {
+  return (
+    online &&
+    !document.querySelector('dialog[open]:not(#filePicker)') &&
+    e.dataTransfer?.types.includes('Files')
+  )
+}
+window.ondragover = (e) => {
+  e.preventDefault()
+  const accept = !!canDrop(e)
+  if (e.dataTransfer) e.dataTransfer.dropEffect = accept ? 'copy' : 'none'
+  document.body.classList.toggle('offering', accept)
+}
+window.ondragleave = (e) => {
+  if (!e.relatedTarget) document.body.classList.remove('offering')
+}
 window.ondrop = (e) => {
+  document.body.classList.remove('offering')
   e.preventDefault()
   if (
     online &&

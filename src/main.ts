@@ -301,7 +301,7 @@ async function workspace() {
     landing = undefined
     old?.w.destroy()
   }
-  function applyFileDrag() {
+  function applyFileDrag(retry = true) {
     disableEdgeFiles()
     if (!link.online || saved.fileDrag === false || control.failed) return
     const target = (landing = fileTarget(!!link.peer?.mac))
@@ -310,6 +310,9 @@ async function workspace() {
       if (target !== landing) return
       landing = undefined
       control.fileDrag = false
+      if (!quitting && retry) applyFileDrag(false)
+      else if (!quitting)
+        warning('File dragging stopped. Turn it back on in Settings → Files to retry.')
       state()
     })
   }
@@ -618,7 +621,6 @@ async function workspace() {
     if (sender !== wc) {
       if (!landing?.accepts(sender) || !control.fileDrag) return
       control.dropZone()
-      desk.showInactive()
       if (png instanceof Uint8Array) return files.offerPng(png)
     }
     if (

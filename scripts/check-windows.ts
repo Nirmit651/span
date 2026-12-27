@@ -4,7 +4,7 @@ import { checkPlayback } from './check-playback.ts'
 import assert from 'node:assert/strict'
 import { app, ipcMain, shell } from 'electron'
 import { join } from 'node:path'
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
 import { explorerShortcut } from '../src/shortcut.ts'
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -30,7 +30,10 @@ function checkShortcut() {
     assert.ok(explorerShortcut(link, old, disabled)())
     const setup = explorerShortcut(link, current, disabled)
     assert.ok(setup())
-    assert.equal(shell.readShortcutLink(link).target.toLowerCase(), current.toLowerCase())
+    assert.equal(
+      realpathSync.native(shell.readShortcutLink(link).target).toLowerCase(),
+      realpathSync.native(current).toLowerCase(),
+    )
     assert.equal(setup(false), false)
     assert.equal(setup(), false)
     assert.ok(!existsSync(link))

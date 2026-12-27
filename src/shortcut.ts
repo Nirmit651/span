@@ -1,5 +1,5 @@
 import { app, shell } from 'electron'
-import { existsSync, lstatSync, mkdirSync, unlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, win32 } from 'node:path'
 import { explorerSelection } from './selection.ts'
 
@@ -20,9 +20,15 @@ export function explorerShortcut(path: string, target: string, disabled: string)
       !/^[a-z]:[\\/]/i.test(link.target)
     )
       return 'conflict'
-    return win32.normalize(link.target).toLowerCase() === win32.normalize(target).toLowerCase()
-      ? 'current'
-      : 'old'
+    // Windows may expand an 8.3 temp directory name when reading a link.
+    if (win32.normalize(link.target).toLowerCase() === win32.normalize(target).toLowerCase())
+      return 'current'
+    if (
+      existsSync(link.target) &&
+      realpathSync.native(link.target).toLowerCase() === realpathSync.native(target).toLowerCase()
+    )
+      return 'current'
+    return 'old'
   }
   return (requested?: boolean) => {
     const on = requested ?? !existsSync(disabled)
@@ -36,10 +42,11 @@ export function explorerShortcut(path: string, target: string, disabled: string)
             target,
             args,
             description,
-          }) ||
-          inspect() !== 'current'
+          })
         )
-          throw Error('write')
+          throw Error('shortcut ' + state + ' write failed')
+        const result = inspect()
+        if (result !== 'current') throw Error('shortcut read-back: ' + result)
       }
       if (existsSync(disabled)) unlinkSync(disabled)
     } else {

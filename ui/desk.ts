@@ -158,7 +158,7 @@ function render(s: any) {
   field('fileDrag').checked = s.fileDrag !== false
   label(
     'fileDragLabel',
-    'Show a file drop target at the ' + (s.online ? s.side : 'paired') + ' edge',
+    'Drag files to the ' + (s.online ? s.side + ' edge of the screen' : 'paired screen edge'),
   )
   hide('explorerError', !s.explorerError)
   label('explorerError', s.explorerError || '')

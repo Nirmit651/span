@@ -2,6 +2,13 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Explorer, edge offers and reconnects
+
+- [x] The Windows app enables Send with Span by default and repairs a shortcut with the known name, arguments, description and executable name. The opt-out survives a temporary pairing. Disposable Windows shortcut checks cover setup, replacement, opt-out and an unrelated link.
+- [x] The edge gesture has one setting under Files. A detected drag always shows its drop box when enabled. Local Mac checks cover an early cue, release, cancellation, multiple offers and receiving after a second drag.
+- [x] A local TLS test reconnected trusted peers after connection loss and verified a manual pause prevented retries.
+- [ ] Verify the packaged Explorer selection on the paired PC, a real lock and unlock, and a network interruption with both machines. Check grants are off after reconnect.
+
 ## Two windows on one temporary display
 
 - [x] Removed the single-window restriction and queued placement while the second input helper starts. Unit checks cover shared startup, reuse, failed placement, independent return and display process failure.

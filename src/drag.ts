@@ -242,7 +242,9 @@ export class FileEdge {
         return this.zone
       this.zone = undefined
     }
-    if (gap(p) > 44 || gap(start) - gap(p) < 24) return
+    // Let the OS enter the drop box before the pointer hits the screen limit.
+    const approach = vertical(side) ? 96 : 60
+    if (gap(p) > approach || gap(start) - gap(p) < 24) return
     const width = Math.min(168, bounds.width),
       height = Math.min(84, bounds.height)
     const x =

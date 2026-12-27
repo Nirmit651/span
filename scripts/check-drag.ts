@@ -72,7 +72,17 @@ app
       }
       const start = Math.floor(width / 2)
       const edge = windows ? 8 : width - 8
+      // Turning dragging off suppresses the whole gesture. When on, the box
+      // must be visible before reaching the edge, even on the second drag.
+      control.fileDrag = false
       sample(start, 1)
+      sample(edge, 1)
+      sample(edge, 0)
+      assert.equal(w.isVisible(), false)
+      control.fileDrag = true
+      sample(start, 1)
+      sample(windows ? 80 : width - 80, 1)
+      assert.ok(target.accepts(wc))
       sample(edge, 1)
       await wait(250)
       assert.ok(target.accepts(wc))
@@ -676,7 +686,7 @@ async function checkReceive() {
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#side').value==='top' &&
-    document.querySelector('#fileDragLabel').textContent.includes('top edge') &&
+    document.querySelector('#fileDragLabel').textContent==='Drag files to the top edge of the screen' &&
     document.querySelector('#alignment').value==='center' &&
     document.querySelector('#computers').style.flexDirection==='column-reverse' &&
     document.querySelector('#links span').textContent==='https://example.org/'

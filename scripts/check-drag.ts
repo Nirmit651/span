@@ -488,13 +488,18 @@ async function checkReceive() {
   )
   assert.ok(
     await wc.executeJavaScript(`(() => {
-    const toggle = document.querySelector('#linked #fileDrag')
-    if (!toggle?.offsetWidth || toggle.checked) return false
+    document.querySelector('#settings').click()
+    const toggle = document.querySelector('#preferences #fileDrag')
+    if (!toggle?.offsetWidth || !toggle.checked || document.querySelector('#filePicker #fileDrag')) return false
     toggle.click()
-    return toggle.checked
+    document.querySelector('#preferences').close()
+    return !toggle.checked
   })()`),
   )
-  assert.deepEqual(ops.splice(0), ['fileDrag true'])
+  assert.deepEqual(ops.splice(0), ['fileDrag false'])
+  wc.send('update', 'state', { ...desktop, fileDrag: false })
+  await painted()
+  assert.equal(await wc.executeJavaScript("document.querySelector('#fileDrag').checked"), false)
   // Chromium creates real File objects from these disposable paths. This crosses
   // the preload boundary instead of replacing it with a renderer mock.
   const root = mkdtempSync(join(tmpdir(), 'span-check-'))

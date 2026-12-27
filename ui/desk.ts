@@ -155,6 +155,11 @@ function machine(id: string, mac: boolean, name: string) {
 }
 let selectionId = -1
 function render(s: any) {
+  field('fileDrag').checked = s.fileDrag !== false
+  label(
+    'fileDragLabel',
+    'Show a file drop target at the ' + (s.online ? s.side : 'paired') + ' edge',
+  )
   hide('explorerRow', s.explorer === undefined)
   field('explorer').checked = !!s.explorer
   hide('finderHint', !s.mac)
@@ -368,15 +373,7 @@ function render(s: any) {
   const along = vertical(s.side)
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
-  for (const id of ['control', 'drag', 'clip', 'fileDrag']) field(id).checked = s[id]
-  label(
-    'fileDragLabel',
-    !s.fileDrag
-      ? 'Show a drop target at the ' + s.side + ' edge'
-      : !remote
-        ? 'Waiting for the other display'
-        : 'Drag to the ' + s.side + ' edge and release on the green target',
-  )
+  for (const id of ['control', 'drag', 'clip']) field(id).checked = s[id]
   soundSession = s.soundSession || ''
   const managing = sending && !adding
   hide('appSoundRow', !managing || !soundSession)

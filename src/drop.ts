@@ -2,7 +2,7 @@ import type { WebContents } from 'electron'
 import type { Rect } from './input.ts'
 import { panel } from './media.ts'
 
-// Created only on explicit opt-in. Never focus this window during a native drag.
+// Never focus this window during a native drag.
 export function fileTarget(macPeer: boolean, windowHint = false) {
   const w = panel('drop', {
     width: 168,

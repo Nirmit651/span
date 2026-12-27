@@ -5,7 +5,7 @@ A check records only the stated verification. Physical acceptance requires both 
 ## Finder delivery and file dragging
 
 - [x] Reproduced a macOS Services port timeout on the live development package. Two isolated bundles confirmed that the executable name determined whether Electron treated Span as packaged. A corrected package with a separate test identity received both disposable file URLs through the macOS Services dispatcher. No network transfer was part of that check.
-- [x] Moved File dragging to the paired workspace and tested a diagonal entry into a partially aligned edge. The user reported the earlier target was off during testing. File offers still require acceptance on the other computer.
+- [x] The user confirmed a physical edge transfer after enabling the target. Moved it into Settings → Files and made it default on after pairing. Tested a diagonal entry into a partially aligned edge. File offers still require acceptance on the other computer.
 - [x] User confirmed interactive control and reported occasional Windows-to-Mac pointer jumps. Replayed the previous 2,000-sample Windows timing trace. In the simulated 1,500 px/s sweep, the largest step fell from 22.4 to 21.0 px. Median relative lag stayed 14.1 ms and p95 went from 84.5 to 84.6 ms. The longest output gap remained 89.2 ms. This does not establish a physical improvement.
 - [ ] Verify direct shortcut offers with Finder and Explorer in the foreground on paired machines, repeat edge offers and test the physical mouse. Minimized playback and audio switching were deferred after the user reported both failed. While the source is unavailable, control remains suspended.
 

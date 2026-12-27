@@ -207,7 +207,7 @@ async function workspace() {
       side: control.side,
       control: control.allow,
       drag: control.shareDrag,
-      fileDrag: control.fileDrag,
+      fileDrag: link.online ? control.fileDrag : saved.fileDrag !== false,
       directDrag: control.directDrag,
       clip: localClip,
 
@@ -264,6 +264,18 @@ async function workspace() {
     const old = landing
     landing = undefined
     old?.w.destroy()
+  }
+  function applyFileDrag() {
+    disableEdgeFiles()
+    if (!link.online || saved.fileDrag === false || control.failed) return
+    const target = (landing = fileTarget(!!link.peer?.mac))
+    control.fileDrag = true
+    target.w.once('closed', () => {
+      if (target !== landing) return
+      landing = undefined
+      control.fileDrag = false
+      state()
+    })
   }
   control.dropZone = (zone, released) => {
     if (!landing) return
@@ -367,6 +379,7 @@ async function workspace() {
         warn = ''
         shortcut = globalShortcut.register(releaseKey, panic)
         control.start()
+        applyFileDrag()
         control.advertise()
       }
     }
@@ -583,6 +596,11 @@ async function workspace() {
   ipcMain.handle('call', async ({ sender }, op, data) => {
     if (sender !== wc) return
     warn = ''
+    if (op === 'fileDrag' && typeof data === 'boolean') {
+      saved.fileDrag = data
+      applyFileDrag()
+      save()
+    }
     if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {
       try {
         setShortcut(data)
@@ -674,19 +692,6 @@ async function workspace() {
         video.w.focus()
       }
       if (op === 'png') files.offerPng(data)
-      if (op === 'fileDrag') {
-        disableEdgeFiles()
-        if (data === true) {
-          const target = (landing = fileTarget(!!link.peer?.mac))
-          control.fileDrag = true
-          target.w.once('closed', () => {
-            if (target !== landing) return
-            landing = undefined
-            control.fileDrag = false
-            state()
-          })
-        }
-      }
       if (op === 'browse') {
         const peer = link.peer
         const selection = await dialog

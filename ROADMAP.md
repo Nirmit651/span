@@ -7,7 +7,8 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] User confirmed a Mac-to-Windows YouTube stream continued unfocused and the selected Windows speaker worked. App audio was audible at both ends.
 - [x] In the separate Mac Chrome picker test the user heard the lower tone disappear and return while the higher one continued. All 210 local packets contained the chosen 500 Hz tone and none contained the other 850 Hz tone. No external peer received this test.
 - [x] Reproduced Chrome ignoring placement flags for a new window. A Mac test with a disposable Chrome profile verified chooser placement on a physical display, continued video motion and restoration of the original display layout.
-- [ ] Confirm paired browser playback, independent local audio, viewer mute, switching speakers, return and cancellation. Check Edge, Brave and Windows as sender separately.
+- [x] Physical Mac Chrome → Windows YouTube check on `a2e65f2c3`. The chooser appeared automatically and the selected tab played only on Windows. Mute silenced it at both ends, Unmute restored Windows playback and Return sound restored Mac playback. A second Mac tab stayed local throughout.
+- [ ] Test changing output devices during isolated tab playback, canceling the browser picker and disconnecting mid-stream on paired hardware. Check Edge, Brave and Windows as sender separately.
 
 ## Finder delivery and file dragging
 

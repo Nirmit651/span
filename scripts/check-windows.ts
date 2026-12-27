@@ -2,7 +2,10 @@
 import { checkTabUI } from './check-tab-ui.ts'
 import { checkPlayback } from './check-playback.ts'
 import assert from 'node:assert/strict'
-import { app, ipcMain } from 'electron'
+import { app, ipcMain, shell } from 'electron'
+import { join } from 'node:path'
+import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync } from 'node:fs'
+import { explorerShortcut } from '../src/shortcut.ts'
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
@@ -11,6 +14,36 @@ import { identity, Link, PORT } from '../src/link.ts'
 import { capturePolicy, mac, panel } from '../src/media.ts'
 import { routeWindow, windowSession } from '../src/window-session.ts'
 
+function checkShortcut() {
+  const dir = mkdtempSync(join(app.getPath('temp'), 'span-sendto-'))
+  try {
+    const link = join(dir, 'Send with Span.lnk'),
+      disabled = join(dir, 'disabled')
+    const make = (name: string) => {
+      mkdirSync(join(dir, name))
+      const exe = join(dir, name, 'Span.exe')
+      writeFileSync(exe, '')
+      return exe
+    }
+    const old = make('old'),
+      current = make('current')
+    assert.ok(explorerShortcut(link, old, disabled)())
+    const setup = explorerShortcut(link, current, disabled)
+    assert.ok(setup())
+    assert.equal(shell.readShortcutLink(link).target.toLowerCase(), current.toLowerCase())
+    assert.equal(setup(false), false)
+    assert.equal(setup(), false)
+    assert.ok(!existsSync(link))
+    assert.ok(setup(true))
+    assert.ok(shell.writeShortcutLink(link, 'replace', { target: old, args: '--other' }))
+    assert.throws(() => setup(), /conflict/)
+    assert.throws(() => setup(false), /conflict/)
+    assert.equal(shell.readShortcutLink(link).args, '--other')
+    console.log('Verified Send To setup, upgrade, opt-out and conflict handling')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
 function fail(reason: unknown) {
   console.error(reason)
   app.exit(1)
@@ -151,6 +184,7 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
+    if (process.platform === 'win32') checkShortcut()
     const a = new Link(await identity(), true),
       b = new Link(await identity(), true)
     a.onError = b.onError = fail

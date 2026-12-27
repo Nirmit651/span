@@ -601,3 +601,18 @@ test('first fresh link crosses TLS in either direction, including a re-copy and 
     assert.equal(sends[next], 0)
   }
 })
+
+test('a trusted outbound link redials after loss, then respects pause', async (t) => {
+  const [a, b] = await pairedPeers(t)
+  b.disconnect()
+  await until(() => !a.online)
+  await until(() => a.online && b.online)
+  assert.equal(a.code, '')
+  b.disconnect()
+  await until(() => !a.online)
+  a.enabled = false
+  a.disconnect()
+  a.recover()
+  await sleep(1050)
+  assert.ok(!a.online && !b.online)
+})

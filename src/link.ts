@@ -103,6 +103,8 @@ export class Link {
   private dialing?: tls.TLSSocket
   private requested?: Peer
   private fallback?: NodeJS.Timeout
+  private retry?: NodeJS.Timeout
+  private lastDial?: { peer: Peer; port: number }
   private nextInvite = 0
   private receivedAt = 0
   private pairingUntil = 0
@@ -178,8 +180,8 @@ export class Link {
           this.peers.delete(id)
           this.onState()
         }
-      if (this.sock && now - this.receivedAt > 5000) this.disconnect()
-      if (this.sock) this.write({ op: 'ping' })
+      if (this.sock && now - this.receivedAt > 5000) this.sock.destroy()
+      else if (this.sock) this.write({ op: 'ping' })
       if (this.code && now > this.pairingUntil) this.disconnect()
       if (this.requested) this.sendInvite(this.requested)
       if (this.udp && this.discovering)
@@ -233,7 +235,7 @@ export class Link {
       () => {
         if (this.dialing !== s) return s.destroy()
         this.dialing = undefined
-        this.attach(s, p.id)
+        this.attach(s, p.id, port)
       },
     ))
     let cause = 'timeout'
@@ -252,7 +254,7 @@ export class Link {
       }
     })
   }
-  private attach(s: tls.TLSSocket, expected?: string) {
+  private attach(s: tls.TLSSocket, expected?: string, port = PORT) {
     s.on('error', () => {})
     // Self-signed peers prove possession during TLS. Verify their pin before accepting data.
     const id = s.getPeerCertificate()?.fingerprint256
@@ -271,6 +273,7 @@ export class Link {
       return s.destroy()
     }
     clearTimeout(this.fallback)
+    clearTimeout(this.retry)
     this.requested = undefined
     this.receivedAt = Date.now()
     this.sock = s
@@ -279,7 +282,10 @@ export class Link {
     s.on('timeout', () => s.destroy())
     s.setNoDelay(true)
     s.on('close', () => {
-      if (this.sock === s) this.disconnect()
+      if (this.sock !== s) return
+      const retry = this.online && !!expected
+      this.disconnect()
+      if (retry) this.recover()
     })
     this.accepted = this.trusted === id
     this.pairingUntil = Date.now() + 60000
@@ -327,6 +333,8 @@ export class Link {
       }
     })
     this.write({ op: 'hello', data: this.mac, build: this.build })
+    if (expected) this.lastDial = { peer: this.peer, port }
+    else this.lastDial = undefined
     if (this.accepted) this.write({ op: 'confirm' })
   }
   confirm(code: string) {
@@ -363,7 +371,23 @@ export class Link {
   send(op: string, data?: unknown) {
     return this.online && this.write({ op, data })
   }
+  // Retry only the last pinned outbound endpoint. LAN beacons still handle
+  // DHCP changes, inbound peers and longer outages. Never restore grants.
+  recover() {
+    clearTimeout(this.retry)
+    const last = this.lastDial
+    if (!last || !this.enabled || this.sock || last.peer.id !== this.trusted) return
+    const delays = [800, 2500, 6000, 12000]
+    const attempt = () => {
+      if (!this.enabled || this.sock || this.lastDial !== last || last.peer.id !== this.trusted)
+        return
+      this.connect(last.peer, last.port)
+      if (delays.length) this.retry = setTimeout(attempt, delays.shift())
+    }
+    this.retry = setTimeout(attempt, delays.shift())
+  }
   disconnect() {
+    clearTimeout(this.retry)
     clearTimeout(this.fallback)
     this.requested = undefined
     this.sock?.destroy()

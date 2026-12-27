@@ -20,7 +20,7 @@ import {
   screen,
   Tray,
 } from 'electron'
-import { watchSelection, setShortcut, shortcutEnabled } from './shortcut.ts'
+import { watchSelection, setShortcut } from './shortcut.ts'
 import { profile } from './profile.ts'
 import { isAbsolute, join } from 'node:path'
 import { existsSync } from 'node:fs'
@@ -100,7 +100,20 @@ async function workspace() {
   const links = new Map<string, string>()
   let selection: string[] = []
   let selectionId = 0
-  let explorer = shortcutEnabled()
+  let explorer = false
+  let explorerError = ''
+  function configureExplorer(enabled?: boolean) {
+    try {
+      explorer = setShortcut(enabled)
+      explorerError = ''
+    } catch (error) {
+      explorerError =
+        error instanceof Error && error.message === 'conflict'
+          ? 'Another shortcut uses this name. Rename it in shell:sendto, then retry.'
+          : 'Could not update Send with Span. Check access to shell:sendto and try again.'
+    }
+  }
+  configureExplorer()
   let shareGeneration = 0
   let warn = '',
     wasOnline = false,
@@ -197,6 +210,7 @@ async function workspace() {
       temporary,
       build: link.build,
       explorer: !mac && app.isPackaged ? explorer : undefined,
+      explorerError,
       selection,
       selectionId,
       enabled: link.enabled,
@@ -644,14 +658,7 @@ async function workspace() {
       else if (data.session && data.session === current().token) current().startPlayback()
     }
     if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {
-      try {
-        setShortcut(data)
-      } catch {
-        warning(
-          'Could not change Send To. Check for an existing Send with Span shortcut in shell:sendto.',
-        )
-      }
-      explorer = shortcutEnabled()
+      configureExplorer(data)
     }
     if (
       (op === 'sendSelection' || op === 'clearSelection') &&
@@ -848,6 +855,16 @@ async function workspace() {
     changed(metrics.some((metric) => metric !== 'workArea')),
   )
   powerMonitor.on('suspend', () => link.disconnect())
+  powerMonitor.on('resume', () => link.recover())
+  powerMonitor.on('unlock-screen', () => {
+    if (!pausedByLock || quitting || control.failed) return
+    pausedByLock = false
+    if (link.trusted) {
+      link.enabled = true
+      link.recover()
+    }
+    state()
+  })
   powerMonitor.on('lock-screen', () => {
     if (link.enabled) pausedByLock = true
     link.enabled = false

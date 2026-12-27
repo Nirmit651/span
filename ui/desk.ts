@@ -160,6 +160,8 @@ function render(s: any) {
     'fileDragLabel',
     'Show a file drop target at the ' + (s.online ? s.side : 'paired') + ' edge',
   )
+  hide('explorerError', !s.explorerError)
+  label('explorerError', s.explorerError || '')
   hide('explorerRow', s.explorer === undefined)
   field('explorer').checked = !!s.explorer
   hide('finderHint', !s.mac)
@@ -276,7 +278,7 @@ function render(s: any) {
         ? 'Check all three groups on both computers before confirming.'
         : !s.enabled
           ? s.pausedByLock
-            ? 'Span disconnected when the screen locked. Reconnect to resume discovery.'
+            ? 'Discovery paused while locked. Unlock to reconnect to a trusted device.'
             : 'Reconnect to find nearby computers.'
           : 'Open Span on both computers on the same private network.',
     )

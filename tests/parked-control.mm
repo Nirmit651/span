@@ -18,11 +18,14 @@ int main(){@autoreleasepool {
     [NSApplication sharedApplication];
     [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
     auto screen=NSScreen.screens.firstObject;
-    CGPoint corner=playbackCorner(CGDisplayBounds(CGMainDisplayID()));
+    CGPoint corner=playbackCorner(CGDisplayBounds(CGMainDisplayID()),0);
     assert(fabs(NSMaxX(screen.visibleFrame)-corner.x-8)<=1);
     assert(fabs(NSMaxY(screen.frame)-NSMinY(screen.visibleFrame)-corner.y-180)<=1);
-    CGPoint other=playbackCorner(CGDisplayBounds(CGMainDisplayID()),true);
-    assert(other.x<corner.x&&other.y>corner.y);
+    for(unsigned slot=1;slot<5;++slot){
+        CGPoint other=playbackCorner(CGDisplayBounds(CGMainDisplayID()),slot);
+        assert(other.x<corner.x&&other.y>corner.y);
+        corner=other;
+    }
     auto window=[[NSWindow alloc] initWithContentRect:NSMakeRect(0,0,500,320)
         styleMask:NSWindowStyleMaskTitled backing:NSBackingStoreBuffered defer:NO];
     window.title=@"Span placement check";

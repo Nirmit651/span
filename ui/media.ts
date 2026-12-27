@@ -53,6 +53,11 @@ function notice(s: string) {
 const sound = viewerSound(video, notice)
 const showOriginal = document.querySelector<HTMLButtonElement>('#showOriginal')!
 const requestSound = document.querySelector<HTMLButtonElement>('#requestSound')!
+const returnSound = document.querySelector<HTMLButtonElement>('#returnSound')!
+returnSound.onclick = () => {
+  returnSound.blur()
+  send('returnSound')
+}
 showOriginal.onclick = () => {
   showOriginal.blur()
   send('showOriginal')
@@ -254,13 +259,20 @@ listen(async (op, data) => {
     }
     if (op === 'parked' && !sender) showOriginal.hidden = !data
     if (op === 'soundOffered' && !sender) requestSound.hidden = false
+    if (op === 'tabSound' && !sender) returnSound.hidden = data !== true
     if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
     if (op === 'soundActive' && !sender) {
       requestSound.hidden = true
       if (message === 'Waiting for sound approval…') notice('')
       soundActive = data === true
       lastSignal = performance.now()
-      if (!soundActive) notice('Sound stayed on the original computer.')
+      if (!soundActive)
+        notice(
+          returnSound.hidden
+            ? 'Sound stayed on the original computer.'
+            : 'Waiting for tab selection…',
+        )
+      else if (!returnSound.hidden) notice('Playing tab audio here')
       else if (message === 'Sound stayed on the original computer.') notice('')
       // Stopping capture cannot recall packets already queued at the viewer.
       // Silence the receiver too, without changing the listener's mute setting.

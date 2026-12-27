@@ -100,6 +100,7 @@ export class Control {
   changed = () => {}
   keyboardBlocked = (_blocked: boolean) => {}
   sourceStatus = (_generation: number, _state: string) => {}
+  browserOwner = (_id: number, _name: string) => {}
   parked = false
   playback = new Playback(
     (line) => this.write(line),
@@ -205,6 +206,10 @@ export class Control {
         this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
+      if (line.startsWith('browser ')) {
+        const [, id, name] = line.split(' ')
+        this.browserOwner(Number(id), name)
+      }
       if (line.startsWith('source ')) {
         const [, generation, state] = line.split(' ')
         this.sourceStatus(Number(generation), state)

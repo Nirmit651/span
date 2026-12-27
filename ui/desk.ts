@@ -404,7 +404,8 @@ function render(s: any) {
   soundSession = s.soundSession || ''
   const managing = sending && !adding
   hide('appSoundRow', !managing || !soundSession)
-  field('appSound').checked = !!s.soundEnabled
+  hide('tabSound', !s.canMoveSound)
+  field('appSound').value = s.tabSound ? 'tab' : s.soundEnabled ? 'application' : 'local'
   field('appSound').disabled = s.sourceHidden && !s.soundEnabled
   if (managing) {
     field('input').checked = s.input
@@ -581,8 +582,12 @@ $('explorer').onchange = () => call('explorer', field('explorer').checked)
 $('moveAsideOnDrop').onchange = () =>
   call('moveAsideOnDrop', field('moveAsideOnDrop').value === 'aside')
 $('appSound').onchange = () => {
+  const mode = field('appSound').value
   if (sending && soundSession)
-    void call('appSound', { session: soundSession, enabled: field('appSound').checked })
+    void call(mode === 'tab' ? 'tabSound' : 'appSound', {
+      session: soundSession,
+      enabled: mode !== 'local',
+    })
 }
 $('playback').onchange = () =>
   call('playbackOnDrop', { session, enabled: field('playback').checked })

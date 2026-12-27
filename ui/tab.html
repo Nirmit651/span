@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Span · Tab sound</title>
+  <style>
+    body {
+      font:
+        16px/1.5 system-ui,
+        sans-serif;
+      color: #11292e;
+      margin: 0;
+      background: #f5f9f8;
+    }
+    main {
+      max-width: 430px;
+      margin: 12vh auto;
+      padding: 32px;
+    }
+    strong {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 21px;
+    }
+    svg {
+      width: 34px;
+      height: 34px;
+    }
+    h1 {
+      font-size: 30px;
+      margin: 32px 0 8px;
+      letter-spacing: -1px;
+    }
+    p {
+      margin: 0 0 24px;
+      color: #425b60;
+    }
+    button {
+      font: inherit;
+      font-weight: 600;
+      background: #007666;
+      color: white;
+      border: 0;
+      border-radius: 10px;
+      padding: 11px 20px;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    small {
+      display: block;
+      margin-top: 24px;
+      color: #52656b;
+    }
+  </style>
+  <main>
+    <strong
+      ><svg viewBox="0 0 32 32" aria-hidden="true">
+        <rect x="1" y="9" width="22" height="20" rx="5" fill="#80dbc1" />
+        <rect x="9" y="3" width="22" height="20" rx="5" fill="#007666" /></svg
+      >Span</strong
+    >
+    <h1>Move one tab’s sound</h1>
+    <p role="status">
+      Choose the tab playing your video and leave “Share tab audio” on. Only its audio goes to the
+      paired computer. Other tabs stay here.
+    </p>
+    <button disabled>Choose tab</button>
+    <small
+      >The browser asks for video too. Span discards that track and keeps your existing window
+      stream.</small
+    >
+  </main>
+  <script src="/tab.js"></script>
+</html>

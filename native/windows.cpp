@@ -290,6 +290,24 @@ int main(int argc,char** argv){
         if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("target "))unpark();
         process(line);
+        if(target&&line.starts_with("target ")){
+            DWORD pid=0;
+            GetWindowThreadProcessId(handle(),&pid);
+            HANDLE app=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+            const char* name=nullptr;
+            wchar_t path[32768];
+            DWORD length=32768;
+            if(app&&QueryFullProcessImageNameW(app,0,path,&length)){
+                const wchar_t* slash=wcsrchr(path,L'\\');
+                if(slash){
+                    if(!_wcsicmp(slash+1,L"chrome.exe"))name="chrome";
+                    if(!_wcsicmp(slash+1,L"msedge.exe"))name="edge";
+                    if(!_wcsicmp(slash+1,L"brave.exe"))name="brave";
+                }
+            }
+            if(app)CloseHandle(app);
+            if(name)std::cout<<"browser "<<target<<" "<<name<<std::endl;
+        }
     }
     releaseAll();
     unpark();

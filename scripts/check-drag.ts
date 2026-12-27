@@ -754,6 +754,8 @@ async function checkReceive() {
     ...firstShare,
     canShare: false,
     session: 'second',
+    soundSession: 'second',
+    canMoveSound: true,
     input: false,
     parked: false,
     windows: [...firstShare.windows, { session: 'second', label: 'Second test' }],
@@ -769,12 +771,16 @@ async function checkReceive() {
   )
   await wc.executeJavaScript(`
     document.querySelector('#pick').click()
+    const mode = document.querySelector('#appSound')
+    if(!mode.offsetWidth || document.querySelector('#tabSound').hidden || mode.value!=='local')throw Error('Missing tab audio choice')
+    mode.value = 'tab'
+    mode.dispatchEvent(new Event('change'))
     document.querySelector('#input').click()
     document.querySelector('#picker').close()
     document.querySelector('#sessionList').value='first'
     document.querySelector('#sessionList').dispatchEvent(new Event('change'))
   `)
-  assert.deepEqual(ops.splice(0), ['input second', 'selectWindow first'])
+  assert.deepEqual(ops.splice(0), ['tabSound second', 'input second', 'selectWindow first'])
   wc.send('update', 'state', { ...both, session: 'first', input: true, parked: true })
   await painted()
   await wc.executeJavaScript(`

@@ -1,11 +1,13 @@
 // Two independent, app-owned moving WebFrames. No OS capture, input or clipboard.
+import { checkTabUI } from './check-tab-ui.ts'
 import { checkPlayback } from './check-playback.ts'
 import assert from 'node:assert/strict'
 import { app, ipcMain } from 'electron'
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
-import { identity, Link } from '../src/link.ts'
+import { browserPath } from '../src/tab-audio.ts'
+import { identity, Link, PORT } from '../src/link.ts'
 import { capturePolicy, mac, panel } from '../src/media.ts'
 import { routeWindow, windowSession } from '../src/window-session.ts'
 
@@ -35,8 +37,8 @@ async function checkGrants(link: Link) {
     end() {},
     requestSound: () => {
       prompts++
-      return new Promise<boolean>((done) => {
-        resolve = done
+      return new Promise<'application' | 'local'>((done) => {
+        resolve = (allow) => done(allow ? 'application' : 'local')
       })
     },
   })
@@ -66,7 +68,24 @@ async function checkGrants(link: Link) {
   resolve(true)
   await wait(10)
   assert.equal(s.snapshot().soundEnabled, true)
+  s.settings('appSound', false)
+  s.settings('tabSound', true)
+  assert.equal(s.snapshot().soundEnabled, false)
+  if (browserPath('chrome')) {
+    control.browserOwner(124, 'chrome')
+    assert.equal(s.snapshot().canMoveSound, false)
+    control.browserOwner(123, 'chrome')
+    assert.equal(s.snapshot().canMoveSound, true)
+    s.settings('tabSound', true)
+    assert.equal(s.snapshot().tabSound, true)
+    s.receive('returnSound', { token })
+    assert.equal(s.snapshot().tabSound, true)
+    s.receive('returnSound', { token: s.token })
+    assert.equal(s.snapshot().soundEnabled, false)
+    assert.equal(s.snapshot().tabSound, false)
+  }
   s.finish(false)
+  assert.equal(s.snapshot().canMoveSound, false)
   if (mac) {
     let starts = 0
     control.playback.start = () => {
@@ -103,7 +122,7 @@ function peer(link: Link) {
     clearInputWarning() {},
     shortcut: () => process.argv.includes('--playback-display'),
     canUsePlayback: () => process.argv.includes('--playback-display'),
-    requestSound: async () => false,
+    requestSound: async () => 'local' as const,
     begin: () => ++generation,
     end() {},
   }
@@ -154,6 +173,7 @@ app
       b.close()
       return app.exit(0)
     }
+    await checkTabUI()
     const windows = [
       panel('fixture', { width: 640, height: 420 }),
       panel('fixture', { width: 880, height: 520 }),
@@ -167,7 +187,7 @@ app
     assert.notEqual(viewers[0].token, viewers[1].token)
     for (const i of [0, 1]) {
       assert.equal(viewers[i].token, senders[i].token)
-      assert.equal(viewers[i].video?.port, 47623 + 2 * i)
+      assert.equal(viewers[i].video?.port, PORT + 2 + 2 * i)
       assert.equal(senders[i].snapshot().input, false)
     }
     console.log('Concurrent decoded frames', frames(0), frames(1))

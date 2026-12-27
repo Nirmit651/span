@@ -112,7 +112,7 @@ export function viewerSound(video: HTMLVideoElement, notice: (s: string) => void
     try {
       await switchOutput(speaker.value, id)
       if (running && id === version)
-        notice(muted ? 'Output selected. Click Unmute.' : 'Playing here. Source audio stays on.')
+        notice(muted ? 'Output selected. Click Unmute.' : 'Playing on the selected speaker.')
     } catch {
       if (running && id === version) {
         speaker.value = output()

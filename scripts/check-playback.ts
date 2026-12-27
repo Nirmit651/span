@@ -73,6 +73,8 @@ export async function checkPlayback(sender: Session, receiver: Session) {
     } else sender.share(source, {})
     await until('capture', () => Number((receiver.metrics as { frames?: number }).frames) > 4)
     assert.ok(control.available, 'Test helper needs Accessibility')
+    if (name && name !== 'webkit')
+      assert.ok(sender.snapshot().canMoveSound, 'Browser owner did not match shared window')
     const wc = receiver.video!.wc
     const sample = async (label: string) => {
       const results = await wc.executeJavaScript(`new Promise(resolve=>{

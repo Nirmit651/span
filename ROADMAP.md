@@ -2,6 +2,12 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Independent browser tab audio
+
+- [x] User confirmed a Mac-to-Windows YouTube stream continued unfocused and the selected Windows speaker worked. App audio was audible at both ends.
+- [x] In the separate Mac Chrome picker test the user heard the lower tone disappear and return while the higher one continued. All 210 local packets contained the chosen 500 Hz tone and none contained the other 850 Hz tone. No external peer received this test.
+- [ ] Confirm paired browser playback, independent local audio, viewer mute, switching speakers, return and cancellation. Check Edge, Brave and Windows as sender separately.
+
 ## Finder delivery and file dragging
 
 - [x] Reproduced a macOS Services port timeout on the live development package. Two isolated bundles confirmed that the executable name determined whether Electron treated Span as packaged. A corrected package with a separate test identity received both disposable file URLs through the macOS Services dispatcher. No network transfer was part of that check.

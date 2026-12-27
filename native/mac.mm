@@ -671,7 +671,15 @@ int main(int argc,char** argv){@autoreleasepool {
             }else unpark();
         }
         process(line);
-        if(line.starts_with("target "))sourcePid=[sourceRow(target)[@"kCGWindowOwnerPID"] intValue];
+        if(line.starts_with("target ")){
+            sourcePid=[sourceRow(target)[@"kCGWindowOwnerPID"] intValue];
+            if(!sourcePid)continue;
+            NSString* bundle=[NSRunningApplication runningApplicationWithProcessIdentifier:sourcePid].bundleIdentifier;
+            const char* name=[bundle isEqual:@"com.google.Chrome"]?"chrome":
+                [bundle isEqual:@"com.microsoft.edgemac"]?"edge":
+                [bundle isEqual:@"com.brave.Browser"]?"brave":nullptr;
+            if(name)std::cout<<"browser "<<target<<" "<<name<<std::endl;
+        }
         if(revealed&&(line.starts_with("down ")||line.starts_with("up ")||line.starts_with("wheel ")))
             visibleUntil=NSProcessInfo.processInfo.systemUptime+0.75;
     }

@@ -4,7 +4,9 @@ import { isIPv4 } from 'node:net'
 import dgram from 'node:dgram'
 import { X509Certificate } from 'node:crypto'
 import { generate } from 'selfsigned'
-export const PORT = 47621
+// The two-window loopback build must not contend with a live desktop share.
+declare const SPAN_LOOPBACK_PORT: number
+export const PORT = typeof SPAN_LOOPBACK_PORT === 'number' ? SPAN_LOOPBACK_PORT : 47621
 export const MAX = 6 * 1024 * 1024
 export type Identity = { cert: string; key: string }
 export type Peer = { ip: string; id: string; mac: boolean; build?: string }

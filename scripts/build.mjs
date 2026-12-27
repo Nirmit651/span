@@ -34,6 +34,9 @@ for (const file of [
   'fixture.html',
   'portal.html',
   'drop.html',
+  'tab.html',
+  'tab.js',
+  'stereo.js',
   'ridge.svg',
   'tide.svg',
 ])

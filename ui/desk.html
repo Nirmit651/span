@@ -292,8 +292,13 @@
         </select>
       </label>
       <label id="appSoundRow" hidden
-        ><input type="checkbox" id="appSound" />Also send app sound (all tabs and windows)</label
-      >
+        >Sound
+        <select id="appSound">
+          <option value="local">Keep here</option>
+          <option value="tab" id="tabSound" hidden>Move one tab to the other computer…</option>
+          <option value="application">Play whole app on both (all tabs and windows)</option>
+        </select>
+      </label>
       <p id="accessHint"></p>
       <button class="primary" id="share" disabled>Share</button>
       <button class="danger" id="stop" hidden>Stop sharing</button>

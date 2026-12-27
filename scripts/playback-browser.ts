@@ -89,5 +89,12 @@ export function testBrowser(name: string) {
     clearTimeout(timeout)
     rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
   }
-  return { title, stop, status: () => child.exitCode ?? 'running' }
+  function openChooser(url: string) {
+    if (!app) throw Error('Requires a test browser profile')
+    spawn(executable, ['--user-data-dir=' + join(dir, 'profile'), '--new-window', url], {
+      stdio: 'ignore',
+      timeout: 10000,
+    })
+  }
+  return { title, stop, openChooser, status: () => child.exitCode ?? 'running' }
 }

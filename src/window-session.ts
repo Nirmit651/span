@@ -40,6 +40,11 @@ export function windowSession(
   let audioWindow = 0
   let soundEnabled = false
   let tabSound = false
+  let chooserTag = ''
+  function showChooser() {
+    if (video?.sender && tabSound && chooserTag)
+      control.write('chooser ' + audioWindow + ' ' + chooserTag)
+  }
   let browser: string | undefined
   control.browserOwner = (id, name) => {
     if (!id || id !== audioWindow || !video?.sender) return
@@ -107,6 +112,7 @@ export function windowSession(
       return
     }
     const returning = tabSound
+    chooserTag = ''
     tabSound = enabled && tab
     soundEnabled = enabled
     audioPipe?.close()
@@ -148,6 +154,7 @@ export function windowSession(
     asked = false
     audioWindow = 0
     soundReady = soundEnabled = tabSound = false
+    chooserTag = ''
     browser = undefined
     audioPipe?.close()
     audioPipe = undefined
@@ -468,6 +475,7 @@ export function windowSession(
           version,
           () => {
             if (!video?.sender || soundVersion !== version || !tabSound) return
+            chooserTag = ''
             status = 'Sharing one window with tab audio'
             link.send('soundActive', { token, value: true, tab: true })
             state()
@@ -477,6 +485,14 @@ export function windowSession(
             setAppSound(false)
             if (failed) warning('Tab audio unavailable. Check the browser and try again.')
           },
+          mac
+            ? (tag) => {
+                if (!video?.sender || soundVersion !== version || !tabSound) return
+                chooserTag = tag
+                showChooser()
+                state()
+              }
+            : undefined,
         )
       } else audioPipe = appAudio(video.wc, audioWindow, soundVersion)
       return
@@ -526,6 +542,7 @@ export function windowSession(
     const shortcut = host.shortcut()
     if (!video?.sender) return
     if (op === 'stop') return finish()
+    if (op === 'showChooser' && value) showChooser()
     if (op === 'appSound' && (soundEnabled !== value || tabSound)) setAppSound(value)
     if (op === 'tabSound' && value && !tabSound) setAppSound(true, true)
     if (op === 'input') {
@@ -578,6 +595,7 @@ export function windowSession(
         soundSession: audioWindow && soundReady ? token : '',
         soundEnabled,
         tabSound,
+        canShowChooser: !!chooserTag,
         canMoveSound: !!browser,
         sourceHidden,
         resize: resizeWindow,

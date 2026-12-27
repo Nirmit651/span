@@ -247,6 +247,57 @@ static bool reachable(Box b,const Pixel* click=nullptr){
     }
     return false;
 }
+// An already running browser can place its new window beside the video on
+// Span Playback, ignoring --window-position. Only touch this request's chooser.
+static bool showChooser(const std::string& command){
+    std::istringstream input(command);
+    Id expected=0;
+    std::string tag;
+    Box source;
+    if(!(input>>expected>>tag)||!input.eof()||!expected||expected!=target||
+       tag.size()!=16||tag.find_first_not_of("0123456789abcdef")!=std::string::npos||
+       !AXIsProcessTrusted()||!bounds(source))return false;
+    NSString* prefix=[@"Span · Tab sound " stringByAppendingString:@(tag.c_str())];
+    __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(sourcePid));
+    AXUIElementRef app=(__bridge AXUIElementRef)application;
+    AXUIElementSetMessagingTimeout(app,0.25f);
+    NSArray* list=attribute(app,kAXWindowsAttribute);
+    if(![list isKindOfClass:NSArray.class]||list.count>64)return false;
+    id chooser=nil;
+    for(id item in list){
+        if(CFGetTypeID((__bridge CFTypeRef)item)!=AXUIElementGetTypeID())continue;
+        NSString* title=attribute((__bridge AXUIElementRef)item,kAXTitleAttribute);
+        if(![title isKindOfClass:NSString.class]||![title hasPrefix:prefix])continue;
+        if(chooser||[item isEqual:parked]||(!parked&&matches(item,source)))return false;
+        chooser=item;
+    }
+    if(!chooser)return false;
+    AXUIElementRef window=(__bridge AXUIElementRef)chooser;
+    if([attribute(window,kAXMinimizedAttribute) boolValue])
+        AXUIElementSetAttributeValue(window,kAXMinimizedAttribute,kCFBooleanFalse);
+    CGRect frame;
+    if(!axFrame(chooser,frame))return false;
+    auto visible=[&](){
+        Pixel center={int(frame.size.width/2),int(frame.size.height/2)};
+        return reachable({frame.origin.x,frame.origin.y,frame.size.width,frame.size.height},&center);
+    };
+    if(!visible()){
+        auto main=CGMainDisplayID();
+        if(spanPlaybackScreen(main))return false;
+        CGRect screen=CGDisplayBounds(main);
+        position(chooser,CGPointMake(screen.origin.x+MAX(0,(screen.size.width-frame.size.width)/2),
+                                     screen.origin.y+MAX(36,(screen.size.height-frame.size.height)/2)));
+        for(int i=0;i<12;i++){
+            if(axFrame(chooser,frame)&&visible())break;
+            [NSThread sleepForTimeInterval:0.015];
+        }
+        if(!visible())return false;
+    }
+    AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
+    AXUIElementSetAttributeValue(window,kAXMainAttribute,kCFBooleanTrue);
+    AXUIElementPerformAction(window,kAXRaiseAction);
+    return ![attribute(window,kAXMinimizedAttribute) boolValue];
+}
 bool restoreWindow(Box box,int x,int y,int,int){
     if(!AXIsProcessTrusted()||parked)return false;
     id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
@@ -632,6 +683,10 @@ int main(int argc,char** argv){@autoreleasepool {
     std::cout<<(accessAtLaunch?"available":"permission")<<std::endl;
     std::string line;
     while(std::getline(std::cin,line))@autoreleasepool {
+        if(line.starts_with("chooser ")){
+            std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
+            continue;
+        }
         if(line.starts_with("playback ")){
             std::istringstream request(line.substr(9));
             CGDirectDisplayID display=0;

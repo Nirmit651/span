@@ -155,10 +155,10 @@ async function workspace() {
         detail:
           title +
           (canMove
-            ? '\n\nMove one tab to play it only on the paired computer. Choose that tab in the browser and leave tab audio on. Sharing the whole app plays all its tabs on both computers.'
+            ? '\n\nChoose one tab in your browser to play it only on the paired computer. Sharing all browser sound plays every tab and window on both computers.'
             : '\n\nIncludes all tabs and windows of this app. Sound will still play here.'),
         buttons: canMove
-          ? ['Keep here', 'Move one tab…', 'Share whole app on both']
+          ? ['Keep here', 'Move one tab’s sound…', 'Share all browser sound']
           : ['Keep here', 'Also share sound'],
         defaultId: 0,
         cancelId: 0,

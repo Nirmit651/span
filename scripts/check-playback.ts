@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { sources } from '../src/media.ts'
+import { tabBridge } from '../src/tab-audio.ts'
 import type { windowSession } from '../src/window-session.ts'
 
 type Session = ReturnType<typeof windowSession>
@@ -126,6 +127,28 @@ export async function checkPlayback(sender: Session, receiver: Session) {
     if (original) assert.equal(screen.getDisplayMatching(original.getBounds()).id, owned.id)
     console.log('Temporary screen', owned.bounds, owned.scaleFactor)
     await sample('Extended')
+    if (other && name !== 'webkit' && process.argv.includes('--chooser')) {
+      const results: boolean[] = []
+      control.chooserResult = (visible) => results.push(visible)
+      const close = tabBridge(
+        __dirname,
+        other.openChooser,
+        () => assert.fail('No audio permission requested'),
+        () => assert.fail('Unexpected chooser shutdown'),
+        (tag) => {
+          const request = 'chooser ' + source!.id.split(':')[1] + ' '
+          control.write(request + '0000000000000000')
+          control.write(request + tag)
+        },
+      )
+      try {
+        await until('chooser on physical display', () => results.length === 2)
+        assert.deepEqual(results, [false, true])
+        await sample('Chooser visible')
+      } finally {
+        close()
+      }
+    }
     if (process.argv.includes('--crash-display')) {
       assert.ok(original && child)
       child.kill('SIGKILL')

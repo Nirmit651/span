@@ -34,10 +34,14 @@ export function tabBridge(
   open: (url: string, fail: () => void) => void,
   packet: (data: Buffer) => void,
   ended: (failed: boolean) => void,
+  showChooser?: (tag: string) => void,
 ) {
   const secret = randomBytes(32).toString('hex')
+  // A public placement tag must never reveal the browser's connection secret.
+  const tag = randomBytes(8).toString('hex')
   let host = ''
   let active = true
+  let streaming = false
   let socket: WebSocket | undefined
   const ws = new WebSocketServer({ noServer: true, maxPayload: 3840, perMessageDeflate: false })
   const server = createServer(
@@ -66,7 +70,11 @@ export function tabBridge(
             'Permissions-Policy': 'microphone=(), camera=(), display-capture=(self)',
             'Content-Security-Policy': `default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src ws://${host}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`,
           })
-          .end(bytes)
+          .end(
+            page && showChooser
+              ? bytes.toString().replace('</title>', ' ' + tag + '</title>')
+              : bytes,
+          )
       } catch {
         res.writeHead(500).end()
         finish(true)
@@ -102,6 +110,10 @@ export function tabBridge(
     }
     ws.handleUpgrade(req, stream, head, (client) => {
       socket = client
+      if (showChooser)
+        setTimeout(() => {
+          if (active && !streaming && client.readyState === client.OPEN) showChooser(tag)
+        }, 250).unref()
       client.on('error', () => finish(true))
       client.on('close', () => finish(false))
       let since = 0,
@@ -110,6 +122,7 @@ export function tabBridge(
         if (!active) return
         if (!binary && data.toString() === 'stop') return finish(false)
         if (!binary || !Buffer.isBuffer(data) || data.length !== 3840) return finish(true)
+        streaming = true
         const now = performance.now()
         if (now - since > 1000) {
           since = now
@@ -140,6 +153,7 @@ export function tabAudio(
   version: number,
   ready: () => void,
   ended: (failed: boolean) => void,
+  showChooser?: (tag: string) => void,
 ) {
   const packets = new AudioPackets()
   let started = false
@@ -162,6 +176,7 @@ export function tabAudio(
         )
     },
     ended,
+    showChooser,
   )
   return { close, ack: () => packets.ack() }
 }

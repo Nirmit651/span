@@ -101,6 +101,9 @@ export class Control {
   keyboardBlocked = (_blocked: boolean) => {}
   sourceStatus = (_generation: number, _state: string) => {}
   browserOwner = (_id: number, _name: string) => {}
+  chooserResult = (visible: boolean) => {
+    if (!visible) this.warn('Could not bring Tab sound forward. Check the browser’s Window menu.')
+  }
   parked = false
   playback = new Playback(
     (line) => this.write(line),
@@ -206,6 +209,8 @@ export class Control {
         this.clickError = ''
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
+      if (line === 'chooserready' || line === 'chooserfailed')
+        this.chooserResult(line === 'chooserready')
       if (line.startsWith('browser ')) {
         const [, id, name] = line.split(' ')
         this.browserOwner(Number(id), name)

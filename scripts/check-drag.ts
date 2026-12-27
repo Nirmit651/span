@@ -781,6 +781,13 @@ async function checkReceive() {
     document.querySelector('#sessionList').dispatchEvent(new Event('change'))
   `)
   assert.deepEqual(ops.splice(0), ['tabSound second', 'input second', 'selectWindow first'])
+  wc.send('update', 'state', { ...both, canShowChooser: true })
+  await painted()
+  await wc.executeJavaScript(`
+    if(!document.querySelector('#showChooser').offsetWidth)throw Error('Missing picker recovery')
+    document.querySelector('#showChooser').click()
+  `)
+  assert.deepEqual(ops.splice(0), ['showChooser second'])
   wc.send('update', 'state', { ...both, session: 'first', input: true, parked: true })
   await painted()
   await wc.executeJavaScript(`

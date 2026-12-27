@@ -465,7 +465,8 @@ function render(s: any) {
   )
   hide('session', !s.status)
   const menu = $('sessionList') as HTMLSelectElement
-  hide('another', !sending || !s.canShare)
+  hide('showChooser', !sending || !s.canShowChooser)
+  hide('another', !sending || !s.canShare || s.canShowChooser)
   menu.hidden = windows.length < 2
   if (menu.value !== session || menu.options.length !== windows.length) {
     menu.replaceChildren(
@@ -568,6 +569,7 @@ listen((op, s) => {
   if (op === 'transfer') renderFiles(s)
 })
 $('sessionList').onchange = () => call('selectWindow', { session: field('sessionList').value })
+$('showChooser').onclick = () => call('showChooser', { session, enabled: true })
 $('stop').onclick = () => call('stop', { session })
 for (const id of ['reject', 'network']) $(id).onclick = () => call(id)
 for (const id of ['offerFiles', 'browse'])

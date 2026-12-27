@@ -627,6 +627,15 @@ dialog label select {
   max-width: 65%;
   padding: 7px;
 }
+#placementWindow,
+#placementHint:not(:empty) {
+  margin-top: 10px;
+}
+#placementWindow {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
 #screens {
   height: 176px;
   margin-bottom: 10px;

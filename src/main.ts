@@ -102,7 +102,6 @@ async function workspace() {
   let selectionId = 0
   let explorer = shortcutEnabled()
   let shareGeneration = 0
-  let moveAsideOnDrop = true
   let warn = '',
     wasOnline = false,
     quitting = false,
@@ -199,7 +198,8 @@ async function workspace() {
       trusted: !!link.trusted,
       local: interfaces().map((i) => i.ip),
       mac,
-      playbackBuild: playbackBuild && active().length === 1,
+      playbackBuild,
+      moveAsideOnDrop: saved.moveAsideOnDrop !== false,
       playback: current().control.playback.phase,
       displays: screen
         .getAllDisplays()
@@ -474,7 +474,7 @@ async function workspace() {
 
       sessions
         .find((s) => !s.video && !s.control.returnPending)
-        ?.share(source, request, moveAsideOnDrop, drop)
+        ?.share(source, request, saved.moveAsideOnDrop !== false, drop)
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
     }
@@ -609,6 +609,10 @@ async function workspace() {
     if (op === 'fileDrag' && typeof data === 'boolean') {
       saved.fileDrag = data
       applyFileDrag()
+      save()
+    }
+    if (op === 'moveAsideOnDrop' && mac && typeof data === 'boolean') {
+      saved.moveAsideOnDrop = data
       save()
     }
     if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {
@@ -774,22 +778,12 @@ async function workspace() {
           const choice = await dialog
             .showMessageBox(desk, {
               message: 'What should happen when you drop a window at the paired edge?',
-              detail:
-                (mac && canControl
-                  ? 'Some video players pause when hidden. Uncheck the box to keep the original visible. '
-                  : '') +
-                (canControl
-                  ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
-                  : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.'),
+              detail: canControl
+                ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
+                : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.',
               buttons: canControl
                 ? ['Cancel', 'Ask each time', 'Share and allow control']
                 : ['Cancel', 'Ask each time'],
-              ...(mac && canControl
-                ? {
-                    checkboxLabel: 'Move the original aside after dropping',
-                    checkboxChecked: moveAsideOnDrop,
-                  }
-                : {}),
               defaultId: 1,
               cancelId: 0,
             })
@@ -797,8 +791,6 @@ async function workspace() {
           if (attempt !== shareGeneration || !link.online || link.peer !== peer) return state()
           control.directDrag = canControl && choice.response === 2 && control.available
           control.shareDrag = choice.response === 1 || control.directDrag
-          if (mac && canControl && control.shareDrag && 'checkboxChecked' in choice)
-            moveAsideOnDrop = choice.checkboxChecked === true
           if (control.shareDrag) dragCue = fileTarget(!!link.peer?.mac, true)
         }
       }

@@ -452,6 +452,7 @@ async function checkReceive() {
   const desktop = {
     online: true,
     mac: true,
+    playbackBuild: true,
     enabled: true,
     peer: { mac: false, ip: '127.0.0.1' },
     peers: [],
@@ -497,8 +498,24 @@ async function checkReceive() {
   })()`),
   )
   assert.deepEqual(ops.splice(0), ['fileDrag false'])
-  wc.send('update', 'state', { ...desktop, fileDrag: false })
+  assert.ok(
+    await wc.executeJavaScript(`(() => {
+    document.querySelector('#settings').click()
+    const placement = document.querySelector('#preferences[open] #moveAsideOnDrop')
+    if (placement?.value !== 'aside' || !document.querySelector('#playback').disabled) return false
+    placement.value = 'visible'
+    placement.dispatchEvent(new Event('change'))
+    document.querySelector('#preferences').close()
+    return !document.querySelector('#picker :is(#playback, #park, #moveAsideOnDrop)')
+  })()`),
+  )
+  assert.deepEqual(ops.splice(0), ['moveAsideOnDrop false'])
+  wc.send('update', 'state', { ...desktop, fileDrag: false, moveAsideOnDrop: false })
   await painted()
+  assert.equal(
+    await wc.executeJavaScript("document.querySelector('#moveAsideOnDrop').value"),
+    'visible',
+  )
   assert.equal(await wc.executeJavaScript("document.querySelector('#fileDrag').checked"), false)
   // Chromium creates real File objects from these disposable paths. This crosses
   // the preload boundary instead of replacing it with a renderer mock.
@@ -672,10 +689,34 @@ async function checkReceive() {
   wc.send('update', 'state', firstShare)
   await painted()
   assert.ok(
+    await wc.executeJavaScript(`(() => {
+    document.querySelector('#settings').click()
+    const playback = document.querySelector('#preferences[open] #playback')
+    if (!playback?.offsetWidth || playback.disabled || !document.querySelector('#preferences #park').checked) return false
+    playback.click()
+    return true
+  })()`),
+  )
+  assert.deepEqual(ops.splice(0), ['playback first'])
+  wc.send('update', 'state', { ...firstShare, playback: 'playing', canShare: false })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    document.querySelector('#playback').checked && document.querySelector('#parkRow').hidden &&
+    document.querySelector('#resize').disabled
+  `),
+  )
+  await wc.executeJavaScript(
+    "document.querySelector('#playback').click(); document.querySelector('#preferences').close()",
+  )
+  assert.deepEqual(ops.splice(0), ['playback first'])
+  wc.send('update', 'state', firstShare)
+  await painted()
+  assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#another').click()
     document.querySelector('#picker').open && !document.querySelector('#input').checked &&
-    !document.querySelector('#resize').checked && document.querySelector('#parkRow').hidden &&
+    !document.querySelector('#resize').checked && !document.querySelector('#parkRow').offsetWidth &&
     document.querySelector('#audio').value==='local'
   `),
   )
@@ -694,7 +735,8 @@ async function checkReceive() {
   await painted()
   assert.ok(
     await wc.executeJavaScript(`
-    document.querySelector('#sessionList').value==='second' && document.querySelector('#another').hidden
+    document.querySelector('#sessionList').value==='second' && document.querySelector('#another').hidden &&
+    document.querySelector('#playback').disabled && document.querySelector('#placementWindow').textContent==='Second test'
   `),
   )
   await wc.executeJavaScript(`
@@ -712,6 +754,14 @@ async function checkReceive() {
     document.querySelector('#stop').click()
   `)
   assert.deepEqual(ops.splice(0), ['stop first'])
+  wc.send('update', 'state', { ...firstShare, mac: false, playbackBuild: false })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+    document.querySelector('#playbackRow').hidden && document.querySelector('#moveAsideOnDropRow').hidden &&
+    !document.querySelector('#parkRow').hidden
+  `),
+  )
   wc.send('update', 'state', desktop)
   await painted()
   await wc.executeJavaScript(`

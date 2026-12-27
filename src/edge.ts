@@ -193,8 +193,7 @@ export class Control {
           'Resize unavailable. Focus the original and check that it is resizable and not maximized.',
         )
       if (line === 'nocontrol')
-        this.clickError =
-          'Try a plain click or turn off Move the original aside in Sharing controls.'
+        this.clickError = 'Try a plain click or turn off Move the original aside in Settings.'
       if (line === 'unconfirmed')
         this.clickError = 'macOS did not confirm the click. Check the result before clicking again.'
       if (line === 'blocked' || line === 'blocked key' || line === 'blocked click') {

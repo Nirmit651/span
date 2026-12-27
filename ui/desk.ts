@@ -329,6 +329,27 @@ function render(s: any) {
   )
   hide('shortcut', !online || !s.shortcut)
   hide('noShortcut', !online || s.shortcut)
+  const windows = s.windows ?? []
+  const sharing = online && sending
+  hide('placement', !s.mac && !sharing)
+  hide('moveAsideOnDropRow', !s.mac)
+  field('moveAsideOnDrop').value = s.moveAsideOnDrop === false ? 'visible' : 'aside'
+  hide('placementWindow', !sharing || windows.length < 2)
+  label(
+    'placementWindow',
+    windows.find((w: { session: string }) => w.session === session)?.label ?? '',
+  )
+  hide('parkRow', !sharing || !!s.playback)
+  field('park').checked = !!s.parked
+  field('park').disabled = !sharing || !!access || s.resize || !!s.playback
+  hide('playbackRow', !s.playbackBuild)
+  field('playback').checked = !!s.playback
+  field('playback').disabled =
+    !sharing ||
+    (s.playback
+      ? s.playback !== 'playing'
+      : windows.length !== 1 || !!access || s.resize || s.sourceHidden)
+  label('placementHint', placementHint(s, sharing, windows.length, access))
   if (!online) return
   const key = JSON.stringify(s.displays)
   if (displayKey !== key) {
@@ -379,35 +400,18 @@ function render(s: any) {
   hide('appSoundRow', !managing || !soundSession)
   field('appSound').checked = !!s.soundEnabled
   field('appSound').disabled = s.sourceHidden && !s.soundEnabled
-  hide('parkRow', !managing || !!s.playback)
-  hide('playbackRow', !managing || !s.playbackBuild)
-  field('playback').checked = !!s.playback
-  field('playback').disabled = s.playback
-    ? s.playback !== 'playing'
-    : !!access || s.resize || s.sourceHidden
   if (managing) {
     field('input').checked = s.input
     field('resize').checked = s.resize
-    field('park').checked = s.parked
-    field('park').disabled = !!access || s.resize
   }
   field('input').disabled = field('control').disabled = !!access
   field('resize').disabled = !!access || (managing && (s.parked || !!s.playback))
   label(
     'accessHint',
     access ||
-      (managing && s.playback
-        ? s.playback === 'playing'
-          ? 'Keep the video tab selected. Turn this off to bring the window back.'
-          : 'Updating the temporary display…'
-        : managing && s.playbackBuild && !s.resize
-          ? 'The temporary display frees this desktop for other apps. Keep the video tab selected.'
-          : managing && s.parked
-            ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
-              (s.mac
-                ? 'For other desktops, right-click the source app in the Dock → Options → Assign To → All Desktops. This affects all its windows.'
-                : 'If playback pauses, uncheck Move the original aside.')
-            : ''),
+      (managing && (s.parked || s.playback)
+        ? 'Return the original in Settings → Window placement to allow resizing.'
+        : ''),
   )
   label(
     'dragHint',
@@ -415,7 +419,7 @@ function render(s: any) {
       ? s.canShare
         ? 'Drop another window at the ' + s.side + ' edge.'
         : s.playback
-          ? 'Turn off the temporary display to share a second window.'
+          ? 'Turn off the temporary display in Settings to share a second window.'
           : 'Return a window before sharing another.'
       : active
         ? 'Drop the viewer within 24 px of the ' + s.side + ' edge to return it.'
@@ -453,7 +457,6 @@ function render(s: any) {
                 : 'Ready. Copy text or an image on either computer.',
   )
   hide('session', !s.status)
-  const windows = s.windows ?? []
   const menu = $('sessionList') as HTMLSelectElement
   hide('another', !sending || !s.canShare)
   menu.hidden = windows.length < 2
@@ -475,6 +478,25 @@ function render(s: any) {
     : active
       ? 'Show window'
       : 'Share a window'
+}
+function placementHint(s: any, sharing: boolean, count: number, access: string) {
+  if (!sharing)
+    return s.playbackBuild ? 'Share one window from this Mac to use the temporary display.' : ''
+  if (s.playback)
+    return s.playback === 'playing'
+      ? 'Keep the video tab selected. Turn this off to bring the window back.'
+      : 'Updating the temporary display…'
+  if (access) return access
+  if (s.resize) return 'Turn off resizing in Sharing controls to move this window.'
+  if (s.playbackBuild) {
+    if (count !== 1) return 'The temporary display works with one shared window at a time.'
+    if (s.sourceHidden) return 'Restore the original window on this desktop first.'
+    return 'The temporary display moves this window to a separate screen. Keep the video tab selected.'
+  }
+  if (!s.parked) return ''
+  return s.mac
+    ? 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
+    : 'If playback pauses, uncheck Move the original aside.'
 }
 listen((op, s) => {
   if (op === 'state') render(s)
@@ -550,6 +572,8 @@ $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip', 'fileDrag'])
   $(id).onchange = () => call(id, field(id).checked)
 $('explorer').onchange = () => call('explorer', field('explorer').checked)
+$('moveAsideOnDrop').onchange = () =>
+  call('moveAsideOnDrop', field('moveAsideOnDrop').value === 'aside')
 $('appSound').onchange = () => {
   if (sending && soundSession)
     void call('appSound', { session: soundSession, enabled: field('appSound').checked })
@@ -599,8 +623,6 @@ async function openPicker(another: boolean) {
   if (active && !sending) return call('showViewer', { session })
   adding = another
   const managing = sending && !adding
-  hide('parkRow', !managing || field('playback').checked)
-  if (!managing) hide('playbackRow', true)
   hide('appSoundRow', !managing || !soundSession)
   const opened = ++generation
   label('pickerTitle', managing ? 'Sharing controls' : 'Share a window')

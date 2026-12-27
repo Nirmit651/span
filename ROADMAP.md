@@ -7,7 +7,9 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] Reproduced a macOS Services port timeout on the live development package. Two isolated bundles confirmed that the executable name determined whether Electron treated Span as packaged. A corrected package with a separate test identity received both disposable file URLs through the macOS Services dispatcher. No network transfer was part of that check.
 - [x] The user confirmed a physical edge transfer after enabling the target. Moved it into Settings → Files and made it default on after pairing. Tested a diagonal entry into a partially aligned edge. File offers still require acceptance on the other computer.
 - [x] User confirmed interactive control and reported occasional Windows-to-Mac pointer jumps. Replayed the previous 2,000-sample Windows timing trace. In the simulated 1,500 px/s sweep, the largest step fell from 22.4 to 21.0 px. Median relative lag stayed 14.1 ms and p95 went from 84.5 to 84.6 ms. The longest output gap remained 89.2 ms. This does not establish a physical improvement.
-- [ ] Verify direct shortcut offers with Finder and Explorer in the foreground on paired machines, repeat edge offers and test the physical mouse. Minimized playback and audio switching were deferred after the user reported both failed. While the source is unavailable, control remains suspended.
+- [x] On paired build `186d244eb`, the user invoked Send with Span in Finder. Windows received one 44-byte test file. Its SHA-256 matched the Mac original.
+- [x] In a muted Chromium test on the Mac, an unfocused window with an 8 × 180 strip exposed presented 60 frames in two seconds. Covering the exposed corner or minimizing the window yielded zero frames. Restoring it without focus yielded 61. This measures local frame callbacks only.
+- [ ] Verify the Explorer shortcut, multiple simultaneous Finder items, repeated edge offers and physical pointer movement. Minimized playback and audio switching were deferred after the user reported both failed. While the source is unavailable, control remains suspended.
 
 ## First clipboard update
 
@@ -18,7 +20,7 @@ A check records only the stated verification. Physical acceptance requires both 
 
 - [x] User confirmed Windows-to-Mac window dragging and nearly jitter-free mouse movement. The exact running versions could not be established after exit.
 - [x] Mac Electron accepted 20 individual files and a repeated 21st offer, showed multiple cues, switched a silent output and recovered after a planned video pause. A private Finder pasteboard check accepted two file URLs.
-- [ ] On the physical pair verify repeated gestures during live shares, Finder and Explorer shortcuts, actual headphone sound, YouTube lip sync and repeated Mac desktop changes. No guarantee that a hidden third-party app renders.
+- [ ] On the physical pair verify repeated gestures during live shares, multi-file shortcuts in both directions, actual headphone sound, YouTube lip sync and repeated Mac desktop changes. No guarantee that a hidden third-party app renders.
 
 ## Two live windows and background playback
 

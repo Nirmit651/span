@@ -6,7 +6,8 @@ A check records only the stated verification. Physical acceptance requires both 
 
 - [x] Removed the single-window restriction and queued placement while the second input helper starts. Unit checks cover shared startup, reuse, failed placement, independent return and display process failure.
 - [x] Two Mac loopback runs with separate Chrome windows on one 3120 × 1078 point display at 2× verified simultaneous motion, both return orders, independent clicks and cleanup. WebRTC samples showed 54–58 fps per 1520 × 1000 stream for a simple 30 fps test pattern. These include repeated frames. Electron working set totals were 716–725 MB with one stream and 1051–1068 MB with two. Both sender and receiver ran locally. These figures exclude Chrome and WindowServer.
-- [ ] Verify physical paired drops, both video and audio routes, Spaces changes, recovery and sustained performance with real content. Measure hardware capacity before extending the two-window limit.
+- [x] On paired build `76372e069`, the user confirmed that two Mac Chrome video windows and their separate sound routes worked on Windows. Span reported two shares, and macOS reported one Span Playback display alongside the physical screen.
+- [ ] Repeat from Windows, switch Spaces with both videos running, test recovery and measure sustained performance with real content. Measure hardware capacity before extending the two-window limit.
 
 ## Independent browser tab audio
 

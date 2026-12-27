@@ -37,6 +37,12 @@ On the real pair, check the limit in Settings → Diagnostics. With five availab
 
 For hands-on checks, share an editor and a moving test page from one machine. Grant control to only one. Switch viewers, try a click on both, minimize one, return it by dragging, add another and verify the other viewer stays live. Check that only the granted source receives input. Request app sound from the viewer, decline on the source and verify audio stays local. Retry on a fresh share and approve. Test **Show original** with playback tucked away. Repeat in reverse. Record real playback separately from the synthetic tests.
 
+## Recovery checks
+
+Run `node --test tests/link.test.mjs` for a silent peer, a two-way traffic interruption with a failed retry, and simulated resume while locked. The tests use fresh identities and local sockets. They do not sleep the OS or modify network interfaces.
+
+For a physical run, pair both apps and leave clipboard and desktop control off. Open **Settings → Open test pattern** and share only that window with sound local and control off. Check for a live stream and frame statistics. With the device owner present, sleep one machine for at least 20 seconds and unlock it. Confirm a real sleep and wake in the OS power history. Check that Span reconnects without a pairing prompt and reports zero live windows. Verify that input and clipboard toggles remain off, the original is usable, and the same pattern can be shared again. Repeat with the other computer. Record screen lock separately if sleep is prevented. In a separate run repeat with a network outage longer than the heartbeat timeout on a disposable test network. Never change a firewall or antivirus rule to perform this check.
+
 ## Window and file regression pass
 
 1. Pair matching builds and arrange Windows to the right. Enable Window dragging on Windows. With file targets also enabled, drag a disposable editor by the title bar to within 12 logical pixels of the left edge. Hold for the cue, then release. Repeat from maximized. Confirm one Mac viewer opens per approved share. If it fails, record the text under **Settings → Diagnostics → Last window drag**. Resize the editor and drag an Explorer file to the same edge separately. Neither should offer the editor.

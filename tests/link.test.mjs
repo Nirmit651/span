@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createConnection, createServer } from 'node:net'
 import { setTimeout as sleep } from 'node:timers/promises'
 import {
   Frames,
@@ -622,4 +623,88 @@ test('a trusted outbound link redials after loss, negotiates the smaller limit a
   a.recover()
   await sleep(1050)
   assert.ok(!a.online && !b.online)
+})
+
+test('lost traffic and a failed first retry recover without replay or another pairing', async (t) => {
+  const [a, b] = await Promise.all([0, 1].map(async () => new Link(await identity(), true)))
+  let offline = false
+  let refused = 0
+  const received = []
+  b.onData = ({ data }) => received.push(data)
+  // Stop forwarding both ways without changing network settings or ending TLS ourselves.
+  const relay = createServer((client) => {
+    if (offline) {
+      refused++
+      return client.destroy()
+    }
+    const peer = createConnection(destination, '127.0.0.1')
+    for (const [from, to] of [
+      [client, peer],
+      [peer, client],
+    ]) {
+      from.on('data', (bytes) => {
+        if (!offline) to.write(bytes)
+      })
+      from.on('error', () => from.destroy())
+      from.on('close', () => to.destroy())
+    }
+  })
+  t.after(() => {
+    a.close()
+    b.close()
+    relay.close()
+  })
+  const destination = await b.start()
+  await a.start()
+  await new Promise((resolve, reject) => {
+    relay.once('error', reject)
+    relay.listen(0, '127.0.0.1', resolve)
+  })
+  a.connect({ ip: '127.0.0.1', id: b.id, mac: false }, relay.address().port)
+  await until(() => a.code && a.code === b.code, [a, b])
+  a.confirm(a.code)
+  b.confirm(b.code)
+  await until(() => a.online && b.online)
+  offline = true
+  assert.equal(a.send('probe', 'stale'), true)
+  for (let i = 0; i < 110 && !refused; i++) await sleep(100)
+  assert.ok(refused > 0)
+  assert.ok(!a.online && !b.online)
+  assert.equal(a.send('probe', 'offline'), false)
+  offline = false
+  await until(() => a.online && b.online)
+  assert.equal(a.trusted, b.id)
+  assert.equal(b.trusted, a.id)
+  assert.equal(a.send('probe', 'fresh'), true)
+  await until(() => received.length > 0)
+  assert.deepEqual(received, ['fresh'])
+})
+
+test('resume retries the trusted peer only after unlock, even with repeated wake events', async (t) => {
+  const [a, b] = await pairedPeers(t)
+  const seen = []
+  b.onData = ({ data }) => seen.push(data)
+  // Drive the Link calls from the desktop power handlers without sleeping a CI host.
+  a.disconnect()
+  await until(() => !b.online)
+  a.enabled = false
+  a.disconnect()
+  a.recover()
+  await sleep(1100)
+  assert.ok(!a.online && !b.online)
+  assert.equal(a.send('probe', 'locked'), false)
+  a.enabled = true
+  a.recover()
+  a.recover()
+  await until(() => a.online && b.online, [a, b])
+  assert.equal(a.code, '')
+  assert.equal(b.code, '')
+  a.send('probe', 'unlocked')
+  await until(() => seen.length > 0)
+  assert.deepEqual(seen, ['unlocked'])
+  a.disconnect()
+  await until(() => !b.online)
+  a.recover()
+  await until(() => a.online && b.online, [a, b])
+  assert.equal(a.trusted, b.id)
 })

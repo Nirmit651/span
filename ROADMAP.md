@@ -14,7 +14,9 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] The edge gesture has one setting under Files. A detected drag always shows its drop box when enabled. Local Mac checks cover an early cue, release, cancellation, multiple offers and receiving after a second drag.
 - [x] A local TLS test reconnected trusted peers after connection loss and verified a manual pause prevented retries.
 - [x] On paired build `1992520be`, the user verified that Explorer’s Send with Span shortcut and a subsequent edge drop arrived as separate offers on the Mac.
-- [ ] Verify a real lock and unlock and a network interruption with both machines. Check grants are off after reconnect.
+- [x] On the physical pair running `bffd1b13a`, the Mac sent a view-only test pattern with local sound. Pausing the Mac Span process for 8.58 seconds interrupted heartbeats. Windows closed the old socket at 5.06 seconds. A new TCP connection was visible 0.86 seconds after resume. The workspace showed Connected, zero live windows and control, window dragging and clipboard off. A new share of the same pattern worked. Network adapters stayed on.
+- [x] A loopback TLS relay discarded traffic in both directions, then refused the first retry. The peers reconnected without manual confirmation and only a fresh message arrived. Simulated suspend, locked resume, unlock and duplicate wake calls exercised the link layer separately.
+- [ ] Verify physical sleep and wake on each OS and a real Wi-Fi interruption. Confirm the connection returns, all shares end and control and clipboard stay off. The first Mac sleep attempts caused two brief connection interruptions but macOS did not record a full sleep cycle.
 
 ## Up to five windows on one temporary display
 

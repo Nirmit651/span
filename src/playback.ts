@@ -5,7 +5,7 @@ import { join } from 'node:path'
 type Display = Pick<Electron.Display, 'id' | 'bounds' | 'scaleFactor'>
 type Phase = 'starting' | 'moving' | 'playing' | 'returning' | 'closing'
 
-// One opt-in display per Mac. Keep the display alive until the input helper
+// One temporary display per Mac. Keep the display alive until the input helper
 // has moved the source home. No network message can choose a display ID.
 export class Playback {
   private live?: {

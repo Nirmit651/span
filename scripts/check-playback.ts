@@ -58,7 +58,19 @@ export async function checkPlayback(sender: Session, receiver: Session) {
     throw Error('Timed out: ' + name + ' phase=' + trial.phase)
   }
   try {
-    sender.share(source, {}, false)
+    const auto = process.argv.includes('--auto-drop')
+    if (auto) {
+      control.start()
+      await until('input helper', () => control.available)
+      const origin = home ?? { x: before[0].workArea.x + 50, y: before[0].workArea.y + 70 }
+      sender.share(
+        source,
+        {},
+        { id: Number(source.id.split(':')[1]), origin, along: 0.5 },
+        'playback',
+      )
+      assert.equal(trial.phase, 'starting')
+    } else sender.share(source, {})
     await until('capture', () => Number((receiver.metrics as { frames?: number }).frames) > 4)
     assert.ok(control.available, 'Test helper needs Accessibility')
     const wc = receiver.video!.wc
@@ -95,11 +107,16 @@ export async function checkPlayback(sender: Session, receiver: Session) {
       if (label !== 'Original')
         assert.ok(results.columns >= 15 && results.maxStillMs < 1000, 'Frozen decoded video')
     }
-    await sample('Original')
-    control.write('park')
-    await until('initial corner placement', () => control.parked)
     let child: ChildProcessWithoutNullStreams | undefined
-    trial.start(before, () => (child = spawn(join(__dirname, 'playback-display'), ['--temporary'])))
+    if (!auto) {
+      await sample('Original')
+      control.write('park')
+      await until('initial corner placement', () => control.parked)
+      trial.start(
+        before,
+        () => (child = spawn(join(__dirname, 'playback-display'), ['--temporary'])),
+      )
+    }
     await until('placement', () => trial.phase === 'playing')
     const attached = screen.getAllDisplays()
     const owned = attached.find((d) => !trial.physical(d))
@@ -183,6 +200,16 @@ export async function checkPlayback(sender: Session, receiver: Session) {
     const text = await readStatus()
     console.log('Keyboard', text)
     assert.equal(text, 'Paused · Clicks 2 · Space 1')
+    if (process.argv.includes('--switch-off')) {
+      trial.stop()
+      await until(
+        'switch off',
+        () => !trial.phase && !control.parked && screen.getAllDisplays().length === before.length,
+      )
+      assert.ok(sender.video && receiver.video)
+      if (original) assert.deepEqual(original.getBounds(), home)
+      console.log('Verified switch off without ending the stream')
+    }
     receiver.finish()
     await until(
       'return',

@@ -331,8 +331,9 @@ function render(s: any) {
   hide('noShortcut', !online || s.shortcut)
   const windows = s.windows ?? []
   const sharing = online && sending
+  const automatic = s.playbackBuild && s.playbackOnDrop !== false
   hide('placement', !s.mac && !sharing)
-  hide('moveAsideOnDropRow', !s.mac)
+  hide('moveAsideOnDropRow', !s.mac || automatic)
   field('moveAsideOnDrop').value = s.moveAsideOnDrop === false ? 'visible' : 'aside'
   hide('placementWindow', !sharing || windows.length < 2)
   label(
@@ -343,12 +344,17 @@ function render(s: any) {
   field('park').checked = !!s.parked
   field('park').disabled = !sharing || !!access || s.resize || !!s.playback
   hide('playbackRow', !s.playbackBuild)
-  field('playback').checked = !!s.playback
-  field('playback').disabled =
-    !sharing ||
-    (s.playback
-      ? s.playback !== 'playing'
-      : windows.length !== 1 || !!access || s.resize || s.sourceHidden)
+  field('playback').checked = automatic
+  hide(
+    'playbackNow',
+    !automatic ||
+      !sharing ||
+      !!s.playback ||
+      windows.length !== 1 ||
+      !!access ||
+      s.resize ||
+      s.sourceHidden,
+  )
   label('placementHint', placementHint(s, sharing, windows.length, access))
   if (!online) return
   const key = JSON.stringify(s.displays)
@@ -480,20 +486,20 @@ function render(s: any) {
       : 'Share a window'
 }
 function placementHint(s: any, sharing: boolean, count: number, access: string) {
-  if (!sharing)
-    return s.playbackBuild ? 'Share one window from this Mac to use the temporary display.' : ''
   if (s.playback)
     return s.playback === 'playing'
       ? 'Keep the video tab selected. Turn this off to bring the window back.'
       : 'Updating the temporary display…'
-  if (access) return access
-  if (s.resize) return 'Turn off resizing in Sharing controls to move this window.'
-  if (s.playbackBuild) {
+  if (sharing && access) return access
+  if (sharing && s.resize) return 'Turn off resizing in Sharing controls to move this window.'
+  if (s.playbackBuild && s.playbackOnDrop !== false) {
+    if (!sharing)
+      return 'Drag a window across to keep its video playing while you switch desktops. Keep the video tab selected.'
     if (count !== 1) return 'The temporary display works with one shared window at a time.'
-    if (s.sourceHidden) return 'Restore the original window on this desktop first.'
-    return 'The temporary display moves this window to a separate screen. Keep the video tab selected.'
+    if (s.sourceHidden) return 'Ready for the next drop. The current window is hidden on the Mac.'
+    return 'Ready for the next drop. This window is still on your Mac desktop.'
   }
-  if (!s.parked) return ''
+  if (!sharing || !s.parked) return ''
   return s.mac
     ? 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
     : 'If playback pauses, uncheck Move the original aside.'
@@ -578,7 +584,10 @@ $('appSound').onchange = () => {
   if (sending && soundSession)
     void call('appSound', { session: soundSession, enabled: field('appSound').checked })
 }
-for (const id of ['input', 'resize', 'park', 'playback'])
+$('playback').onchange = () =>
+  call('playbackOnDrop', { session, enabled: field('playback').checked })
+$('playbackNow').onclick = () => call('playbackNow', { session })
+for (const id of ['input', 'resize', 'park'])
   $(id).onchange = () => {
     if (sending && !adding) void call(id, { session, enabled: field(id).checked })
   }

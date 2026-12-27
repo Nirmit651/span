@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { screen } from 'electron'
 import { appAudio, audioMode, type AudioMode } from './audio.ts'
 import { viewerBounds, type Drop } from './drag.ts'
 import { canForwardInput, directSDP, resizeCommand, usesMediaPort } from './input.ts'
@@ -17,6 +18,7 @@ export function windowSession(
     warning: (text: string) => void
     clearInputWarning: () => void
     shortcut: () => boolean
+    canUsePlayback: () => boolean
     begin: (slot: number) => number
     end: () => void
     requestSound: (title: string, signal: AbortSignal) => Promise<boolean>
@@ -258,24 +260,50 @@ export function windowSession(
     return current
   }
 
+  function startPlayback() {
+    if (
+      !mac ||
+      !video?.sender ||
+      !sourceId ||
+      !host.canUsePlayback() ||
+      !control.available ||
+      !host.shortcut() ||
+      resizeWindow ||
+      sourceHidden ||
+      desktop.receiving ||
+      desktop.portal
+    )
+      return false
+    // Only a local drop or Settings action may create a display. Never wait
+    // for a peer's first-frame message or move the source into the corner first.
+    parkOnDisplay = false
+    desktop.release()
+    control.playback.start(screen.getAllDisplays())
+    return true
+  }
   function share(
     source: Electron.DesktopCapturerSource | Electron.WebFrameMain,
     request: { audio?: AudioMode; input?: boolean; resize?: boolean },
-    moveAsideOnDrop: boolean,
     drop?: Drop,
+    placement: 'visible' | 'aside' | 'playback' = 'visible',
   ) {
     const shortcut = host.shortcut()
     openVideo(randomUUID(), source, audioMode(request.audio))
+    controlWindow = request.input === true && desktop.available && shortcut
+    resizeWindow = request.resize === true && desktop.available && shortcut
     if (drop) {
       arrival = drop.along
-      parkOnDisplay = mac && moveAsideOnDrop && desktop.available && shortcut
       const size = drop.snapped ? [drop.snapped.width, drop.snapped.height] : []
       control.write(
         ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
       )
+      if (placement === 'playback') {
+        if (!startPlayback())
+          warning(
+            'Sharing in place. The temporary display needs one window, Accessibility and the release shortcut.',
+          )
+      } else parkOnDisplay = mac && placement === 'aside' && desktop.available && shortcut
     }
-    controlWindow = request.input === true && desktop.available && shortcut
-    resizeWindow = request.resize === true && desktop.available && shortcut
     state()
   }
   function receive(op: string, data: any) {
@@ -465,6 +493,7 @@ export function windowSession(
     receive,
     ipc,
     share,
+    startPlayback,
     settings,
     finish,
     get video() {

@@ -199,6 +199,14 @@
       <p id="permissions"></p>
       <div id="placement" hidden>
         <h3>Window placement</h3>
+        <label id="playbackRow" hidden
+          ><input type="checkbox" id="playback" aria-describedby="placementHint" />Use a temporary
+          display for window drops (beta)</label
+        >
+        <p id="placementHint" role="status"></p>
+        <button id="playbackNow" class="text" hidden>
+          Move this window to the temporary display
+        </button>
         <label id="moveAsideOnDropRow" hidden
           >After a window drop
           <select id="moveAsideOnDrop">
@@ -210,11 +218,6 @@
         <label id="parkRow" hidden
           ><input type="checkbox" id="park" />Move the original aside for this share</label
         >
-        <label id="playbackRow" hidden
-          ><input type="checkbox" id="playback" aria-describedby="placementHint" />Keep video
-          playing on a temporary display (beta)</label
-        >
-        <p id="placementHint" role="status"></p>
       </div>
       <h3>Files</h3>
       <label><input type="checkbox" id="fileDrag" /><span id="fileDragLabel"></span></label>

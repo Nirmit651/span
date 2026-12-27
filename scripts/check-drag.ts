@@ -501,8 +501,19 @@ async function checkReceive() {
   assert.ok(
     await wc.executeJavaScript(`(() => {
     document.querySelector('#settings').click()
+    const auto = document.querySelector('#preferences[open] #playback')
+    if (!auto?.checked || auto.disabled || !auto.offsetWidth || !document.querySelector('#moveAsideOnDropRow').hidden) return false
+    auto.click()
+    return true
+  })()`),
+  )
+  assert.deepEqual(ops.splice(0), ['playbackOnDrop '])
+  wc.send('update', 'state', { ...desktop, playbackOnDrop: false })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`(() => {
     const placement = document.querySelector('#preferences[open] #moveAsideOnDrop')
-    if (placement?.value !== 'aside' || !document.querySelector('#playback').disabled) return false
+    if (placement?.value !== 'aside' || !placement.offsetWidth || document.querySelector('#playback').checked) return false
     placement.value = 'visible'
     placement.dispatchEvent(new Event('change'))
     document.querySelector('#preferences').close()
@@ -510,7 +521,12 @@ async function checkReceive() {
   })()`),
   )
   assert.deepEqual(ops.splice(0), ['moveAsideOnDrop false'])
-  wc.send('update', 'state', { ...desktop, fileDrag: false, moveAsideOnDrop: false })
+  wc.send('update', 'state', {
+    ...desktop,
+    fileDrag: false,
+    playbackOnDrop: false,
+    moveAsideOnDrop: false,
+  })
   await painted()
   assert.equal(
     await wc.executeJavaScript("document.querySelector('#moveAsideOnDrop').value"),
@@ -686,18 +702,29 @@ async function checkReceive() {
     status: 'Sharing one window',
     windows: [{ session: 'first', label: 'First test' }],
   }
-  wc.send('update', 'state', firstShare)
+  wc.send('update', 'state', { ...firstShare, sourceHidden: true, playbackOnDrop: false })
   await painted()
   assert.ok(
     await wc.executeJavaScript(`(() => {
     document.querySelector('#settings').click()
     const playback = document.querySelector('#preferences[open] #playback')
-    if (!playback?.offsetWidth || playback.disabled || !document.querySelector('#preferences #park').checked) return false
+    if (!playback?.offsetWidth || playback.disabled || playback.checked || !document.querySelector('#preferences #park').checked) return false
     playback.click()
     return true
   })()`),
   )
-  assert.deepEqual(ops.splice(0), ['playback first'])
+  assert.deepEqual(ops.splice(0), ['playbackOnDrop first'])
+  wc.send('update', 'state', { ...firstShare, sourceHidden: true })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(
+      "document.querySelector('#playback').checked && !document.querySelector('#playback').disabled && document.querySelector('#playbackNow').hidden",
+    ),
+  )
+  wc.send('update', 'state', firstShare)
+  await painted()
+  await wc.executeJavaScript("document.querySelector('#playbackNow').click()")
+  assert.deepEqual(ops.splice(0), ['playbackNow first'])
   wc.send('update', 'state', { ...firstShare, playback: 'playing', canShare: false })
   await painted()
   assert.ok(
@@ -709,7 +736,7 @@ async function checkReceive() {
   await wc.executeJavaScript(
     "document.querySelector('#playback').click(); document.querySelector('#preferences').close()",
   )
-  assert.deepEqual(ops.splice(0), ['playback first'])
+  assert.deepEqual(ops.splice(0), ['playbackOnDrop first'])
   wc.send('update', 'state', firstShare)
   await painted()
   assert.ok(
@@ -736,7 +763,8 @@ async function checkReceive() {
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#sessionList').value==='second' && document.querySelector('#another').hidden &&
-    document.querySelector('#playback').disabled && document.querySelector('#placementWindow').textContent==='Second test'
+    !document.querySelector('#playback').disabled && document.querySelector('#playbackNow').hidden &&
+    document.querySelector('#placementWindow').textContent==='Second test'
   `),
   )
   await wc.executeJavaScript(`

@@ -30,6 +30,7 @@ async function checkGrants(link: Link) {
     warning: fail,
     clearInputWarning() {},
     shortcut: () => true,
+    canUsePlayback: () => true,
     begin: () => 1,
     end() {},
     requestSound: () => {
@@ -40,7 +41,7 @@ async function checkGrants(link: Link) {
     },
   })
   const source = { name: 'Disposable', id: 'window:123:0' } as Electron.DesktopCapturerSource
-  s.share(source, {}, false)
+  s.share(source, {})
   const token = s.token
   control.parked = true
   s.receive('showOriginal', { token })
@@ -56,7 +57,7 @@ async function checkGrants(link: Link) {
   assert.equal(prompts, 1)
   assert.equal(s.snapshot().soundEnabled, false)
   s.finish(false)
-  s.share(source, {}, false)
+  s.share(source, {})
   s.receive('presented', { token: s.token })
   resolve(true)
   await wait(10)
@@ -66,6 +67,30 @@ async function checkGrants(link: Link) {
   await wait(10)
   assert.equal(s.snapshot().soundEnabled, true)
   s.finish(false)
+  if (mac) {
+    let starts = 0
+    control.playback.start = () => {
+      starts++
+    }
+    const drop = { id: 123, origin: { x: 50, y: 60 }, along: 0.5 }
+    writes.length = 0
+    s.share(source, {}, drop, 'playback')
+    assert.equal(starts, 1)
+    assert.ok(writes.includes('restore 50 60'))
+    for (let i = 0; i < 2; i++) s.receive('presented', { token: s.token })
+    assert.equal(starts, 1)
+    assert.ok(!writes.includes('park'))
+    s.finish(false)
+    s.share(source, {}, drop, 'aside')
+    s.receive('presented', { token: s.token })
+    assert.ok(writes.includes('park'))
+    s.finish(false)
+    s.share(source, {}, drop, 'visible')
+    s.receive('presented', { token: s.token })
+    assert.equal(writes.filter((w) => w === 'park').length, 1)
+    assert.equal(starts, 1)
+    s.finish(false)
+  }
   console.log('Verified restore permission and per-window audio consent expiry')
 }
 function peer(link: Link) {
@@ -76,7 +101,8 @@ function peer(link: Link) {
     state() {},
     warning: fail,
     clearInputWarning() {},
-    shortcut: () => false,
+    shortcut: () => process.argv.includes('--playback-display'),
+    canUsePlayback: () => process.argv.includes('--playback-display'),
     requestSound: async () => false,
     begin: () => ++generation,
     end() {},
@@ -133,7 +159,7 @@ app
       panel('fixture', { width: 880, height: 520 }),
     ]
     for (const w of windows) await until('source loaded', () => !w.webContents.isLoading())
-    const start = (i: number) => senders[i].share(windows[i].webContents.mainFrame, {}, false)
+    const start = (i: number) => senders[i].share(windows[i].webContents.mainFrame, {})
     start(0)
     start(1)
     const frames = (i: number) => Number((viewers[i].metrics as { frames?: number }).frames ?? 0)

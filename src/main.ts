@@ -141,6 +141,7 @@ async function workspace() {
     state,
     warning,
     shortcut: () => shortcut,
+    canUsePlayback: (): boolean => playbackBuild && !playback() && active().length === 1,
     async requestSound(title: string, signal: AbortSignal) {
       show()
       const result = await dialog.showMessageBox(desk, {
@@ -169,6 +170,7 @@ async function workspace() {
   }
   const sessions = [windowSession(0, control, host), windowSession(1, extra, host)]
   const playbackBuild = mac && existsSync(join(__dirname, 'playback-display'))
+  const playbackOnDrop = () => playbackBuild && saved.playbackOnDrop !== false
   const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
   const physical = (d: Electron.Display) => playback()?.physical(d) ?? true
   const active = () => sessions.filter((s) => s.video)
@@ -199,6 +201,7 @@ async function workspace() {
       local: interfaces().map((i) => i.ip),
       mac,
       playbackBuild,
+      playbackOnDrop: playbackOnDrop(),
       moveAsideOnDrop: saved.moveAsideOnDrop !== false,
       playback: current().control.playback.phase,
       displays: screen
@@ -474,7 +477,12 @@ async function workspace() {
 
       sessions
         .find((s) => !s.video && !s.control.returnPending)
-        ?.share(source, request, saved.moveAsideOnDrop !== false, drop)
+        ?.share(
+          source,
+          request,
+          drop,
+          playbackOnDrop() ? 'playback' : saved.moveAsideOnDrop === false ? 'visible' : 'aside',
+        )
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
     }
@@ -615,6 +623,19 @@ async function workspace() {
       saved.moveAsideOnDrop = data
       save()
     }
+    if (
+      op === 'playbackOnDrop' &&
+      playbackBuild &&
+      desk.isFocused() &&
+      !control.receiving &&
+      !control.portal &&
+      typeof data?.enabled === 'boolean'
+    ) {
+      saved.playbackOnDrop = data.enabled
+      save()
+      if (!data.enabled) playback()?.stop()
+      else if (data.session && data.session === current().token) current().startPlayback()
+    }
     if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {
       try {
         setShortcut(data)
@@ -696,24 +717,7 @@ async function workspace() {
 
       const target = sessions.find((s) => s.token && s.token === data?.session)
       if (target) {
-        if (op === 'playback' && playbackBuild && target.video?.sender && desk.isFocused()) {
-          const c = target.control
-          if (data.enabled === false) c.playback.stop()
-          else if (
-            data.enabled === true &&
-            active().length === 1 &&
-            !playback() &&
-            c.available &&
-            shortcut &&
-            !target.snapshot().resize &&
-            !target.snapshot().sourceHidden &&
-            !control.receiving &&
-            !control.portal
-          ) {
-            control.release()
-            c.playback.start(screen.getAllDisplays())
-          }
-        }
+        if (op === 'playbackNow' && playbackOnDrop() && desk.isFocused()) target.startPlayback()
         if (op === 'selectWindow') selected = target.slot
         if (op === 'stop' || typeof data.enabled === 'boolean') target.settings(op, data.enabled)
       }

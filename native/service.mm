@@ -4,7 +4,7 @@
 #endif
 
 // Finder delivers a private service pasteboard on the AppKit thread. Read only
-// selected file URLs. The main process still asks before offering anything.
+// selected file URLs. The main process decides whether the peer is ready.
 @interface SpanService : NSObject
 @property(copy) NSArray<NSString*> *pending;
 @end

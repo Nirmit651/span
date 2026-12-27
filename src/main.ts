@@ -122,7 +122,9 @@ async function workspace() {
   )
   tray.on('click', show)
   app.on('activate', show)
-  app.on('second-instance', show)
+  app.on('second-instance', (_, argv) => {
+    if (mac || !argv.includes('--send-with-span')) show()
+  })
   desk.on('close', (e) => {
     if (!quitting) {
       e.preventDefault()
@@ -236,8 +238,14 @@ async function workspace() {
     state()
   }
   link.onError = control.warn = warning
+  let discardShortcut: (() => void) | undefined
   try {
-    watchSelection((paths) => {
+    discardShortcut = watchSelection((paths) => {
+      if (link.online && !control.receiving && (mac || explorer) && !selection.length) {
+        files.offer(paths)
+        return
+      }
+      if (desk.isMinimized()) desk.restore()
       show()
       if (selection.length + paths.length > 256)
         return warning('Review the current selection before adding more files.')
@@ -346,6 +354,8 @@ async function workspace() {
   }
   link.onState = () => {
     if (wasOnline !== link.online) {
+      // A pending Finder selection must never go to a newly connected peer.
+      discardShortcut?.()
       wasOnline = link.online
       if (!wasOnline) {
         reset()
@@ -830,7 +840,22 @@ else
     .whenReady()
     .then(async () => {
       if (testing && process.argv.includes('--permissions')) {
-        if (mac && app.isPackaged) watchSelection(() => {})
+        if (mac) {
+          if (!app.isPackaged) throw Error('Expected packaged Span')
+          if (process.argv.includes('--finder-test')) {
+            // No network or file access. Check what AppKit delivered, not just
+            // NSPerformService's return value (it can succeed on timeout).
+            watchSelection((paths) => {
+              const ok =
+                paths.length === 2 && paths[0] === '/tmp/Span one.txt' && paths[1] === '/tmp/猫.png'
+              if (ok) console.log('Verified Finder service delivery')
+              app.exit(ok ? 0 : 1)
+            })
+            setTimeout(() => app.exit(2), 30000)
+            return
+          }
+          watchSelection(() => {})
+        }
         console.log(
           JSON.stringify({
             screen: permissions(),

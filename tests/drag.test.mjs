@@ -196,7 +196,10 @@ test('file target requires peer layout and honors partial seams', () => {
   const t = new FileEdge()
   t.sample({ x: -500, y: 40 }, true, bounds, 'right', remote, 'center')
   assert.equal(t.sample({ x: -1, y: 40 }, true, bounds, 'right', remote, 'center'), undefined)
+  assert.ok(t.sample({ x: -1, y: 410 }, true, bounds, 'right', remote, 'center'))
+  assert.equal(t.sample({ x: -1, y: 40 }, true, bounds, 'right', remote, 'center'), undefined)
   assert.equal(t.sample({ x: -1, y: 410 }, true, bounds, 'right'), undefined)
+  assert.equal(t.sample({ x: -1, y: 410 }, true, bounds, 'right', remote, 'center'), undefined)
 })
 
 test('Windows reanchors after drag-to-restore and still requires a real title drag', () => {

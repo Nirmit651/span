@@ -354,10 +354,10 @@ small {
   min-height: 46px;
 }
 .features label {
-  min-height: 77px;
+  min-height: 61px;
   gap: 16px;
   cursor: pointer;
-  padding: 13px 3px;
+  padding: 8px 3px;
 }
 .features label + label {
   border-top: 1px solid var(--line);
@@ -765,10 +765,6 @@ dialog #stop {
   }
   #computers {
     max-width: 455px;
-  }
-  .features label {
-    min-height: 66px;
-    padding: 9px 3px;
   }
 }
 @media (max-width: 610px) {

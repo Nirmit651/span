@@ -486,6 +486,15 @@ async function checkReceive() {
       "document.querySelector('#mismatch').hidden && document.querySelector('#sendLink').offsetWidth>0",
     ),
   )
+  assert.ok(
+    await wc.executeJavaScript(`(() => {
+    const toggle = document.querySelector('#linked #fileDrag')
+    if (!toggle?.offsetWidth || toggle.checked) return false
+    toggle.click()
+    return toggle.checked
+  })()`),
+  )
+  assert.deepEqual(ops.splice(0), ['fileDrag true'])
   // Chromium creates real File objects from these disposable paths. This crosses
   // the preload boundary instead of replacing it with a renderer mock.
   const root = mkdtempSync(join(tmpdir(), 'span-check-'))
@@ -621,6 +630,7 @@ async function checkReceive() {
   wc.send('update', 'state', {
     ...desktop,
     side: 'top',
+    fileDrag: true,
     alignment: 'center',
     links: [['test-link', 'https://example.org/']],
   })
@@ -628,6 +638,7 @@ async function checkReceive() {
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#side').value==='top' &&
+    document.querySelector('#fileDragLabel').textContent.includes('top edge') &&
     document.querySelector('#alignment').value==='center' &&
     document.querySelector('#computers').style.flexDirection==='column-reverse' &&
     document.querySelector('#links span').textContent==='https://example.org/'

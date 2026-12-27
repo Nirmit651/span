@@ -101,7 +101,6 @@ export class DesktopPointer {
     this.stop ??= this.schedule(() => this.tick(), this.stepMs)
   }
   private tick() {
-    // Drain a burst within the same time budget as 96 ms of source movement.
     // Durations are expressed in 4 ms units. Subdivide only on the Mac receiver.
     // A Mac has twice as many ticks to follow a burst. Limit the speed jump
     // without slowing isolated corrections or waiting for a future sample.
@@ -109,9 +108,12 @@ export class DesktopPointer {
     const rate = this.timed
       ? Math.min(mac ? 1.75 : 2, 1 + Math.max(0, this.remaining - 2) / (mac ? 3 : 6))
       : 1
-    if (this.remaining > 24) {
-      for (const point of this.path) point.ticks *= 24 / this.remaining
-      this.remaining = 24
+    // Avoid compressing a 100 ms Wi-Fi burst on top of the Mac's 1.75x
+    // catch-up speed. Bound the full-speed part of recovery to 64 ms.
+    const limit = mac ? 28 : 24
+    if (this.remaining > limit) {
+      for (const point of this.path) point.ticks *= limit / this.remaining
+      this.remaining = limit
     }
     let advance = (rate * this.stepMs) / 4
     if (this.remaining <= advance + this.stepMs / 16) return this.flush()

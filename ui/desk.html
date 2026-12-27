@@ -147,6 +147,11 @@
               ><input type="checkbox" role="switch" id="drag"
             /></label>
             <label
+              ><svg><use href="#folder" /></svg
+              ><span>File dragging<small id="fileDragLabel"></small></span
+              ><input type="checkbox" role="switch" id="fileDrag"
+            /></label>
+            <label
               ><svg><use href="#mouse" /></svg
               ><span>Keyboard &amp; mouse<small id="edge"></small></span
               ><input type="checkbox" role="switch" id="control"
@@ -287,11 +292,6 @@
           Choose files
         </button>
       </div>
-      <label
-        ><input type="checkbox" id="fileDrag" /><span id="fileDragLabel"
-          >Show file drop target at the paired edge</span
-        ></label
-      >
       <button class="text" id="offerFiles">Offer copied files</button>
     </dialog>
     <template id="dismiss"

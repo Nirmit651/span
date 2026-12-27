@@ -38,7 +38,10 @@ export function watchSelection(receive: (paths: string[]) => void) {
     setInterval(() => {
       const paths = take()
       if (paths.length) receive(paths)
-    }, 350).unref()
+    }, 100).unref()
+    return () => {
+      take()
+    }
   } else if (process.platform === 'win32') {
     const collect = (argv: string[]) => {
       const paths = explorerSelection(argv)

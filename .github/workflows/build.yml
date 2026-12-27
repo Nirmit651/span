@@ -98,7 +98,19 @@ jobs:
       - run: node scripts/package.mjs
       - name: Check service loading and report grants without requesting access
         if: runner.os == 'macOS'
-        run: out/Span.app/Contents/MacOS/Electron --span-test --permissions
+        run: out/Span.app/Contents/MacOS/Span --span-test --permissions
+      - name: Deliver a private multi-file pasteboard through macOS Services
+        if: runner.os == 'macOS'
+        timeout-minutes: 1
+        run: |
+          open -g -n --stdout "$PWD/dist/finder.log" out/Span.app --args --span-test --permissions --finder-test
+          sleep 2
+          dist/check-service "Send with Span"
+          for i in {1..25}; do
+            if grep -q 'Verified Finder service delivery' dist/finder.log; then exit 0; fi
+            sleep 1
+          done
+          exit 1
       - name: Capture the disposable window using the Windows window picker API
         if: runner.os == 'Windows'
         timeout-minutes: 2
@@ -115,7 +127,7 @@ jobs:
           exit $job.ExitCode
       - name: Stream the packaged app's own test frame
         if: runner.os == 'macOS'
-        run: out/Span.app/Contents/MacOS/Electron --span-test --frame-test
+        run: out/Span.app/Contents/MacOS/Span --span-test --frame-test
       - name: Click and type into a Windows fixture covered by the viewer
         if: runner.os == 'Windows'
         timeout-minutes: 2

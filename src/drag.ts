@@ -198,8 +198,7 @@ export class FileEdge {
       p.x < bounds.x ||
       p.y < bounds.y ||
       p.x >= bounds.x + bounds.width ||
-      p.y >= bounds.y + bounds.height ||
-      onSeam(p, bounds, remote, side, alignment) === undefined
+      p.y >= bounds.y + bounds.height
     ) {
       this.reset()
       return
@@ -213,6 +212,12 @@ export class FileEdge {
             ? bounds.y + bounds.height - q.y
             : q.y - bounds.y
     const start = (this.start ??= p)
+    // A diagonal drag may enter the aligned part only at the very end.
+    // Keep its starting point, but never display a target outside the seam.
+    if (onSeam(p, bounds, remote, side, alignment) === undefined) {
+      this.zone = undefined
+      return
+    }
     if (this.zone) {
       const { x, y, width, height } = this.zone
       if (p.x >= x - 12 && p.x < x + width + 12 && p.y >= y - 12 && p.y < y + height + 12)

@@ -95,6 +95,11 @@ if (mac) {
     cpSync(join(runtime, file), join(res, file))
   const plist = join(staging, 'Contents/Info.plist')
   const set = (key, value) => execFileSync('plutil', ['-replace', key, '-string', value, plist])
+  // Electron treats a binary still named Electron as a development runtime.
+  // That skips packaged-only features such as Finder Services.
+  const bin = join(staging, 'Contents/MacOS')
+  renameSync(join(bin, 'Electron'), join(bin, 'Span'))
+  set('CFBundleExecutable', 'Span')
   set('CFBundleName', 'Span')
   set('CFBundleDisplayName', 'Span')
   set('CFBundleIdentifier', 'dev.span.workspace')
@@ -160,7 +165,7 @@ if (installer) {
     version,
     require('electron/package.json').version,
     [
-      mac ? 'Contents/MacOS/Electron' : 'Span.exe',
+      mac ? 'Contents/MacOS/Span' : 'Span.exe',
       prefix + 'package.json',
       ...appFiles.map((file) => prefix + 'dist/' + file),
     ],

@@ -369,7 +369,14 @@ function render(s: any) {
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
   for (const id of ['control', 'drag', 'clip', 'fileDrag']) field(id).checked = s[id]
-  label('fileDragLabel', 'Show a file drop target at the ' + s.side + ' edge' + ' until disconnect')
+  label(
+    'fileDragLabel',
+    !s.fileDrag
+      ? 'Show a drop target at the ' + s.side + ' edge'
+      : !remote
+        ? 'Waiting for the other display'
+        : 'Drag to the ' + s.side + ' edge and release on the green target',
+  )
   soundSession = s.soundSession || ''
   const managing = sending && !adding
   hide('appSoundRow', !managing || !soundSession)

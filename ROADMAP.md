@@ -24,6 +24,8 @@ A check records only the stated verification. Physical acceptance requires both 
 
 ## Two live windows and background playback
 
+- [ ] With approval, run the [Mac extended-display experiment](docs/design.md#mac-background-playback-experiment) in Safari, Chrome and Firefox, then Edge and Brave. Compare the same non-DRM video with numbered frames on the physical and temporary displays. Switch Spaces ten times and enter a full-screen app on the physical display. Count distinct video frames and the longest freeze at capture and on Windows. Check controls, cursor crossing, return, disconnect and crash recovery before considering distribution.
+
 - [x] Mac loopback test decoded two moving app frames concurrently, returned one, reused its slot and rejected a stale stop. Offscreen controls targeted the selected share. Simulated permission checks rejected an old sound approval and a view-only restore request.
 - [x] In a muted Mac Chromium fixture, two seconds yielded 60 video frame callbacks with one pixel exposed, zero when covered, then 61 with the taller strip and the same obstruction. This measured rendering in the source app, not YouTube playback or receiver FPS.
 - [ ] Verify actual external windows in each direction with two simultaneous shares, edge returns, different input permissions, audio requests, hidden-video behavior and disconnect recovery. Measure performance under load. No exclusive remote audio routing or general solution for hidden tabs.

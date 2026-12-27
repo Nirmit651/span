@@ -68,6 +68,7 @@ const appFiles = [
   'tide.svg',
   'span.png',
   ...(mac ? ['input', 'service.node'] : ['input.exe']),
+  ...(mac && !installer ? ['playback-display'] : []),
 ]
 for (const file of appFiles) cpSync(join('dist', file), join(app, 'dist', file))
 const { name, productName, version, main } = pkg

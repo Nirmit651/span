@@ -48,6 +48,20 @@ if (process.platform === 'darwin') {
       '-O2',
       '-framework',
       'AppKit',
+      'native/playback-display.mm',
+      '-o',
+      'dist/playback-display',
+    ],
+    { stdio: 'inherit' },
+  )
+  execFileSync(
+    'clang++',
+    [
+      '-std=c++20',
+      '-fobjc-arc',
+      '-O2',
+      '-framework',
+      'AppKit',
       '-bundle',
       '-undefined',
       'dynamic_lookup',

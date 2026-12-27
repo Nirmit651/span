@@ -6,6 +6,15 @@ Use `npm ci` once, then `npm run verify:desktop` with live shares stopped. The s
 
 For final acceptance compare both build IDs under **Settings → Diagnostics**. Repeat three edge drags without restarting Span. Use Finder Services and Explorer Send to with two disposable items, check that the sender stays in the background and the receiver sees two separate offers. Decline one and receive the other. Change the viewer to headphones, listen there and then switch back to default. Source speakers remain active. Compare playback on the same desktop and after two Spaces changes, noting whether motion returns automatically.
 
+## Mac playback display
+
+These opt-in hardware checks briefly change the desktop layout and send clicks and a Space key to a disposable test window. Run on an unlocked Mac with separate Spaces, no mirroring, Screen Recording and Accessibility granted to the responsible application. Stop other streams first. Build with `npm run build`.
+
+- `npm run check:playback` captures a disposable Chromium window over local WebRTC. It starts with ordinary corner placement, then moves the same window to the temporary display. The check samples the position of a colored stripe on decoded video. A three-second sample on the temporary display needs 15 distinct positions and no stationary interval of a second or longer. The stripe slows near its turns, so the longest stationary sample measures neither input latency nor network delay.
+- `npm run check:playback -- --browser=chrome --spaces` generates a local H.264 clip with ffmpeg and launches an isolated browser profile. Substitute `brave`, `edge` or `webkit` (a nonpersistent WKWebView test app, not Safari). Use `--spaces` only when two full-screen transitions and returns are acceptable. Compare playback before and after switching. The test issues pointer and keyboard commands directly to the native helper and checks the test page's counters, pointer return and physical display layout. It does not exercise a second machine's input.
+- `npm run check:playback -- --crash-display` terminates just the test display process and requires the original window geometry, a running viewer and decoded motion after recovery.
+- For paired acceptance use an unprotected video. Compare ten Space changes and a sustained stream, verify clicks and keys from Windows, return by dragging and repeat with a disconnect. Confirm the physical arrangement and source position. Check that no other window is visible remotely.
+
 ## Two simultaneous windows
 
 Run `npm run build` and `npm run check:windows` with other streams stopped. The hidden Electron check sends two disposable app frames via independent local WebRTC streams with TLS signaling. It checks independent returns, slot reuse, stale stop rejection and simulated sound consent. On the Mac, `node_modules/.bin/electron scripts/check-visibility.cjs` briefly shows a muted, non-focusing window and a corner obstruction. Compare video frame callbacks before covering, during full coverage and after changing the placement under the same obstruction. Keep that desktop visible.

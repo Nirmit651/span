@@ -1,4 +1,5 @@
 // Two independent, app-owned moving WebFrames. No OS capture, input or clipboard.
+import { checkPlayback } from './check-playback.ts'
 import assert from 'node:assert/strict'
 import { app, ipcMain } from 'electron'
 import { networkInterfaces } from 'node:os'
@@ -96,6 +97,7 @@ async function until(label: string, ok: () => boolean) {
 }
 // Returning the only window between checks must not end the test process.
 app.on('window-all-closed', () => {})
+if (mac && process.argv.includes('--playback-display')) app.setActivationPolicy('regular')
 app
   .whenReady()
   .then(async () => {
@@ -120,6 +122,12 @@ app
     await checkGrants(a)
     const senders = peer(a),
       viewers = peer(b)
+    if (mac && process.argv.includes('--playback-display')) {
+      await checkPlayback(senders[0], viewers[0])
+      a.close()
+      b.close()
+      return app.exit(0)
+    }
     const windows = [
       panel('fixture', { width: 640, height: 420 }),
       panel('fixture', { width: 880, height: 520 }),

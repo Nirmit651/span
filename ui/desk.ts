@@ -379,7 +379,12 @@ function render(s: any) {
   hide('appSoundRow', !managing || !soundSession)
   field('appSound').checked = !!s.soundEnabled
   field('appSound').disabled = s.sourceHidden && !s.soundEnabled
-  hide('parkRow', !managing)
+  hide('parkRow', !managing || !!s.playback)
+  hide('playbackRow', !managing || !s.playbackBuild)
+  field('playback').checked = !!s.playback
+  field('playback').disabled = s.playback
+    ? s.playback !== 'playing'
+    : !!access || s.resize || s.sourceHidden
   if (managing) {
     field('input').checked = s.input
     field('resize').checked = s.resize
@@ -387,23 +392,31 @@ function render(s: any) {
     field('park').disabled = !!access || s.resize
   }
   field('input').disabled = field('control').disabled = !!access
-  field('resize').disabled = !!access || (managing && s.parked)
+  field('resize').disabled = !!access || (managing && (s.parked || !!s.playback))
   label(
     'accessHint',
     access ||
-      (managing && s.parked
-        ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
-          (s.mac
-            ? 'For other desktops, right-click the source app in the Dock → Options → Assign To → All Desktops. This affects all its windows.'
-            : 'If playback pauses, uncheck Move the original aside.')
-        : ''),
+      (managing && s.playback
+        ? s.playback === 'playing'
+          ? 'Keep the video tab selected. Turn this off to bring the window back.'
+          : 'Updating the temporary display…'
+        : managing && s.playbackBuild && !s.resize
+          ? 'The temporary display frees this desktop for other apps. Keep the video tab selected.'
+          : managing && s.parked
+            ? (s.mac ? 'The original may appear briefly for clicks. ' : '') +
+              (s.mac
+                ? 'For other desktops, right-click the source app in the Dock → Options → Assign To → All Desktops. This affects all its windows.'
+                : 'If playback pauses, uncheck Move the original aside.')
+            : ''),
   )
   label(
     'dragHint',
     sending
       ? s.canShare
         ? 'Drop another window at the ' + s.side + ' edge.'
-        : 'Return a window before sharing another.'
+        : s.playback
+          ? 'Turn off the temporary display to share a second window.'
+          : 'Return a window before sharing another.'
       : active
         ? 'Drop the viewer within 24 px of the ' + s.side + ' edge to return it.'
         : s.directDrag
@@ -541,7 +554,7 @@ $('appSound').onchange = () => {
   if (sending && soundSession)
     void call('appSound', { session: soundSession, enabled: field('appSound').checked })
 }
-for (const id of ['input', 'resize', 'park'])
+for (const id of ['input', 'resize', 'park', 'playback'])
   $(id).onchange = () => {
     if (sending && !adding) void call(id, { session, enabled: field(id).checked })
   }
@@ -586,7 +599,8 @@ async function openPicker(another: boolean) {
   if (active && !sending) return call('showViewer', { session })
   adding = another
   const managing = sending && !adding
-  hide('parkRow', !managing)
+  hide('parkRow', !managing || field('playback').checked)
+  if (!managing) hide('playbackRow', true)
   hide('appSoundRow', !managing || !soundSession)
   const opened = ++generation
   label('pickerTitle', managing ? 'Sharing controls' : 'Share a window')

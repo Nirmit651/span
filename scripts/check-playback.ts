@@ -1,0 +1,203 @@
+// Explicit Mac hardware check only. Select a disposable source by its exact ID.
+// Never choose the first available window or send any pixels off this computer.
+import { testBrowser } from './playback-browser.ts'
+import assert from 'node:assert/strict'
+import { BrowserWindow, screen } from 'electron'
+import { join } from 'node:path'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { setTimeout as wait } from 'node:timers/promises'
+import { sources } from '../src/media.ts'
+import type { windowSession } from '../src/window-session.ts'
+
+type Session = ReturnType<typeof windowSession>
+export async function checkPlayback(sender: Session, receiver: Session) {
+  sender.control.warn = (msg) => console.log('Placement', msg)
+  const before = screen.getAllDisplays()
+  const control = sender.control
+  const trial = control.playback
+  const name = process.argv.find((v) => v.startsWith('--browser='))?.slice(10)
+  const other = name ? testBrowser(name) : undefined
+  const original = other
+    ? undefined
+    : new BrowserWindow({
+        width: 760,
+        height: 500,
+        show: false,
+        skipTaskbar: true,
+        webPreferences: { sandbox: true, backgroundThrottling: true },
+      })
+  if (original) {
+    original.webContents.setAudioMuted(true)
+    await original.loadFile(join(__dirname, '../scripts/browser-test.html'))
+    original.showInactive()
+    await wait(500)
+  }
+  const id = original?.getMediaSourceId().split(':')[1]
+  let source
+  for (let i = 0; i < 40 && !source; i++) {
+    if (i === 5) original?.show()
+    await wait(200)
+    source = (await sources()).find((s) =>
+      other
+        ? s.name.includes(other.title)
+        : s.id.split(':')[1] === id && s.name.includes('Span browser playback test'),
+    )
+  }
+  if (!source && other) {
+    const testNames = (await sources()).filter((s) => s.name.includes(other.title))
+    console.log(name, other.status(), 'fixture title matches', testNames.length)
+    await other.stop()
+  }
+  assert.ok(source, 'Disposable test window unavailable')
+  const home = original?.getBounds()
+  const until = async (name: string, test: () => boolean) => {
+    for (let i = 0; i < 150; i++) {
+      if (test()) return
+      await wait(80)
+    }
+    throw Error('Timed out: ' + name + ' phase=' + trial.phase)
+  }
+  try {
+    sender.share(source, {}, false)
+    await until('capture', () => Number((receiver.metrics as { frames?: number }).frames) > 4)
+    assert.ok(control.available, 'Test helper needs Accessibility')
+    const wc = receiver.video!.wc
+    const sample = async (label: string) => {
+      const results = await wc.executeJavaScript(`new Promise(resolve=>{
+        const v=document.querySelector('video'), canvas=document.createElement('canvas')
+        canvas.width=96; canvas.height=1
+        const ctx=canvas.getContext('2d',{willReadFrequently:true})
+        const columns=new Set()
+        let frames=0, last=performance.now(), peak=0, previous=-1
+        function observe(t){
+          frames++
+          ctx.drawImage(v,0,0.3*v.videoHeight,v.videoWidth,1,0,0,96,1)
+          const row=ctx.getImageData(0,0,96,1).data
+          for(let i=0;i<96;i++){
+            if(row[i*4+1]>178&&row[i*4]<125){
+              columns.add(i)
+              if(previous!==i){
+                peak=Math.max(peak,t-last)
+                last=t
+                previous=i
+              }
+              break
+            }
+          }
+          token=v.requestVideoFrameCallback(observe)
+        }
+        let token=v.requestVideoFrameCallback(observe)
+        setTimeout(()=>{v.cancelVideoFrameCallback(token)
+          resolve({frames,columns:columns.size,maxStillMs:Math.round(Math.max(peak,performance.now()-last))})
+        },3000)
+      })`)
+      console.log(label, results)
+      if (label !== 'Original')
+        assert.ok(results.columns >= 15 && results.maxStillMs < 1000, 'Frozen decoded video')
+    }
+    await sample('Original')
+    control.write('park')
+    await until('initial corner placement', () => control.parked)
+    let child: ChildProcessWithoutNullStreams | undefined
+    trial.start(before, () => (child = spawn(join(__dirname, 'playback-display'), ['--temporary'])))
+    await until('placement', () => trial.phase === 'playing')
+    const attached = screen.getAllDisplays()
+    const owned = attached.find((d) => !trial.physical(d))
+    assert.ok(owned && trial.expected(attached))
+    if (original) assert.equal(screen.getDisplayMatching(original.getBounds()).id, owned.id)
+    console.log('Temporary screen', owned.bounds, owned.scaleFactor)
+    await sample('Extended')
+    if (process.argv.includes('--crash-display')) {
+      assert.ok(original && child)
+      child.kill('SIGKILL')
+      await until(
+        'display crash recovery',
+        () => !trial.phase && !control.parked && screen.getAllDisplays().length === before.length,
+      )
+      await wait(600)
+      assert.deepEqual(original.getBounds(), home)
+      assert.ok(sender.video && receiver.video)
+      await sample('After recovery')
+      console.log('Verified recovery after forced display process exit')
+      return
+    }
+    if (process.argv.includes('--spaces')) {
+      const cover = new BrowserWindow({
+        x: before[0].workArea.x + 48,
+        y: before[0].workArea.y + 48,
+        width: 640,
+        height: 360,
+        show: false,
+        backgroundColor: '#0a3730',
+        webPreferences: { sandbox: true },
+      })
+      try {
+        await cover.loadURL(
+          'data:text/html,' +
+            encodeURIComponent(
+              '<body style="display:grid;place-items:center;font:24px system-ui;color:white"><div>Span · Checking video while switching desktops</div>',
+            ),
+        )
+        cover.show()
+        for (let i = 0; i < 2; i++) {
+          cover.setFullScreen(true)
+          await until('full screen', () => cover.isFullScreen())
+          await sample('Full screen')
+          cover.setFullScreen(false)
+          await until('leave full screen', () => !cover.isFullScreen())
+          await sample('Back on desktop')
+        }
+      } finally {
+        cover.destroy()
+      }
+    }
+    const readStatus = async () => {
+      if (original)
+        return original.webContents.executeJavaScript(
+          "document.querySelector('output').textContent",
+        )
+      const row = (await sources()).find((s) => s.id === source.id && s.name.includes(other!.title))
+      assert.ok(row, 'Lost disposable browser')
+      return row.name.match(/(Playing|Paused) · Clicks [0-9]+ · Space [0-9]+/)?.[0]
+    }
+    for (const clicks of [1, 2]) {
+      await readStatus()
+      for (const type of ['down', 'up'] as const)
+        control.input({ type, x: 0.5, y: 0.33, button: 0 })
+      await wait(1000)
+      const result = await readStatus()
+      console.log('Browser response', result)
+      assert.equal(
+        result,
+        (clicks === 1 ? 'Paused' : 'Playing') + ' · Clicks ' + clicks + ' · Space 0',
+      )
+      assert.notEqual(
+        screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
+        owned.id,
+        'Mouse left on temporary display',
+      )
+      if (original) assert.equal(screen.getDisplayMatching(original.getBounds()).id, owned.id)
+    }
+    for (const down of [true, false]) control.input({ type: 'key', code: 'Space', down })
+    await wait(1000)
+    const text = await readStatus()
+    console.log('Keyboard', text)
+    assert.equal(text, 'Paused · Clicks 2 · Space 1')
+    receiver.finish()
+    await until(
+      'return',
+      () => !sender.video && !trial.phase && screen.getAllDisplays().length === before.length,
+    )
+    if (original) assert.deepEqual(original.getBounds(), home)
+    for (const d of before)
+      assert.deepEqual(screen.getAllDisplays().find((a) => a.id === d.id)?.bounds, d.bounds)
+    console.log('Verified viewer return and physical display layout')
+  } finally {
+    sender.finish()
+    trial.stop()
+    await until('cleanup', () => !trial.phase)
+    original?.destroy()
+    await other?.stop()
+    control.stop()
+  }
+}

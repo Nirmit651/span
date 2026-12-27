@@ -1,11 +1,23 @@
 #import <AppKit/AppKit.h>
 #import <ApplicationServices/ApplicationServices.h>
 #include "common.hpp"
+#include "playback-id.h"
 
 static pid_t owner;
 static pid_t sourcePid;
 // Retain the exact AX window so a reused Quartz ID cannot redirect a return.
 static id parked;
+static CGDirectDisplayID playback;
+static CGPoint pointerHome;
+static bool borrowedPointer;
+static void returnPointer(){
+    if(!borrowedPointer)return;
+    borrowedPointer=false;
+    Position now;
+    if(playback&&spanPlaybackScreen(playback)&&cursor(now)&&
+       CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(now.x,now.y)))
+        CGWarpMouseCursorPosition(pointerHome);
+}
 static Box parkedBox;
 static bool pendingReturn;
 // A web click temporarily needs the original on a real display.
@@ -119,14 +131,21 @@ bool allowed(Pixel p,bool key){
     if(!AXIsProcessTrusted())return false;
     if(!target)return true;
     Box b;
-    if(!key&&!parked){
+    if(!key&&(!parked||playback)){
         CGDirectDisplayID display;
         uint32_t count=0;
         return CGGetDisplaysWithPoint(CGPointMake(p.x,p.y),1,&display,&count)==kCGErrorSuccess&&
                count&&windowAt(p,b)==target;
     }
     // AppKit can list a small title-bar surface ahead of the actual key window.
-    if(!bounds(b)||!focusedOwner())return false;
+    if(!bounds(b))return false;
+    // A separate Space can report the physical display's active application.
+    // Only permit the PID-scoped path when the original AX window is still
+    // focused in that app, entirely inside our verified temporary screen.
+    if(playback){
+        if(!spanPlaybackScreen(playback)||!CGRectContainsRect(CGDisplayBounds(playback),
+            CGRectMake(b.x,b.y,b.w,b.h)))return false;
+    }else if(!focusedOwner())return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     id selected=selectedWindow(app,b);
@@ -143,14 +162,14 @@ static bool focusWindow(Box box,id expected,Pixel point){
     if(!item||(expected&&!CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)expected)))return false;
     // AX can report focus before WindowServer has uncovered the click point.
     auto ready=[&](){return allowed(point,true)&&(parked||allowed(point,false));};
-    if(ready())return true;
+    if(ready()&&(!playback||focusedOwner()))return true;
     AXUIElementRef window=(__bridge AXUIElementRef)item;
     AXUIElementSetAttributeValue(app,kAXFrontmostAttribute,kCFBooleanTrue);
     AXUIElementSetAttributeValue(window,kAXMainAttribute,kCFBooleanTrue);
     AXUIElementSetAttributeValue(app,kAXFocusedWindowAttribute,window);
     AXUIElementPerformAction(window,kAXRaiseAction);
     for(int i=0;i<24;i++){
-        if(ready())return true;
+        if(ready()&&(!playback||focusedOwner()||i>=12))return true;
         [NSThread sleepForTimeInterval:0.01];
     }
     return false;
@@ -159,6 +178,12 @@ bool prepareClick(Box box,Pixel point){
     if(!AXIsProcessTrusted())return false;
     if(!parked)return focusWindow(box,revealed,point);
     if(owner!=parkedPid||!matches(parked,box))return false;
+    if(playback){
+        // Require both the original AX window and an unobstructed hit on
+        // the playback display. Never replay a click on the physical screen.
+        return focusWindow(box,parked,point)&&spanPlaybackScreen(playback)&&bounds(box)&&matches(parked,box)&&
+            CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(point.x,point.y))&&allowed(point,false);
+    }
     // Keep native controls tucked away. Web content and custom surfaces need
     // a real on-display hit test. Decide before dispatching either mouse event.
     if(controlAt(point)&&focusWindow(box,parked,point))return true;
@@ -214,6 +239,7 @@ static bool reachable(Box b,const Pixel* click=nullptr){
     if(CGGetActiveDisplayList(32,displays,&n)!=kCGErrorSuccess)return false;
     CGRect title=CGRectMake(b.x,b.y,b.w,MIN(32,b.h));
     for(uint32_t i=0;i<n;i++){
+        if(spanPlaybackScreen(displays[i]))continue;
         CGRect screen=CGDisplayBounds(displays[i]);
         CGRect part=CGRectIntersection(title,screen);
         if(part.size.width>=MIN(120,b.w)&&part.size.height>=MIN(16,b.h)&&
@@ -228,6 +254,11 @@ bool restoreWindow(Box box,int x,int y,int,int){
 }
 static bool unpark(const Pixel* click){
     pendingReturn=false;
+    if(playback){
+        releaseAll();
+        returnPointer();
+    }
+    playback=0;
     if(revealed){
         AXUIElementRef item=(__bridge AXUIElementRef)revealed;
         if([attribute(item,kAXMinimizedAttribute) boolValue])
@@ -257,6 +288,9 @@ static bool unpark(const Pixel* click){
 // window is visible again, with an unambiguous match at its parked location.
 static void returnSource(){
     if(!parked){unpark();return;}
+    // Restore the retained AX reference before the temporary display disappears,
+    // even when the previous Space has become inactive.
+    if(playback){unpark();return;}
     AXUIElementRef item=(__bridge AXUIElementRef)parked;
     if(!pendingReturn&&[attribute(item,kAXMinimizedAttribute) boolValue])
         AXUIElementSetAttributeValue(item,kAXMinimizedAttribute,kCFBooleanFalse);
@@ -317,6 +351,7 @@ static bool park(){
     if(CGGetActiveDisplayList(32,displays,&n)!=kCGErrorSuccess||!n||n==32)return false;
     CGRect area=CGDisplayBounds(displays[0]);
     for(uint32_t i=1;i<n;i++){
+        if(spanPlaybackScreen(displays[i]))continue;
         CGRect r=CGDisplayBounds(displays[i]);
         if(CGRectGetMaxX(r)>CGRectGetMaxX(area))area=r;
     }
@@ -332,7 +367,33 @@ static bool park(){
     }
     return true;
 }
+static bool moveToPlayback(CGDirectDisplayID display){
+    Box b;
+    if(!target||!sourcePid||playback||pendingReturn||!buttons.empty()||!keys.empty()||
+       !AXIsProcessTrusted()||!spanPlaybackScreen(display)||!CGDisplayIsActive(display)||
+       CGDisplayIsMain(display)||CGDisplayIsInMirrorSet(display)||!bounds(b)||owner!=sourcePid)return false;
+    id app=CFBridgingRelease(AXUIElementCreateApplication(owner));
+    id item=selectedWindow((__bridge AXUIElementRef)app,b);
+    id prior=parked?:revealed;
+    if(!item||(prior&&!CFEqual((__bridge CFTypeRef)prior,(__bridge CFTypeRef)item))||
+       [attribute((__bridge AXUIElementRef)item,CFSTR("AXFullScreen")) boolValue])return false;
+    CGRect area=CGDisplayBounds(display);
+    if(b.w>area.size.width||b.h>area.size.height-64)return false;
+    if(!parked)home=CGPointMake(b.x,b.y);
+    parkedPid=sourcePid;
+    parked=item;
+    revealed=nil;
+    playback=display;
+    CGPoint pos=CGPointMake(floor(CGRectGetMidX(area)-b.w/2),
+                            floor(CGRectGetMidY(area)-b.h/2+12));
+    if(moveBack(item,pos)&&bounds(parkedBox)&&owner==sourcePid&&
+       matches(item,parkedBox)&&CGRectContainsRect(area,CGRectMake(parkedBox.x,parkedBox.y,
+       parkedBox.w,parkedBox.h)))return true;
+    unpark();
+    return false;
+}
 static void maintainPlacement(){
+    if(playback&&buttons.empty())returnPointer();
     if((!parked&&!revealed)||!AXIsProcessTrusted())return;
     AXUIElementRef item=(__bridge AXUIElementRef)(parked?:revealed);
     if([attribute(item,kAXMinimizedAttribute) boolValue]){
@@ -373,7 +434,34 @@ static CGEventFlags flags;
 bool post(CGEventRef e){
     if(!e)return false;
     CGEventSetFlags(e,flags);
-    if(parked){
+    if(playback&&CGEventGetType(e)!=kCGEventKeyDown&&CGEventGetType(e)!=kCGEventKeyUp&&
+       CGEventGetType(e)!=kCGEventFlagsChanged){
+        CGPoint point=CGEventGetLocation(e);
+        Box b;
+        if(!spanPlaybackScreen(playback)||CGDisplayIsInMirrorSet(playback)||
+           !CGRectContainsPoint(CGDisplayBounds(playback),point)||
+           !bounds(b)||!matches(parked,b)||!allowed({int(point.x),int(point.y)},false)){
+            // Display loss can race a drag. Release only in the original
+            // process, never over whatever is now under the system pointer.
+            auto type=CGEventGetType(e);
+            if((type==kCGEventLeftMouseUp||type==kCGEventRightMouseUp||type==kCGEventOtherMouseUp)&&
+               sourcePid==parkedPid&&[sourceRow(target)[@"kCGWindowOwnerPID"] intValue]==parkedPid){
+                CGEventSetIntegerValueField(e,kCGMouseEventWindowUnderMousePointer,target);
+                CGEventSetIntegerValueField(e,kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent,target);
+                CGEventPostToPid(parkedPid,e);
+                CFRelease(e);
+                return true;
+            }
+            CFRelease(e);
+            return false;
+        }
+        Position now;
+        if(cursor(now)&&!CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(now.x,now.y))){
+            borrowedPointer=true;
+            pointerHome=CGPointMake(now.x,now.y);
+        }
+        CGEventPost(kCGSessionEventTap,e);
+    }else if(parked){
         // An off-display point sent to the global event tap could be clamped
         // onto a different local app. Keep all events inside the chosen process.
         CGEventType type=CGEventGetType(e);
@@ -488,7 +576,7 @@ bool mouse(Position location,std::string op,int a,int b){
         }
     }
     if(op=="cancel")op="up";
-    if(parked&&op=="down"&&a==0){
+    if(parked&&!playback&&op=="down"&&a==0){
         if(!flags)pending=controlAt(p);
         if(!pending)std::cout<<"nocontrol"<<std::endl;
         return pending!=nil;
@@ -544,6 +632,19 @@ int main(int argc,char** argv){@autoreleasepool {
     std::cout<<(accessAtLaunch?"available":"permission")<<std::endl;
     std::string line;
     while(std::getline(std::cin,line))@autoreleasepool {
+        if(line.starts_with("playback ")){
+            std::istringstream request(line.substr(9));
+            CGDirectDisplayID display=0;
+            if((request>>display)&&request.eof()&&display&&moveToPlayback(display))
+                std::cout<<"playing"<<std::endl;
+            else std::cout<<"playbackfailed"<<std::endl;
+            continue;
+        }
+        if(line=="endplayback"){
+            if(playback)unpark();
+            std::cout<<"playbackend"<<std::endl;
+            continue;
+        }
         if(line=="park"||line=="park2"){
             secondStrip=line=="park2";
             std::cout<<(park()?"parked":"parkfailed")<<std::endl;

@@ -1,0 +1,93 @@
+import { spawn, execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { pathToFileURL } from 'node:url'
+
+// Launch only fresh, isolated test processes. No debugging port, extension,
+// default profile or browser occlusion flag. Keep sample media local.
+export function testBrowser(name: string) {
+  const apps = new Map([
+    ['chrome', 'Google Chrome'],
+    ['brave', 'Brave Browser'],
+    ['edge', 'Microsoft Edge'],
+  ])
+  const app = apps.get(name)
+  if (!app && name !== 'webkit') throw Error('Use chrome, brave, edge or webkit')
+  const executable = app
+    ? '/Applications/' + app + '.app/Contents/MacOS/' + app
+    : join(__dirname, 'playback-webkit')
+  if (!app)
+    execFileSync('clang++', [
+      '-std=c++20',
+      '-fobjc-arc',
+      '-framework',
+      'WebKit',
+      '-framework',
+      'AppKit',
+      'tests/playback-webkit.mm',
+      '-o',
+      executable,
+    ])
+  if (!existsSync(executable)) throw Error('Test browser unavailable: ' + name)
+  const dir = mkdtempSync(join(tmpdir(), 'span-video-'))
+  const title = 'Span ' + randomUUID().slice(0, 12)
+  const page = join(dir, 'play.html')
+  execFileSync('ffmpeg', [
+    '-v',
+    'error',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x0b8376:s=960x540:r=30:d=45',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=0x44cfb2:s=100x540:r=30:d=45',
+    '-filter_complex',
+    'overlay=x=430+320*sin(t*PI/2):y=0',
+    '-an',
+    '-c:v',
+    'libx264',
+    '-pix_fmt',
+    'yuv420p',
+    join(dir, 'test.mp4'),
+  ])
+  writeFileSync(
+    page,
+    `<!doctype html><meta charset=utf-8><title>${title}</title><style>body{margin:0;background:#0b8376}
+    video{width:100vw;height:100vh;object-fit:fill}</style>
+    <video src="test.mp4" autoplay muted playsinline loop></video>
+    <script>const video=document.querySelector('video')
+    let clicks=0, keys=0
+    function toggle(){if(video.paused)video.play();else video.pause()}
+    function update(){document.title='${title} '+(video.paused?'Paused':'Playing')+' · Clicks '+clicks+' · Space '+keys}
+    video.onpause=video.onplay=update
+    video.onclick=()=>{clicks++;toggle()}
+    window.onkeydown=e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();keys++;toggle()}}
+    </script>`,
+  )
+  const child = app
+    ? spawn(
+        executable,
+        [
+          '--user-data-dir=' + join(dir, 'profile'),
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--window-size=760,500',
+          pathToFileURL(page).href,
+        ],
+        { stdio: 'ignore', timeout: 70000 },
+      )
+    : spawn(executable, [page], { timeout: 70000 })
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+  async function stop() {
+    child.kill()
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 4000)
+    await closed
+    clearTimeout(timeout)
+    rmSync(dir, { recursive: true, force: true, maxRetries: 3 })
+  }
+  return { title, stop, status: () => child.exitCode ?? 'running' }
+}

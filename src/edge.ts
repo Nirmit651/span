@@ -15,6 +15,7 @@ import {
 } from './input.ts'
 import { FileEdge, WindowDrag, type Drop } from './drag.ts'
 import { DesktopPointer, everyTick } from './pointer.ts'
+import { Playback } from './playback.ts'
 import type { Link } from './link.ts'
 import {
   desktopStep,
@@ -100,6 +101,11 @@ export class Control {
   keyboardBlocked = (_blocked: boolean) => {}
   sourceStatus = (_generation: number, _state: string) => {}
   parked = false
+  playback = new Playback(
+    (line) => this.write(line),
+    (message) => this.warn(message),
+    () => this.changed(),
+  )
   returnPending = false
   private clickError = ''
   busy = () => false
@@ -122,6 +128,11 @@ export class Control {
     messages.on('error', lost)
     messages.on('line', (line) => {
       if (this.helper !== helper || this.failed) return
+      if (line === 'playing' || line === 'playbackfailed' || line === 'playbackend') {
+        if (line === 'playing') this.parked = true
+        this.playback.reply(line)
+        return
+      }
       if (line === 'idle' && !this.link.online) return this.stop()
       if (line === 'releasefailed') {
         this.fail()
@@ -256,6 +267,7 @@ export class Control {
     this.write('idle')
   }
   stop() {
+    this.playback.stop()
     this.versionReply?.()
     clearInterval(this.polling)
     const helper = this.helper
@@ -285,6 +297,7 @@ export class Control {
     return screen.getAllDisplays().find((d) => d.id === this.display) ?? screen.getPrimaryDisplay()
   }
   write(s: string) {
+    if (s === 'return' || s === 'unpark' || s.startsWith('target ')) this.playback.stop()
     if (this.failed || !this.helper?.stdin.writable) return
     if (this.helper.stdin.writableLength > 65536) {
       this.helper.stdin.end('reset\n')

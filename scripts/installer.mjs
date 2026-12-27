@@ -66,6 +66,8 @@ function sign(target, signed, jit = false) {
   )
 }
 export function signMac(app, signed) {
+  const playback = join(app, 'Contents/Resources/app/dist/playback-display')
+  if (existsSync(playback)) sign(playback, signed)
   sign(join(app, 'Contents/Resources/app/dist/input'), signed)
   sign(join(app, 'Contents/Resources/app/dist/service.node'), signed)
   const frameworks = join(app, 'Contents/Frameworks')

@@ -1,0 +1,96 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { PassThrough } from 'node:stream'
+import { EventEmitter } from 'node:events'
+import { Playback } from '../src/playback.ts'
+
+const screen = { id: 5, bounds: { x: 0, y: 0, width: 1512, height: 982 }, scaleFactor: 2 }
+const extra = { ...screen, id: 9, bounds: { ...screen.bounds, x: 1512, y: 982 } }
+function fixture(t) {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const writes = [],
+    warnings = []
+  const trial = new Playback(
+    (line) => writes.push(line),
+    (msg) => warnings.push(msg),
+    () => {},
+  )
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(),
+    stdout: new PassThrough(),
+    kill: t.mock.fn(),
+  })
+  trial.start([screen], () => child)
+  return { trial, child, writes, warnings }
+}
+test('temporary screen is isolated from arrangement and returned before shutdown', (t) => {
+  const { trial, child, writes, warnings } = fixture(t)
+  assert.ok(trial.expected([screen, extra]))
+  child.stdout.write('ready 9\n')
+  trial.reply('playing')
+  assert.equal(trial.phase, 'playing')
+  assert.deepEqual(
+    [screen, extra].filter((d) => trial.physical(d)),
+    [screen],
+  )
+  assert.equal(trial.expected([screen]), false)
+  assert.equal(trial.expected([screen, { ...extra, id: 10 }]), false)
+  assert.equal(trial.expected([{ ...screen, scaleFactor: 1 }, extra]), false)
+  trial.stop()
+  trial.stop()
+  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+  assert.equal(child.stdin.writableEnded, false)
+  trial.reply('playbackend')
+  assert.equal(child.stdin.writableEnded, true)
+  child.emit('close')
+  t.mock.timers.tick(10000)
+  assert.equal(trial.phase, undefined)
+  assert.equal(child.kill.mock.callCount(), 0)
+  assert.deepEqual(warnings, [])
+})
+test('cancel during startup ignores late readiness and terminates a stuck child', (t) => {
+  const { trial, child, writes } = fixture(t)
+  trial.stop()
+  child.stdout.write('ready 9\n')
+  t.mock.timers.tick(3000)
+  assert.equal(child.kill.mock.callCount(), 1)
+  assert.deepEqual(writes, [])
+})
+test('display process crash restores the source without terminating the peer', (t) => {
+  const { trial, child, writes, warnings } = fixture(t)
+  child.stdout.write('ready 9\n')
+  trial.reply('playing')
+  child.emit('close', 1)
+  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+  assert.equal(warnings.length, 1)
+  assert.equal(trial.phase, undefined)
+})
+for (const line of ['ready 5', 'ready 0', 'ready 4294967296', 'ready 9 extra', 'ready -1']) {
+  test('rejects invalid or existing playback display ' + line, (t) => {
+    const { child, writes, warnings } = fixture(t)
+    child.stdout.write(line + '\n')
+    assert.equal(child.stdin.writableEnded, true)
+    assert.equal(warnings.length, 1)
+    assert.deepEqual(writes, [])
+  })
+}
+test('helper startup failure and timeout stay local and reveal normal sharing', (t) => {
+  const { trial, child, writes, warnings } = fixture(t)
+  child.emit('error', new Error('missing helper'))
+  child.emit('close', -1)
+  assert.equal(trial.phase, undefined)
+  assert.equal(warnings.length, 1)
+  assert.deepEqual(writes, [])
+})
+test('a missing placement acknowledgement has bounded cleanup', (t) => {
+  const { trial, child, writes, warnings } = fixture(t)
+  child.stdout.write('ready 9\n')
+  t.mock.timers.tick(8000)
+  assert.equal(trial.phase, 'returning')
+  trial.reply('playing')
+  assert.equal(trial.phase, 'returning')
+  assert.equal(warnings.length, 1)
+  t.mock.timers.tick(3000)
+  assert.ok(child.stdin.writableEnded)
+  assert.deepEqual(writes, ['playback 9', 'endplayback'])
+})

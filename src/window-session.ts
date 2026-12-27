@@ -327,7 +327,7 @@ export function windowSession(
       video.wc.send('update', 'soundActive', d)
     if (op === 'presented' && video.sender && parkOnDisplay) {
       parkOnDisplay = false
-      if (control.available && !resizeWindow) control.write(parkCommand)
+      if (control.available && !resizeWindow && !control.playback.phase) control.write(parkCommand)
     }
     if (op === 'access' && !video.sender && typeof d === 'boolean') {
       remoteInput = d
@@ -451,12 +451,13 @@ export function windowSession(
       if (!controlWindow) control.write('reset')
       announceControl()
     }
-    if (op === 'park' && control.available && shortcut) {
+    if (op === 'park' && control.available && shortcut && !control.playback.phase) {
       parkOnDisplay = false
       if (!value) control.write('unpark')
       if (value && !control.parked && !resizeWindow) control.write(parkCommand)
     }
-    if (op === 'resize' && !control.parked) resizeWindow = value && control.available && shortcut
+    if (op === 'resize' && !control.parked && !control.playback.phase)
+      resizeWindow = value && control.available && shortcut
   }
   return {
     slot,

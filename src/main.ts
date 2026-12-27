@@ -23,6 +23,7 @@ import {
 import { watchSelection, setShortcut, shortcutEnabled } from './shortcut.ts'
 import { profile } from './profile.ts'
 import { isAbsolute, join } from 'node:path'
+import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { smoke, capturePolicy, permissions, panel, sources, mac, resources } from './media.ts'
 import { Link, identity, interfaces } from './link.ts'
@@ -168,10 +169,14 @@ async function workspace() {
     },
   }
   const sessions = [windowSession(0, control, host), windowSession(1, extra, host)]
+  const playbackBuild = mac && existsSync(join(__dirname, 'playback-display'))
+  const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
+  const physical = (d: Electron.Display) => playback()?.physical(d) ?? true
   const active = () => sessions.filter((s) => s.video)
   const current = () =>
     sessions[selected]?.video ? sessions[selected] : (active()[0] ?? sessions[0])
   const canShare = () =>
+    !playback() &&
     !active().some((s) => !s.video?.sender) &&
     sessions.some((s) => !s.video && !s.control.returnPending)
   function state() {
@@ -194,13 +199,18 @@ async function workspace() {
       trusted: !!link.trusted,
       local: interfaces().map((i) => i.ip),
       mac,
-      displays: screen.getAllDisplays().map((d) => ({
-        id: d.id,
-        label: d.label,
-        width: d.bounds.width,
-        height: d.bounds.height,
-        scale: d.scaleFactor,
-      })),
+      playbackBuild: playbackBuild && active().length === 1,
+      playback: current().control.playback.phase,
+      displays: screen
+        .getAllDisplays()
+        .filter(physical)
+        .map((d) => ({
+          id: d.id,
+          label: d.label,
+          width: d.bounds.width,
+          height: d.bounds.height,
+          scale: d.scaleFactor,
+        })),
       display: control.monitor.id,
       peerDisplay: control.peerDisplay,
       alignment: control.alignment,
@@ -682,6 +692,24 @@ async function workspace() {
 
       const target = sessions.find((s) => s.token && s.token === data?.session)
       if (target) {
+        if (op === 'playback' && playbackBuild && target.video?.sender && desk.isFocused()) {
+          const c = target.control
+          if (data.enabled === false) c.playback.stop()
+          else if (
+            data.enabled === true &&
+            active().length === 1 &&
+            !playback() &&
+            c.available &&
+            shortcut &&
+            !target.snapshot().resize &&
+            !target.snapshot().sourceHidden &&
+            !control.receiving &&
+            !control.portal
+          ) {
+            control.release()
+            c.playback.start(screen.getAllDisplays())
+          }
+        }
         if (op === 'selectWindow') selected = target.slot
         if (op === 'stop' || typeof data.enabled === 'boolean') target.settings(op, data.enabled)
       }
@@ -785,7 +813,7 @@ async function workspace() {
         control.layoutChanged()
         control.advertise()
       }
-      if (op === 'display' && screen.getAllDisplays().some((d) => d.id === data)) {
+      if (op === 'display' && screen.getAllDisplays().some((d) => physical(d) && d.id === data)) {
         control.release()
         saved.display = control.display = data
         save()
@@ -805,6 +833,7 @@ async function workspace() {
     })
   }, 1500)
   const changed = (restore = true) => {
+    if (playback()?.expected(screen.getAllDisplays())) return state()
     if (restore) for (const s of sessions) s.restore()
     control.release()
     control.advertise()

@@ -254,11 +254,14 @@ app
       return app.exit(0)
     }
     await checkTabUI()
+    // Load fixtures before software encoding can starve new renderers on CI.
     const windows = [
       panel('fixture', { width: 640, height: 420 }),
       panel('fixture', { width: 880, height: 520 }),
+      ...Array.from({ length: count - 2 }, () => panel('fixture', { width: 420, height: 320 })),
     ]
-    for (const w of windows) await until('source loaded', () => !w.webContents.isLoading())
+    for (const [i, w] of windows.entries())
+      await until('source loaded ' + i, () => !w.webContents.isLoading())
     const start = (i: number) => senders[i].share(windows[i].webContents.mainFrame, {})
     start(0)
     start(1)
@@ -276,9 +279,6 @@ app
       routeWindow(viewers, b, 'signal', { token: 'b'.repeat(36), slot, value: { type: 'offer' } })
     }
     for (let i = 2; i < count; i++) {
-      const w = panel('fixture', { width: 420, height: 320 })
-      windows.push(w)
-      await until('additional source loaded', () => !w.webContents.isLoading())
       assert.equal(availableSession(senders), senders[i])
       start(i)
       await until('stream ' + i, () => frames(i) > 5)

@@ -16,7 +16,9 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] On paired build `1992520be`, the user verified that Explorer’s Send with Span shortcut and a subsequent edge drop arrived as separate offers on the Mac.
 - [x] On the physical pair running `bffd1b13a`, the Mac sent a view-only test pattern with local sound. Pausing the Mac Span process for 8.58 seconds interrupted heartbeats. Windows closed the old socket at 5.06 seconds. A new TCP connection was visible 0.86 seconds after resume. The workspace showed Connected, zero live windows and control, window dragging and clipboard off. A new share of the same pattern worked. Network adapters stayed on.
 - [x] A loopback TLS relay discarded traffic in both directions, then refused the first retry. The peers reconnected without manual confirmation and only a fresh message arrived. Simulated suspend, locked resume, unlock and duplicate wake calls exercised the link layer separately.
-- [ ] Verify physical sleep and wake on each OS and a real Wi-Fi interruption. Confirm the connection returns, all shares end and control and clipboard stay off. The first Mac sleep attempts caused two brief connection interruptions but macOS did not record a full sleep cycle.
+- [x] The physical pair stayed disconnected after manual Disconnect until Reconnect was selected. Both apps returned to Connected without another code.
+- [x] macOS recorded 23 seconds between entering sleep and waking from deep idle. The idle pair on `bffd1b13a` reconnected with zero windows and with desktop input, window dragging and clipboard off. A new Mac test-pattern share then reported H.264 at 1600 × 1080, 58 fps, 7 ms RTT and zero drops in one sender sample. Both apps stayed paired after cleanup.
+- [ ] Verify Windows sleeping, a full sleep cycle during an active cross-device share and an actual Wi-Fi outage. Check that sharing ends and grants stay off after recovery.
 
 ## Up to five windows on one temporary display
 

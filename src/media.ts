@@ -219,7 +219,14 @@ export async function smoke(native: boolean) {
   if (native) {
     if (!permissions()) return finish(2, 'Screen Recording permission unavailable')
     const id = fixture.getMediaSourceId().split(':')[1]
-    source = (await sources()).find((s) => s.id.split(':')[1] === id)
+    // The native picker may omit a window before Chromium paints its title.
+    // Retry only the disposable fixture ID. Never choose the first listed app.
+    stage = 'waiting for the native fixture'
+    const until = Date.now() + 3500
+    while (!source && Date.now() < until && !fixture.isDestroyed()) {
+      source = (await sources()).find((s) => s.id.split(':')[1] === id)
+      if (!source) await new Promise((resolve) => setTimeout(resolve, 125))
+    }
     if (!source) return finish(2, 'Fixture unavailable for capture')
   }
   stage = 'creating local TLS identities'

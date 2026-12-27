@@ -138,6 +138,31 @@ app
     }
     console.log('Concurrent decoded frames', frames(0), frames(1))
     const token = senders[0].token
+    // Mock the Mac visibility signal. Count actual WebRTC track replacements
+    // in the disposable sender, then require more decoded frames on the same viewer.
+    if (mac) {
+      const wc = senders[0].video!.wc
+      await wc.executeJavaScript(`window.replacements=0
+      const replace=RTCRtpSender.prototype.replaceTrack
+      RTCRtpSender.prototype.replaceTrack=async function(next){
+        await replace.call(this,next)
+        if (next?.kind==='video')window.replacements++
+      }
+      true`)
+      for (let i = 1; i <= 3; i++) {
+        wc.send('update', 'refreshCapture', false)
+        wc.send('update', 'refreshCapture', true)
+        for (let j = 0; j < 75; j++) {
+          if ((await wc.executeJavaScript('window.replacements')) === i) break
+          await wait(50)
+        }
+        assert.equal(await wc.executeJavaScript('window.replacements'), i)
+        const base = frames(0)
+        await until('renewed frames', () => frames(0) > base + 8)
+        console.log('Verified track refresh', i, frames(0), 'frames on same viewer')
+        assert.equal(viewers[0].token, token)
+      }
+    }
     const before = frames(1)
     viewers[0].finish()
     await until('remaining viewer', () => !senders[0].video && frames(1) > before + 8)

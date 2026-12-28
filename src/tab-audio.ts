@@ -136,6 +136,7 @@ function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
   function announce(id: number, route: Route) {
     if (!socket || socket.readyState !== socket.OPEN) return
     socket.send(JSON.stringify({ id, label: route.label }))
+    if (process.platform === 'win32') return route.show?.(tag)
     setTimeout(() => {
       if (routes.has(id) && !route.streaming) route.show?.(tag)
     }, 250).unref()

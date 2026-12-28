@@ -73,15 +73,28 @@ if ($CheckParking) {
     $pipe.WriteLine("target $($form.Handle.ToInt64()) 0 0 0 0")
     $chooser = [System.Windows.Forms.Form]::new()
     $chooser.Text = 'Span ' + [char]0xb7 + ' Tab sound 0123456789abcdef'
+    $chooser.StartPosition = 'Manual'
+    $chooser.Location = [System.Drawing.Point]::new(($area.Right - 12), ($area.Bottom - 12))
     $chooser.Show()
     try {
       $request = "$($form.Handle.ToInt64()) 0123456789abcdef"
+      $pipe.WriteLine("chooser $($form.Handle.ToInt64()) 0123456789abcdee")
+      Expect-Line 'chooserfailed'
+      $pipe.WriteLine("chooser $request")
+      Expect-Line 'chooserfailed'
+      Wait-ForForm { $area.Contains($chooser.Bounds) } 'bringing the chooser fully on screen'
+      $pipe.WriteLine("chooser $request")
+      Expect-Line 'chooserready'
       $pipe.WriteLine("minimizeChooser $request")
       Wait-ForForm { $chooser.WindowState -eq 'Minimized' } 'minimizing just the chooser'
       if ($form.WindowState -ne 'Normal') { throw 'Source was minimized' }
       $pipe.WriteLine("chooser $request")
-      Expect-Line 'chooserready'
+      Expect-Line 'chooserfailed'
       Wait-ForForm { $chooser.WindowState -eq 'Normal' } 'showing the chooser again'
+      $pipe.WriteLine("chooser $request")
+      Expect-Line 'chooserready'
+      if ($form.Bounds -ne $initialBounds) { throw 'Showing the chooser moved the source' }
+      Write-Output 'Verified moving only the tagged chooser on screen and reopening it'
     } finally {
       $chooser.Close()
     }

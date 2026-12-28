@@ -27,6 +27,12 @@ export function windowsTestBrowser(name: string) {
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
   return {
     title,
+    openChooser(url: string, fail: () => void) {
+      const panel = spawn(executable, ['--user-data-dir=' + dir, ...panelArgs(url)], {
+        stdio: 'ignore',
+      })
+      panel.once('error', fail)
+    },
     minimize(id: number) {
       if (!Number.isSafeInteger(id) || !child.pid || child.exitCode !== null)
         throw Error('Invalid test window')

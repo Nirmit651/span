@@ -103,8 +103,27 @@ export class Control {
   keyboardBlocked = (_blocked: boolean) => {}
   sourceStatus = (_generation: number, _state: string) => {}
   browserOwner = (_id: number, _name: string) => {}
+  private chooser?: { command: string; active: () => boolean; attempts: number }
   chooserResult = (visible: boolean) => {
     if (!visible) this.warn('Look for the Tab sound panel in your browser’s windows.')
+  }
+  showChooser(window: number, tag: string, active: () => boolean) {
+    const command = 'chooser ' + window + ' ' + tag
+    this.chooser = { command, active, attempts: 0 }
+    this.write(command)
+  }
+  private chooserReply(visible: boolean) {
+    const request = this.chooser
+    // Chrome may still be opening or restoring the panel. Keep the native
+    // input helper responsive while Windows processes the move.
+    if (!mac && !visible && request && request.attempts < 6) {
+      setTimeout(() => {
+        if (this.chooser === request && request.active()) this.write(request.command)
+      }, 50 * ++request.attempts)
+      return
+    }
+    this.chooser = undefined
+    if (!request || request.active()) this.chooserResult(visible)
   }
   parked = false
   playback: Playback
@@ -217,7 +236,7 @@ export class Control {
       }
       if (line === 'keyboard ready') this.keyboardBlocked(false)
       if (line === 'chooserready' || line === 'chooserfailed')
-        this.chooserResult(line === 'chooserready')
+        this.chooserReply(line === 'chooserready')
       if (line.startsWith('browser ')) {
         const [, id, name] = line.split(' ')
         this.browserOwner(Number(id), name)
@@ -285,6 +304,7 @@ export class Control {
     this.write('idle')
   }
   stop() {
+    this.chooser = undefined
     this.playback.stop()
     this.versionReply?.()
     clearInterval(this.polling)

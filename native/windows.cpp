@@ -9,31 +9,6 @@
 #include <cstring>
 
 HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
-// A second request can arrive while the shared browser panel is minimized.
-static bool showChooser(const std::string& command,bool minimize=false){
-    std::istringstream input(command);
-    Id expected=0;
-    std::string tag;
-    if(!(input>>expected>>tag)||!input.eof()||!expected||expected!=target||
-       tag.size()!=16||tag.find_first_not_of("0123456789abcdef")!=std::string::npos)return false;
-    DWORD pid=0;
-    if(!GetWindowThreadProcessId(handle(),&pid)||!pid)return false;
-    const auto prefix=L"Span \u00b7 Tab sound "+std::wstring(tag.begin(),tag.end());
-    HWND panel=nullptr;
-    for(HWND w=GetTopWindow(nullptr);w;w=GetWindow(w,GW_HWNDNEXT)){
-        DWORD owner=0;
-        if(w==handle()||!GetWindowThreadProcessId(w,&owner)||owner!=pid||!IsWindowVisible(w))continue;
-        wchar_t title[128];
-        if(!GetWindowTextW(w,title,128)||wcsncmp(title,prefix.c_str(),prefix.size()))continue;
-        if(panel)return false;
-        panel=w;
-    }
-    if(!panel)return false;
-    if(minimize)return ShowWindowAsync(panel,SW_SHOWMINNOACTIVE)!=FALSE;
-    if(IsIconic(panel))ShowWindowAsync(panel,SW_RESTORE);
-    if(!SetForegroundWindow(panel))FlashWindow(panel,TRUE);
-    return true;
-}
 struct WindowIdentity {
     HWND window;
     DWORD thread,pid;
@@ -74,6 +49,57 @@ bool moveTo(HWND w,int x,int y){
 }
 constexpr UINT passiveMove=SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOOWNERZORDER;
 bool topmost(HWND w){return (GetWindowLongPtrW(w,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;}
+// A second request can arrive while the shared browser panel is minimized.
+static bool showChooser(const std::string& command,bool minimize=false){
+    std::istringstream input(command);
+    Id expected=0;
+    std::string tag;
+    if(!(input>>expected>>tag)||!input.eof()||!expected||expected!=target||
+       tag.size()!=16||tag.find_first_not_of("0123456789abcdef")!=std::string::npos)return false;
+    if(!selected.valid())return false;
+    const auto prefix=L"Span \u00b7 Tab sound "+std::wstring(tag.begin(),tag.end());
+    auto matches=[&](HWND w){
+        DWORD owner=0;
+        wchar_t title[128];
+        return w!=handle()&&GetWindowThreadProcessId(w,&owner)&&owner==selected.pid&&
+            IsWindowVisible(w)&&GetWindowTextW(w,title,128)&&!wcsncmp(title,prefix.c_str(),prefix.size());
+    };
+    HWND panel=nullptr;
+    for(HWND w=GetTopWindow(nullptr);w;w=GetWindow(w,GW_HWNDNEXT)){
+        if(!matches(w))continue;
+        if(panel)return false;
+        panel=w;
+    }
+    if(!panel)return false;
+    // One panel can serve several helpers. Only undo a promotion made by Span.
+    constexpr auto promoted=L"Span.TabSound.TemporaryTopmost";
+    if(minimize){
+        if(GetPropW(panel,promoted)&&SetWindowPos(panel,HWND_NOTOPMOST,0,0,0,0,passiveMove|SWP_NOMOVE))
+            RemovePropW(panel,promoted);
+        return ShowWindowAsync(panel,SW_SHOWMINNOACTIVE)!=FALSE;
+    }
+    if(IsIconic(panel)||IsZoomed(panel)){
+        ShowWindowAsync(panel,SW_RESTORE);
+        return false; // Restore is asynchronous. Recheck after the browser handles it.
+    }
+    RECT r;
+    MONITORINFO m={sizeof(MONITORINFO)};
+    if(!GetWindowRect(panel,&r)||!GetMonitorInfoW(
+        MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&m))return false;
+    const auto& work=m.rcWork;
+    const LONG width=r.right-r.left,height=r.bottom-r.top;
+    POINT center={r.left+width/2,r.top+height/2};
+    // Focus can be denied when a different app is active. Verify the panel is
+    // reachable even when Windows would only flash its taskbar icon.
+    if(r.left>=work.left&&r.top>=work.top&&r.right<=work.right&&r.bottom<=work.bottom&&
+       GetAncestor(WindowFromPoint(center),GA_ROOT)==panel)return true;
+    if(!selected.valid()||!matches(panel))return false;
+    if(!topmost(panel)&&!SetPropW(panel,promoted,reinterpret_cast<HANDLE>(1)))return false;
+    const LONG w=std::min(width,work.right-work.left),h=std::min(height,work.bottom-work.top);
+    SetWindowPos(panel,HWND_TOPMOST,work.left+(work.right-work.left-w)/2,
+        work.top+(work.bottom-work.top-h)/2,w,h,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOOWNERZORDER);
+    return false;
+}
 bool lowerCorner(){
     if(!parked.promoted)return true;
     if(!parked.valid()||!SetWindowPos(parked.window,HWND_NOTOPMOST,0,0,0,0,

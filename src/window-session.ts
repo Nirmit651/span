@@ -39,8 +39,9 @@ export function windowSession(
   let tabLive = false
   let chooserTag = ''
   function showChooser() {
-    if (video?.sender && tabSound && chooserTag)
-      control.write('chooser ' + audioWindow + ' ' + chooserTag)
+    if (!video?.sender || !tabSound || !chooserTag) return
+    const version = soundVersion
+    control.showChooser(audioWindow, chooserTag, () => !!chooserTag && version === soundVersion)
   }
   let browser: string | undefined
   control.browserOwner = (id, name) => {

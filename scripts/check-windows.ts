@@ -10,7 +10,7 @@ import { claimInstance, watchExplorer, explorerShortcut } from '../src/shortcut.
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
-import { browserPath } from '../src/tab-audio.ts'
+import { browserPath, tabBridge } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
 import { capturePolicy, mac, panel, sources } from '../src/media.ts'
 import { availableSession, routeWindow, windowSession } from '../src/window-session.ts'
@@ -350,6 +350,36 @@ async function checkWindowsPlacement(
         assert.equal(viewer.video, initial)
         assert.ok(cover.isAlwaysOnTop() && cover.isFullScreen())
         assert.ok(cover.isFocused(), 'Minimize recovery stole focus')
+        // Open only the panel in the disposable profile. Never select a tab.
+        const control = sender.control
+        const previous = control.chooserResult
+        let ready = false
+        let panelTag = ''
+        control.chooserResult = (visible) => (ready = visible)
+        const close = tabBridge(
+          __dirname,
+          browser.openChooser,
+          () => assert.fail('Unexpected tab audio'),
+          () => assert.fail('Unexpected panel shutdown'),
+          (tag) => {
+            panelTag = tag
+            control.showChooser(id, tag, () => !!panelTag)
+          },
+        )
+        try {
+          await until('automatic sound panel', () => ready)
+          control.write('minimizeChooser ' + id + ' ' + panelTag)
+          await wait(400)
+          cover.focus()
+          ready = false
+          control.showChooser(id, panelTag, () => !!panelTag)
+          await until('restored sound panel', () => ready)
+          console.log('Verified Chrome tab sound panel above full screen and after minimizing')
+        } finally {
+          panelTag = ''
+          control.chooserResult = previous
+          close()
+        }
       }
     }
     cover.destroy()

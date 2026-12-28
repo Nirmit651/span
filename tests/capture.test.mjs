@@ -53,3 +53,23 @@ test('changing Spaces again during recovery discards late capture', async () => 
   assert.equal(next.stopped, true)
   assert.equal(old.stopped, undefined)
 })
+test('restoring the viewer during video replacement cannot reattach the retired track', async () => {
+  const { old, next, sender, capture } = setup()
+  const started = Promise.withResolvers()
+  const done = Promise.withResolvers()
+  sender.replaceTrack = async (track) => {
+    sender.track = track
+    if (track === next) {
+      started.resolve()
+      await done.promise
+    }
+  }
+  const refreshing = capture.refresh()
+  await started.promise
+  await capture.pause(true)
+  await capture.pause(false)
+  done.resolve()
+  assert.equal(await refreshing, true)
+  assert.equal(old.stopped, true)
+  assert.equal(sender.track, next)
+})

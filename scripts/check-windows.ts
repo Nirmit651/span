@@ -344,13 +344,13 @@ async function checkWindowsPlacement(
       await until('browser returned', () => !sender.video && !sender.control.parked)
       return
     }
-    await until('released topmost', () => !original.isAlwaysOnTop())
+    assert.ok(original.isAlwaysOnTop())
     original.minimize()
     await until('minimize noticed', () => sender.snapshot().sourceHidden)
     await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
     await motion('after automatic restore')
     sender.settings('park', false)
-    await until('back in place', () => !sender.control.parked)
+    await until('back in place', () => !sender.control.parked && !original.isAlwaysOnTop())
     original.minimize()
     await until('manual minimize', () => sender.snapshot().sourceHidden)
     await wait(5500)
@@ -370,6 +370,7 @@ async function checkWindowsPlacement(
     await motion('after sharing a maximized window from the picker')
     sender.settings('park', false)
     await until('maximized again', () => !sender.control.parked && original.isMaximized())
+    assert.ok(!original.isAlwaysOnTop())
     original.unmaximize()
     await until('normal again', () => !original.isMaximized())
     assert.deepEqual(original.getBounds(), normal)

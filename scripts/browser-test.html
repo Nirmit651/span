@@ -136,12 +136,15 @@
     const stream = canvas.captureStream(30)
     if (/^#Span-[a-f0-9-]{36}$/.test(location.hash)) {
       // Play an encoded clip in the Windows browser test without requiring FFmpeg.
+      const title = location.hash.slice(1)
+      document.title = title + ' Recording'
       const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
       recorder.ondataavailable = ({ data }) => {
         stream.getTracks().forEach((track) => track.stop())
         video.loop = true
         video.src = URL.createObjectURL(data)
-        video.onplaying = () => (document.title = location.hash.slice(1))
+        video.onplaying = () => (document.title = title + ' Playing')
+        video.play().catch((error) => (document.title = title + ' ' + error.name))
       }
       recorder.start()
       setTimeout(() => recorder.stop(), 2400)

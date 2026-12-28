@@ -6,9 +6,11 @@ export function captureRecovery(
   getVideo: () => Promise<MediaStream>,
 ) {
   let epoch = 0,
+    pauseVersion = 0,
     paused = false
   return {
     async pause(value: boolean) {
+      pauseVersion++
       paused = value
       await sender.replaceTrack(value ? null : stream.getVideoTracks()[0])
     },
@@ -23,6 +25,7 @@ export function captureRecovery(
       try {
         if (attempt !== epoch || next.readyState === 'ended') return false
         next.contentHint = 'detail'
+        const version = pauseVersion
         if (!paused) await sender.replaceTrack(next)
         if (attempt !== epoch) {
           if (sender.track === next) await sender.replaceTrack(paused ? null : previous)
@@ -33,7 +36,8 @@ export function captureRecovery(
         stream.removeTrack(previous)
         stream.addTrack(next)
         previous.stop()
-        if (paused && sender.track) await sender.replaceTrack(null)
+        // A restore queued during replaceTrack still referenced the previous stream track.
+        if (version !== pauseVersion) await sender.replaceTrack(paused ? null : next)
         return true
       } finally {
         if (!stream.getTracks().includes(next)) next.stop()

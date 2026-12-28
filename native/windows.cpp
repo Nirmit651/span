@@ -94,24 +94,22 @@ bool maintainPlacement(bool returning=false){
         parked.cover=nullptr;
         return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
     }
-    // HWND_TOP can't expose Chrome behind an always-on-top full-screen app.
-    // Only raise a verified corner, and undo our change as soon as focus moves.
-    HWND front=GetForegroundWindow();
+    // Only the verified corner may stay above other windows. Relinquish it
+    // if the user moves or resizes the original locally.
     RECT r;
     if(returning||!GetWindowRect(w,&r)||!EqualRect(&r,&parked.corner))return lowerCorner();
-    if(parked.promoted&&(front!=parked.cover||!IsWindowVisible(front)||!topmost(front)))return lowerCorner();
-    if(!front||!buttons.empty()||GetAsyncKeyState(VK_LBUTTON)<0)return true;
-    if(front==w){parked.cover=nullptr;return true;}
-    POINT sample={r.left+MulDiv(16,GetDpiForWindow(w),96),r.top+MulDiv(10,GetDpiForWindow(w),96)};
+    if(!buttons.empty()||GetAsyncKeyState(VK_LBUTTON)<0)return true;
+    POINT sample={r.left+MulDiv(12,GetDpiForWindow(w),96),r.top+MulDiv(9,GetDpiForWindow(w),96)};
     HWND above=GetAncestor(WindowFromPoint(sample),GA_ROOT);
-    if(above==w&&!parked.promoted)parked.cover=nullptr;
-    bool promote=above==front&&topmost(front)&&!topmost(w);
-    if(above==front&&(front!=parked.cover||promote)&&!std::strcmp(sourceState(),"visible")){
+    if(above==w)parked.cover=nullptr;
+    bool promote=!topmost(w);
+    if((promote||(above&&above!=w&&above!=parked.cover&&above==GetForegroundWindow()))&&
+       !std::strcmp(sourceState(),"visible")){
         // Chromium tracks location changes but can miss a pure Z-order change.
         // Alternate by one pixel, with no drift and no change to foreground focus.
         LONG x=parked.anchor-(r.left==parked.anchor?1:0);
-        if(SetWindowPos(w,promote?HWND_TOPMOST:HWND_TOP,x,r.top,0,0,passiveMove)){
-            parked.cover=front;
+        if(SetWindowPos(w,HWND_TOPMOST,x,r.top,0,0,passiveMove)){
+            parked.cover=above;
             parked.promoted|=promote;
             OffsetRect(&parked.corner,x-r.left,0);
         }
@@ -146,7 +144,7 @@ bool park(int slot){
     saved.placement.length=sizeof(WINDOWPLACEMENT);
     if(!saved.valid()||!GetWindowRect(w,&saved.home)||!GetWindowPlacement(w,&saved.placement))return false;
     // Give each of the five windows its own exposed strip.
-    const int x=MulDiv(20+6*slot,GetDpiForWindow(w),96);
+    const int x=MulDiv(16+5*slot,GetDpiForWindow(w),96);
     const int y=MulDiv(24-3*slot,GetDpiForWindow(w),96);
     parked=saved;
     if(IsZoomed(w)){

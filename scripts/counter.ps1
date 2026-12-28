@@ -71,6 +71,22 @@ if ($CheckParking) {
     $point = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F5} {1:F5} 0', $x, $y)
     $pipe = $helper.StandardInput
     $pipe.WriteLine("target $($form.Handle.ToInt64()) 0 0 0 0")
+    $chooser = [System.Windows.Forms.Form]::new()
+    $chooser.Text = 'Span ' + [char]0xb7 + ' Tab sound 0123456789abcdef'
+    $chooser.Show()
+    try {
+      $request = "$($form.Handle.ToInt64()) 0123456789abcdef"
+      $pipe.WriteLine("minimizeChooser $request")
+      Wait-ForForm { $chooser.WindowState -eq 'Minimized' } 'minimizing just the chooser'
+      if ($form.WindowState -ne 'Normal') { throw 'Source was minimized' }
+      $pipe.WriteLine("chooser $request")
+      Expect-Line 'chooserready'
+      Wait-ForForm { $chooser.WindowState -eq 'Normal' } 'showing the chooser again'
+    } finally {
+      $chooser.Close()
+    }
+    $pipe.WriteLine('source 1')
+    Expect-Line 'source 1 visible'
     $pipe.WriteLine('park')
     Expect-Line 'parked'
     if ($form.Left -lt ($area.Right - 110) -or $form.Top -lt ($area.Bottom - 110)) {
@@ -79,8 +95,12 @@ if ($CheckParking) {
     $corner = $form.Bounds
     $form.WindowState = 'Minimized'
     Wait-ForForm { $form.WindowState -eq 'Minimized' } 'minimizing the parked original'
+    $pipe.WriteLine('source 2')
+    Expect-Line 'source 2 hidden'
     $pipe.WriteLine('maintain')
     Wait-ForForm { $form.WindowState -eq 'Normal' -and $form.Bounds -eq $corner } 'resuming while parked'
+    $pipe.WriteLine('source 3')
+    Expect-Line 'source 3 visible'
     $pipe.WriteLine("down $point")
     $pipe.WriteLine('reset')
     $pipe.WriteLine("up $point")

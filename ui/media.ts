@@ -41,7 +41,7 @@ function updateViewer() {
       : 'Control enabled'
     : 'View only'
   stats.textContent = hiddenSource
-    ? 'Switch back to the Mac desktop with the original window'
+    ? 'Restore the original window or switch back to its desktop'
     : waiting
       ? 'Waiting for live video…'
       : message

@@ -64,6 +64,10 @@ jobs:
       - name: Stream five test windows and return each independently
         run: npm run check:windows
         timeout-minutes: 2
+      - name: Check Windows minimization, occlusion and fresh frames in the same viewer
+        if: runner.os == 'Windows'
+        run: npm run check:windows -- --windows-playback
+        timeout-minutes: 3
       - name: Move through the desktop controller without clicking
         timeout-minutes: 1
         env:

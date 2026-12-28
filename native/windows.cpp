@@ -6,10 +6,11 @@
 #include <ole2.h>
 #include <oleacc.h>
 #include "common.hpp"
+#include <cstring>
 
 HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
 // A second request can arrive while the shared browser panel is minimized.
-static bool showChooser(const std::string& command){
+static bool showChooser(const std::string& command,bool minimize=false){
     std::istringstream input(command);
     Id expected=0;
     std::string tag;
@@ -28,21 +29,34 @@ static bool showChooser(const std::string& command){
         panel=w;
     }
     if(!panel)return false;
+    if(minimize)return ShowWindowAsync(panel,SW_SHOWMINNOACTIVE)!=FALSE;
     if(IsIconic(panel))ShowWindowAsync(panel,SW_RESTORE);
     if(!SetForegroundWindow(panel))FlashWindow(panel,TRUE);
     return true;
 }
-struct Parking {
+struct WindowIdentity {
     HWND window;
     DWORD thread,pid;
-    RECT home;
-    HWND pressed;
     bool valid() const {
         DWORD owner=0;
         return window&&window==handle()&&thread&&
             GetWindowThreadProcessId(window,&owner)==thread&&pid==owner;
     }
+} selected={};
+struct Parking : WindowIdentity {
+    RECT home,corner;
+    HWND pressed,cover;
 } parked={};
+
+// A minimized window can disappear from Electron's picker without closing.
+const char* sourceState(){
+    if(!selected.valid())return "closed";
+    DWORD cloaked=0;
+    HWND w=selected.window;
+    return IsIconic(w)||!IsWindowVisible(w)||
+        (SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked))&&cloaked)
+        ?"hidden":"visible";
+}
 
 bool moveTo(HWND w,int x,int y){
     if(!SetWindowPos(w,nullptr,x,y,0,0,SWP_ASYNCWINDOWPOS|SWP_NOSIZE|
@@ -57,16 +71,32 @@ bool moveTo(HWND w,int x,int y){
 }
 // Capturing a minimized window can leave the viewer on the last drawn frame.
 // Restore only the window we moved, without activating it over the local app.
-bool maintainPlacement(){
+bool maintainPlacement(bool returning=false){
     HWND w=parked.window;
     if(!w||!parked.valid()||!IsWindowVisible(w))return false;
-    if(!IsIconic(w))return true;
-    return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
+    if(IsIconic(w)){
+        parked.cover=nullptr;
+        return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
+    }
+    // Chromium may stop drawing under a covering window. Expose only the
+    // parked corner once per foreground change, without activation or topmost.
+    HWND front=GetForegroundWindow();
+    RECT r;
+    if(returning||!front||front==parked.cover||!buttons.empty()||
+       GetAsyncKeyState(VK_LBUTTON)<0||!GetWindowRect(w,&r)||!EqualRect(&r,&parked.corner))return true;
+    if(front==w){parked.cover=nullptr;return true;}
+    POINT sample={r.left+MulDiv(16,GetDpiForWindow(w),96),r.top+MulDiv(10,GetDpiForWindow(w),96)};
+    if(GetAncestor(WindowFromPoint(sample),GA_ROOT)==front&&!std::strcmp(sourceState(),"visible")){
+        parked.cover=front;
+        SetWindowPos(w,HWND_TOP,0,0,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
+            SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER);
+    }
+    return true;
 }
 void unpark(){
     if(!parked.window)return;
     releaseAll();
-    bool ok=maintainPlacement();
+    bool ok=maintainPlacement(true);
     // Return or EOF may race the restore request, which runs on the owner's thread.
     for(int i=0;ok&&i<60&&parked.valid()&&IsIconic(parked.window);i++)Sleep(5);
     ok=ok&&parked.valid()&&!IsIconic(parked.window)&&moveTo(parked.window,parked.home.left,parked.home.top);
@@ -83,13 +113,12 @@ bool park(int slot){
     // Avoid placing most of the window on a second display or changing its DPI.
     if(m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
         return false;
-    Parking saved={w};
-    saved.thread=GetWindowThreadProcessId(w,&saved.pid);
+    Parking saved={selected};
     if(!saved.valid()||!GetWindowRect(w,&saved.home))return false;
     const int x=MulDiv(36+28*slot,GetDpiForWindow(w),96);
     const int y=MulDiv(slot?28-4*slot:36,GetDpiForWindow(w),96);
     parked=saved;
-    if(moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y))return true;
+    if(moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y)&&GetWindowRect(w,&parked.corner))return true;
     unpark();
     return false;
 }
@@ -159,6 +188,7 @@ bool parkedMouse(Pixel p,const std::string& op,int a,int b){
     return PostMessageW(w,downs[a],flags[a],xy)&&PostMessageW(w,downs[a]+1,0,xy);
 }
 bool bounds(Box& box){
+    if(!selected.valid())return false;
     if(parked.window&&!parked.valid())return false;
     RECT r;
     if(!IsWindowVisible(handle())||IsIconic(handle()))return false;
@@ -309,6 +339,10 @@ int main(int argc,char** argv){
             std::cout<<(ok?"pulse":"pulsefailed")<<std::endl;
             continue;
         }
+        if(line.starts_with("minimizeChooser ")){
+            showChooser(line.substr(16),true);
+            continue;
+        }
         if(line.starts_with("chooser ")){
             std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
             continue;
@@ -316,11 +350,18 @@ int main(int argc,char** argv){
         if(line=="park"||(line.size()==5&&line.compare(0,4,"park")==0&&line[4]>='2'&&line[4]<='5')){std::cout<<(park(line=="park"?0:line[4]-'1')?"parked":"parkfailed")<<std::endl;continue;}
         if(line=="unpark"){unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
+        if(line.starts_with("source ")){
+            std::cout<<line<<" "<<sourceState()<<std::endl;
+            continue;
+        }
         if(line.starts_with("target "))unpark();
         process(line);
-        if(target&&line.starts_with("target ")){
-            DWORD pid=0;
-            GetWindowThreadProcessId(handle(),&pid);
+        if(line.starts_with("target ")){
+            selected={handle()};
+            if(!target)continue;
+            selected.thread=GetWindowThreadProcessId(handle(),&selected.pid);
+            if(!selected.valid())continue;
+            DWORD pid=selected.pid;
             HANDLE app=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
             const char* name=nullptr;
             wchar_t path[32768];

@@ -243,7 +243,7 @@ async function workspace() {
       clip: localClip,
 
       ...current().snapshot(),
-      windows: active().map((s) => ({ session: s.token, label: s.label })),
+      windows: active().map((s) => ({ ...s.snapshot(), label: s.label })),
       canShare: canShare(),
       windowLimit: link.windowLimit,
       busy: busy(),
@@ -647,7 +647,7 @@ async function workspace() {
       applyFileDrag()
       save()
     }
-    if (op === 'moveAsideOnDrop' && mac && typeof data === 'boolean') {
+    if (op === 'moveAsideOnDrop' && typeof data === 'boolean') {
       saved.moveAsideOnDrop = data
       save()
     }

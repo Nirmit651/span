@@ -764,11 +764,20 @@ async function checkReceive() {
     ...firstShare,
     canShare: false,
     session: 'second',
-    soundSession: 'second',
-    canMoveSound: true,
+
     input: false,
     parked: false,
-    windows: [...firstShare.windows, { session: 'second', label: 'Second test' }],
+    windows: [
+      {
+        ...firstShare.windows[0],
+        soundSession: 'first',
+        canMoveSound: true,
+        tabSound: true,
+        tabLive: true,
+        soundEnabled: true,
+      },
+      { session: 'second', label: 'Second test', soundSession: 'second', canMoveSound: true },
+    ],
   }
   wc.send('update', 'state', both)
   await painted()
@@ -780,22 +789,33 @@ async function checkReceive() {
   `),
   )
   await wc.executeJavaScript(`
-    document.querySelector('#pick').click()
-    const mode = document.querySelector('#appSound')
-    if(!mode.offsetWidth || document.querySelector('#tabSound').hidden || mode.value!=='local')throw Error('Missing tab audio choice')
+    const [active,mode] = document.querySelectorAll('#windowSound select')
+    if(!mode.offsetWidth || !mode.querySelector('option[value=tab]') || mode.value!=='local'||active.value!=='tab')throw Error('Missing tab audio choice')
+    active.value = 'local'
+    active.dispatchEvent(new Event('change'))
     mode.value = 'tab'
     mode.dispatchEvent(new Event('change'))
+    document.querySelector('#pick').click()
     document.querySelector('#input').click()
     document.querySelector('#picker').close()
     document.querySelector('#sessionList').value='first'
     document.querySelector('#sessionList').dispatchEvent(new Event('change'))
   `)
-  assert.deepEqual(ops.splice(0), ['tabSound second', 'input second', 'selectWindow first'])
-  wc.send('update', 'state', { ...both, canShowChooser: true })
+  assert.deepEqual(ops.splice(0), [
+    'appSound first',
+    'tabSound second',
+    'input second',
+    'selectWindow first',
+  ])
+  wc.send('update', 'state', {
+    ...both,
+    session: 'first',
+    windows: [both.windows[0], { ...both.windows[1], canShowChooser: true, tabSound: true }],
+  })
   await painted()
   await wc.executeJavaScript(`
-    if(!document.querySelector('#showChooser').offsetWidth)throw Error('Missing picker recovery')
-    document.querySelector('#showChooser').click()
+    if(!document.querySelector('#windowSound button').offsetWidth)throw Error('Missing picker recovery')
+    document.querySelector('#windowSound button').click()
   `)
   assert.deepEqual(ops.splice(0), ['showChooser second'])
   wc.send('update', 'state', { ...both, session: 'first', input: true, parked: true })
@@ -838,7 +858,7 @@ async function checkReceive() {
   await painted()
   assert.ok(
     await wc.executeJavaScript(`
-    document.querySelector('#playbackRow').hidden && document.querySelector('#moveAsideOnDropRow').hidden &&
+    document.querySelector('#playbackRow').hidden && !document.querySelector('#moveAsideOnDropRow').hidden &&
     !document.querySelector('#explorerHint').hidden &&
     document.querySelector('#explorerHint').textContent.trim().includes('Show more options → Send to → Send with Span') &&
     !document.querySelector('#parkRow').hidden

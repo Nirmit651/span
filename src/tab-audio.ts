@@ -34,6 +34,7 @@ type Route = {
   packet: (data: Buffer) => void
   ended: (failed: boolean) => void
   show?: (tag: string) => void
+  minimize?: (tag: string) => void
   timeout: NodeJS.Timeout
   streaming: boolean
   since: number
@@ -51,13 +52,14 @@ export function tabBridge(
   show?: Route['show'],
   label = 'Shared window',
   key: string | OpenPanel = open,
+  minimize?: Route['minimize'],
 ) {
   let panel = panels.get(key)
   if (!panel) {
     panel = createPanel(directory, open, () => panels.delete(key))
     panels.set(key, panel)
   }
-  return panel(label, packet, ended, show)
+  return panel(label, packet, ended, show, minimize)
 }
 
 function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
@@ -116,6 +118,10 @@ function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
     ws.close()
     for (const [id] of routes) remove(id, failed)
   }
+  function minimizeIfReady() {
+    const current = [...routes.values()]
+    if (current.length && current.every((r) => r.streaming)) current[0].minimize?.(tag)
+  }
   function remove(id: number, failed?: boolean) {
     const route = routes.get(id)
     if (!route) return
@@ -124,6 +130,7 @@ function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
     if (active && socket && socket.readyState === socket.OPEN)
       socket.send(JSON.stringify({ remove: id }))
     if (!routes.size) finish()
+    else if (active && !route.streaming) minimizeIfReady()
     if (failed !== undefined) route.ended(failed)
   }
   function announce(id: number, route: Route) {
@@ -170,6 +177,7 @@ function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
         // Even a silent tab supplies PCM. Expire stalled worklets separately.
         if (!route.streaming) {
           route.streaming = true
+          minimizeIfReady()
           clearTimeout(route.timeout)
           route.timeout = setTimeout(() => remove(id, true), 6000)
         } else route.timeout.refresh()
@@ -185,13 +193,20 @@ function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
     open('http://' + host + '/#' + secret, () => finish(true))
   })
   server.listen(0, '127.0.0.1')
-  return (label: string, packet: Route['packet'], ended: Route['ended'], show?: Route['show']) => {
+  return (
+    label: string,
+    packet: Route['packet'],
+    ended: Route['ended'],
+    show?: Route['show'],
+    minimize?: Route['minimize'],
+  ) => {
     if (routes.size >= MAX_WINDOWS) throw Error('Tab sound limit reached')
     const id = ++next
     const route = {
       packet,
       ended,
       show,
+      minimize,
       label: label.slice(0, 180),
       timeout: setTimeout(() => remove(id, true), 300000),
       streaming: false,
@@ -216,6 +231,7 @@ export function tabAudio(
   ready: () => void,
   ended: (failed: boolean) => void,
   showChooser?: (tag: string) => void,
+  minimize?: Route['minimize'],
 ) {
   const packets = new AudioPackets()
   let started = false
@@ -241,6 +257,7 @@ export function tabAudio(
     showChooser,
     label,
     browser,
+    minimize,
   )
   return { close, ack: () => packets.ack() }
 }

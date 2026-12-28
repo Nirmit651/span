@@ -1,8 +1,8 @@
-// Independent, app-owned moving WebFrames. No OS capture, input or clipboard.
+// App-owned WebFrames by default. --windows-playback captures only our disposable fixture.
 import { checkTabUI } from './check-tab-ui.ts'
 import { checkPlayback } from './check-playback.ts'
 import assert from 'node:assert/strict'
-import { app, ipcMain, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
 import { claimInstance, watchExplorer, explorerShortcut } from '../src/shortcut.ts'
@@ -11,7 +11,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
 import { browserPath } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
-import { capturePolicy, mac, panel } from '../src/media.ts'
+import { capturePolicy, mac, panel, sources } from '../src/media.ts'
 import { availableSession, routeWindow, windowSession } from '../src/window-session.ts'
 
 // The fixture uses its own single-instance lock, separate from a running Span.
@@ -154,20 +154,22 @@ async function checkGrants(link: Link) {
   }
   s.finish(false)
   assert.equal(s.snapshot().canMoveSound, false)
-  if (mac) {
+  {
     let starts = 0
     control.playback.start = () => {
       starts++
     }
     const drop = { id: 123, origin: { x: 50, y: 60 }, along: 0.5 }
     writes.length = 0
-    s.share(source, {}, drop, 'playback')
-    assert.equal(starts, 1)
-    assert.ok(writes.includes('restore 50 60'))
-    for (let i = 0; i < 2; i++) s.receive('presented', { token: s.token })
-    assert.equal(starts, 1)
-    assert.ok(!writes.includes('park'))
-    s.finish(false)
+    if (mac) {
+      s.share(source, {}, drop, 'playback')
+      assert.equal(starts, 1)
+      assert.ok(writes.includes('restore 50 60'))
+      for (let i = 0; i < 2; i++) s.receive('presented', { token: s.token })
+      assert.equal(starts, 1)
+      assert.ok(!writes.includes('park'))
+      s.finish(false)
+    }
     s.share(source, {}, drop, 'aside')
     s.receive('presented', { token: s.token })
     assert.ok(writes.includes('park'))
@@ -175,7 +177,13 @@ async function checkGrants(link: Link) {
     s.share(source, {}, drop, 'visible')
     s.receive('presented', { token: s.token })
     assert.equal(writes.filter((w) => w === 'park').length, 1)
-    assert.equal(starts, 1)
+    assert.equal(starts, mac ? 1 : 0)
+    control.sourceStatus(1, 'hidden')
+    assert.ok(s.video && s.snapshot().sourceHidden)
+    control.sourceStatus(2, 'closed')
+    assert.ok(s.video)
+    control.sourceStatus(1, 'visible')
+    assert.ok(s.video && !s.snapshot().sourceHidden)
     s.finish(false)
   }
   console.log('Verified restore permission and per-window audio consent expiry')
@@ -188,7 +196,8 @@ function peer(link: Link) {
     state() {},
     warning: fail,
     clearInputWarning() {},
-    shortcut: () => process.argv.includes('--playback-display'),
+    shortcut: () =>
+      process.argv.includes('--playback-display') || process.argv.includes('--windows-playback'),
     canUsePlayback: () => process.argv.includes('--playback-display'),
     requestSound: async () => 'local' as const,
     begin: () => ++generation,
@@ -208,6 +217,72 @@ async function until(label: string, ok: () => boolean) {
   while (!ok()) {
     if (Date.now() - start > 18000) throw Error('Timed out: ' + label)
     await wait(60)
+  }
+}
+async function checkWindowsPlacement(
+  sender: ReturnType<typeof windowSession>,
+  viewer: ReturnType<typeof windowSession>,
+) {
+  const area = screen
+    .getAllDisplays()
+    .sort((a, b) => b.bounds.x + b.bounds.width - a.bounds.x - a.bounds.width)[0].workArea
+  // Keep normal Chromium occlusion handling enabled on the source.
+  const original = new BrowserWindow({ x: area.x + 18, y: area.y + 18, width: 760, height: 500 })
+  const cover = new BrowserWindow({
+    ...area,
+    frame: false,
+    show: false,
+    backgroundColor: '#143832',
+  })
+  const motion = async (stage: string) => {
+    await wait(1000)
+    const values = new Set<number>()
+    await until(stage, () => {
+      const position = (viewer.metrics as { pattern?: number }).pattern
+      if (position !== undefined && position >= 0) values.add(position)
+      return values.size >= 3
+    })
+    console.log('Decoded motion', stage, [...values])
+  }
+  try {
+    await original.loadFile(join(__dirname, 'fixture.html'))
+    await wait(600)
+    const id = original.getMediaSourceId().split(':')[1]
+    const source = (await sources()).find((s) => s.id.split(':')[1] === id)
+    assert.ok(source)
+    sender.control.start()
+    await until('helper ready', () => sender.control.available)
+    sender.share(source, {}, { id: Number(id), along: 0.5, origin: original.getBounds() }, 'aside')
+    await until('automatic corner placement', () => sender.control.parked && !!viewer.video)
+    const initial = viewer.video
+    initial!.wc.send('update', 'verifyPattern')
+    await motion('after drop')
+    cover.show()
+    await until('other window focused', () => cover.isFocused())
+    await motion('behind foreground app')
+    assert.ok(cover.isFocused(), 'Cover lost focus')
+    cover.hide()
+    original.minimize()
+    await until('minimize noticed', () => sender.snapshot().sourceHidden)
+    await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
+    await motion('after automatic restore')
+    sender.settings('park', false)
+    await until('back in place', () => !sender.control.parked)
+    original.minimize()
+    await until('manual minimize', () => sender.snapshot().sourceHidden)
+    await wait(5500)
+    assert.ok(original.isMinimized() && viewer.video === initial)
+    original.restore()
+    await until('manual restore', () => !sender.snapshot().sourceHidden)
+    await motion('after manual restore')
+    assert.equal(viewer.video, initial)
+    original.destroy()
+    await until('actual closure', () => !sender.video && !viewer.video)
+  } finally {
+    sender.finish()
+    sender.control.stop()
+    cover.destroy()
+    if (!original.isDestroyed()) original.destroy()
   }
 }
 // Returning the only window between checks must not end the test process.
@@ -249,6 +324,12 @@ app
         viewers[1],
         senders.slice(2).map((sender) => ({ sender, viewer: viewers[sender.slot] })),
       )
+      a.close()
+      b.close()
+      return app.exit(0)
+    }
+    if (!mac && process.argv.includes('--windows-playback')) {
+      await checkWindowsPlacement(senders[0], viewers[0])
       a.close()
       b.close()
       return app.exit(0)

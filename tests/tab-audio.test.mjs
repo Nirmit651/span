@@ -85,6 +85,7 @@ test('five requests share one panel, ignore retired packets and close independen
     ready.resolve(new URL(url))
   }
   const events = []
+  const minimized = []
   function add(i) {
     const close = tabBridge(
       resolve('ui'),
@@ -93,6 +94,8 @@ test('five requests share one panel, ignore retired packets and close independen
       (failed) => events.push([i, failed]),
       undefined,
       'Window ' + i,
+      open,
+      (tag) => minimized.push(tag),
     )
     t.after(close)
     return close
@@ -124,9 +127,12 @@ test('five requests share one panel, ignore retired packets and close independen
   await next(7)
   assert.deepEqual(messages.slice(5), [{ remove: 3 }, { id: 6, label: 'Window 6' }])
   assert.equal(opened, 1)
+  assert.deepEqual(minimized, [])
   for (const id of [1, 2, 3, 4, 5, 6]) ws.send(Buffer.concat([header(id), Buffer.alloc(3840, id)]))
   ws.send(header(1))
   await next(8)
+  assert.equal(minimized.length, 1)
+  assert.match(minimized[0], /^[a-f0-9]{16}$/)
   assert.deepEqual(events, [
     [1, 1],
     [2, 2],
@@ -135,6 +141,12 @@ test('five requests share one panel, ignore retired packets and close independen
     [6, 6],
     [1, false],
   ])
+  const cancel = add(7)
+  await next(9)
+  assert.equal(minimized.length, 1)
+  cancel()
+  await next(10)
+  assert.deepEqual(minimized, [minimized[0], minimized[0]])
   const done = once(ws, 'close')
   ws.close()
   await done

@@ -140,7 +140,7 @@ $('forget').onclick = () => {
 let code = '',
   displayKey = '',
   devicesKey = '',
-  soundSession = '',
+  soundKey = '',
   session = '',
   adding = false,
   active = false,
@@ -333,6 +333,7 @@ function render(s: any) {
   hide('shortcut', !online || !s.shortcut)
   hide('noShortcut', !online || s.shortcut)
   const windows = s.windows ?? []
+  renderSound(online && sending ? windows : [], other)
   hide('windowLimit', !online || !s.windowLimit)
   if (online && s.windowLimit)
     label(
@@ -345,8 +346,7 @@ function render(s: any) {
     )
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
-  hide('placement', !s.mac && !sharing)
-  hide('moveAsideOnDropRow', !s.mac || automatic)
+  hide('moveAsideOnDropRow', automatic)
   field('moveAsideOnDrop').value = s.moveAsideOnDrop === false ? 'visible' : 'aside'
   hide('placementWindow', !sharing || windows.length < 2)
   label(
@@ -408,12 +408,7 @@ function render(s: any) {
   label('alignStart', along ? 'Align tops' : 'Align left edges')
   label('alignEnd', along ? 'Align bottoms' : 'Align right edges')
   for (const id of ['control', 'drag', 'clip']) field(id).checked = s[id]
-  soundSession = s.soundSession || ''
   const managing = sending && !adding
-  hide('appSoundRow', !managing || !soundSession)
-  hide('tabSound', !s.canMoveSound)
-  field('appSound').value = s.tabSound ? 'tab' : s.soundEnabled ? 'application' : 'local'
-  field('appSound').disabled = s.sourceHidden && !s.soundEnabled
   if (managing) {
     field('input').checked = s.input
     field('resize').checked = s.resize
@@ -472,8 +467,7 @@ function render(s: any) {
   )
   hide('session', !s.status)
   const menu = $('sessionList') as HTMLSelectElement
-  hide('showChooser', !sending || !s.canShowChooser)
-  hide('another', !sending || !s.canShare || s.canShowChooser)
+  hide('another', !sending || !s.canShare)
   menu.hidden = windows.length < 2
   if (
     menu.value !== session ||
@@ -500,6 +494,59 @@ function render(s: any) {
       ? 'Show window'
       : 'Share a window'
 }
+type SoundRow = {
+  label: string
+  soundSession: string
+  tabSound: boolean
+  tabLive: boolean
+  soundEnabled: boolean
+  canMoveSound: boolean
+  canShowChooser: boolean
+  sourceHidden: boolean
+}
+function renderSound(windows: SoundRow[], other: string) {
+  const rows = windows.filter((w) => w.soundSession)
+  const key = JSON.stringify([rows, other])
+  if (soundKey === key) return
+  soundKey = key
+  const list = $('windowSound')
+  list.hidden = !rows.length
+  list.replaceChildren()
+  for (const w of rows) {
+    const session = w.soundSession
+    const row = document.createElement('div')
+    const name = document.createElement('span')
+    name.textContent = name.title = w.label
+    name.dir = 'auto'
+    row.append(name)
+    if (w.canShowChooser) {
+      const show = document.createElement('button')
+      show.className = 'small'
+      show.textContent = 'Show picker'
+      show.onclick = () => call('showChooser', { session, enabled: true })
+      row.append(show)
+    }
+    const output = document.createElement('select')
+    output.setAttribute('aria-label', 'Sound for ' + w.label)
+    output.add(new Option('Play here', 'local'))
+    if (w.canMoveSound)
+      output.add(
+        new Option(
+          w.tabLive ? 'Tab → ' + other : w.tabSound ? 'Choosing tab…' : 'Move one tab…',
+          'tab',
+        ),
+      )
+    output.add(new Option('Whole app on both', 'application'))
+    output.value = w.tabSound ? 'tab' : w.soundEnabled ? 'application' : 'local'
+    output.disabled = w.sourceHidden && !w.soundEnabled
+    output.onchange = () => {
+      const mode = output.value
+      void call(mode === 'tab' ? 'tabSound' : 'appSound', { session, enabled: mode !== 'local' })
+    }
+    row.append(output)
+    list.append(row)
+  }
+}
 function placementHint(s: any, sharing: boolean, count: number, access: string) {
   if (s.playback)
     return s.playback === 'playing'
@@ -515,10 +562,12 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
     if (s.sourceHidden) return 'Ready for the next drop. The current window is hidden on the Mac.'
     return 'Ready for the next drop. This window is still on your Mac desktop.'
   }
+  if (!s.mac)
+    return s.parked || (!sharing && s.moveAsideOnDrop !== false)
+      ? 'Span keeps a small corner visible and restores a minimized window while it’s moved aside. Full-screen apps may still pause video.'
+      : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
   if (!sharing || !s.parked) return ''
-  return s.mac
-    ? 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
-    : 'If playback pauses, uncheck Move the original aside.'
+  return 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
 }
 listen((op, s) => {
   if (op === 'state') render(s)
@@ -583,7 +632,6 @@ listen((op, s) => {
   if (op === 'transfer') renderFiles(s)
 })
 $('sessionList').onchange = () => call('selectWindow', { session: field('sessionList').value })
-$('showChooser').onclick = () => call('showChooser', { session, enabled: true })
 $('stop').onclick = () => call('stop', { session })
 for (const id of ['reject', 'network']) $(id).onclick = () => call(id)
 for (const id of ['offerFiles', 'browse'])
@@ -597,14 +645,6 @@ for (const id of ['control', 'drag', 'clip', 'fileDrag'])
 $('explorer').onchange = () => call('explorer', field('explorer').checked)
 $('moveAsideOnDrop').onchange = () =>
   call('moveAsideOnDrop', field('moveAsideOnDrop').value === 'aside')
-$('appSound').onchange = () => {
-  const mode = field('appSound').value
-  if (sending && soundSession)
-    void call(mode === 'tab' ? 'tabSound' : 'appSound', {
-      session: soundSession,
-      enabled: mode !== 'local',
-    })
-}
 $('playback').onchange = () =>
   call('playbackOnDrop', { session, enabled: field('playback').checked })
 $('playbackNow').onclick = () => call('playbackNow', { session })
@@ -653,7 +693,6 @@ async function openPicker(another: boolean) {
   if (active && !sending) return call('showViewer', { session })
   adding = another
   const managing = sending && !adding
-  hide('appSoundRow', !managing || !soundSession)
   const opened = ++generation
   label('pickerTitle', managing ? 'Sharing controls' : 'Share a window')
   for (const id of ['choices', 'share', 'audioRow']) hide(id, managing)

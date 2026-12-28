@@ -6,7 +6,7 @@ import { viewerBounds, type Drop } from './drag.ts'
 import { canForwardInput, directSDP, resizeCommand, usesMediaPort } from './input.ts'
 import { type Control } from './edge.ts'
 import { PORT, type Link } from './link.ts'
-import { mac, sources, mediaPanel } from './media.ts'
+import { mac, mediaPanel } from './media.ts'
 
 // Keep the window, native target, input grants, capture and timers together.
 // Window titles stay local. The peer only sees a random session token.
@@ -36,6 +36,7 @@ export function windowSession(
   let audioWindow = 0
   let soundEnabled = false
   let tabSound = false
+  let tabLive = false
   let chooserTag = ''
   function showChooser() {
     if (video?.sender && tabSound && chooserTag)
@@ -109,6 +110,7 @@ export function windowSession(
     }
     const returning = tabSound
     chooserTag = ''
+    tabLive = false
     tabSound = enabled && tab
     soundEnabled = enabled
     audioPipe?.close()
@@ -149,7 +151,7 @@ export function windowSession(
     consent = undefined
     asked = false
     audioWindow = 0
-    soundReady = soundEnabled = tabSound = false
+    soundReady = soundEnabled = tabSound = tabLive = false
     chooserTag = ''
     browser = undefined
     audioPipe?.close()
@@ -217,54 +219,34 @@ export function windowSession(
       if (video === current) finish()
     }
     if (source && 'id' in source) {
-      let checking = false
-      let missing = false
-      const placement = setInterval(() => {
-        if (video === current && control.parked && control.available) control.write('maintain')
-      }, 400)
-      current.w.once('closed', () => clearInterval(placement))
-      if (mac) {
-        const currentGeneration = generation
-        let lastReply = Date.now()
-        control.sourceStatus = (reply, visibility) => {
-          if (current !== video || currentGeneration !== reply) return
-          lastReply = Date.now()
-          if (visibility !== 'visible' && visibility !== 'hidden') {
-            end()
-            return warning(
-              'Sharing stopped because the original closed or could no longer be identified.',
-            )
-          }
-          const hidden = visibility === 'hidden'
-          if (sourceHidden === hidden) return
-          sourceHidden = hidden
-          if (hidden) control.write('reset')
-          current.wc.send('update', 'refreshCapture', !hidden)
-          announceControl()
-          link.send('sourceHidden', { token, value: hidden })
-          state()
+      const currentGeneration = generation
+      let lastReply = Date.now()
+      control.sourceStatus = (reply, visibility) => {
+        if (current !== video || currentGeneration !== reply) return
+        lastReply = Date.now()
+        if (visibility !== 'visible' && visibility !== 'hidden') {
+          end()
+          return warning(
+            'Sharing stopped because the original closed or could no longer be identified.',
+          )
         }
-        watch = setInterval(() => {
-          if (Date.now() - lastReply > 5000) {
-            end()
-            return warning('Window checks stalled. Restart Span before sharing again.')
-          }
-          control.write('source ' + currentGeneration)
-        }, 800)
-      } else
-        watch = setInterval(async () => {
-          if (checking) return
-          checking = true
-          try {
-            if ((await sources()).some((s) => s.id === source.id)) missing = false
-            else if (control.parked && !missing) missing = true
-            else end()
-          } catch {
-            end()
-          } finally {
-            checking = false
-          }
-        }, 2500)
+        const hidden = visibility === 'hidden'
+        if (sourceHidden === hidden) return
+        sourceHidden = hidden
+        if (hidden) control.write('reset')
+        current.wc.send('update', 'refreshCapture', !hidden)
+        announceControl()
+        link.send('sourceHidden', { token, value: hidden })
+        state()
+      }
+      watch = setInterval(() => {
+        if (Date.now() - lastReply > 5000) {
+          end()
+          return warning('Window checks stalled. Restart Span before sharing again.')
+        }
+        control.write('source ' + currentGeneration)
+        if (control.parked && control.available) control.write('maintain')
+      }, 400)
     }
     current.w.on('closed', end)
     current.wc.on('render-process-gone', end)
@@ -337,7 +319,7 @@ export function windowSession(
       if (placement === 'playback') {
         if (!startPlayback())
           warning('Sharing in place. Check Accessibility and the emergency shortcut.')
-      } else parkOnDisplay = mac && placement === 'aside' && desktop.available && shortcut
+      } else parkOnDisplay = placement === 'aside' && desktop.available && shortcut
     }
     state()
   }
@@ -476,6 +458,7 @@ export function windowSession(
           () => {
             if (!video?.sender || soundVersion !== version || !tabSound) return
             chooserTag = ''
+            tabLive = true
             status = 'Sharing one window with tab audio'
             link.send('soundActive', { token, value: true, tab: true })
             state()
@@ -490,6 +473,10 @@ export function windowSession(
             chooserTag = tag
             showChooser()
             state()
+          },
+          (tag) => {
+            if (video?.sender && soundVersion === version && tabSound)
+              control.write('minimizeChooser ' + audioWindow + ' ' + tag)
           },
         )
       } else audioPipe = appAudio(video.wc, audioWindow, soundVersion)
@@ -593,6 +580,7 @@ export function windowSession(
         soundSession: audioWindow && soundReady ? token : '',
         soundEnabled,
         tabSound,
+        tabLive,
         canShowChooser: !!chooserTag,
         canMoveSound: !!browser,
         sourceHidden,

@@ -112,8 +112,8 @@
           <div id="session" class="row" hidden>
             <span id="sessionStatus" role="status"></span>
             <select id="sessionList" aria-label="Window to manage" hidden></select>
-            <button class="text" id="showChooser" hidden>Show picker</button>
             <button class="text" id="another" hidden>Share another</button>
+            <div id="windowSound" role="group" aria-label="Window sound" hidden></div>
           </div>
           <div class="actions">
             <button id="pick" class="primary">
@@ -198,7 +198,7 @@
       </div>
       <h3>Permissions</h3>
       <p id="permissions"></p>
-      <div id="placement" hidden>
+      <div id="placement">
         <h3>Window placement</h3>
         <label id="playbackRow" hidden
           ><input type="checkbox" id="playback" aria-describedby="placementHint" />Use a temporary
@@ -296,14 +296,6 @@
           <option value="local">Keep here</option>
           <option value="application">Also send this app (all tabs and windows)</option>
           <option value="system">Also send all system audio</option>
-        </select>
-      </label>
-      <label id="appSoundRow" hidden
-        >Sound
-        <select id="appSound">
-          <option value="local">Keep here</option>
-          <option value="tab" id="tabSound" hidden>Move one tab’s sound…</option>
-          <option value="application">Play whole app on both (all tabs and windows)</option>
         </select>
       </label>
       <p id="accessHint"></p>

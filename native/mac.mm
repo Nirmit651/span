@@ -258,7 +258,7 @@ static bool reachable(Box b,const Pixel* click=nullptr){
 }
 // An already running browser can place its new window beside the video on
 // Span Playback, ignoring --window-position. Only touch this request's chooser.
-static bool showChooser(const std::string& command){
+static bool showChooser(const std::string& command,bool minimize=false){
     std::istringstream input(command);
     Id expected=0;
     std::string tag;
@@ -282,6 +282,7 @@ static bool showChooser(const std::string& command){
     }
     if(!chooser)return false;
     AXUIElementRef window=(__bridge AXUIElementRef)chooser;
+    if(minimize)return AXUIElementSetAttributeValue(window,kAXMinimizedAttribute,kCFBooleanTrue)==kAXErrorSuccess;
     if([attribute(window,kAXMinimizedAttribute) boolValue])
         AXUIElementSetAttributeValue(window,kAXMinimizedAttribute,kCFBooleanFalse);
     CGRect frame;
@@ -694,6 +695,10 @@ int main(int argc,char** argv){@autoreleasepool {
     std::cout<<(accessAtLaunch?"available":"permission")<<std::endl;
     std::string line;
     while(std::getline(std::cin,line))@autoreleasepool {
+        if(line.starts_with("minimizeChooser ")){
+            showChooser(line.substr(16),true);
+            continue;
+        }
         if(line.starts_with("chooser ")){
             std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
             continue;

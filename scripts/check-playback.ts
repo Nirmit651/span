@@ -4,7 +4,7 @@ import { testBrowser } from './playback-browser.ts'
 import assert from 'node:assert/strict'
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { sources, resources } from '../src/media.ts'
 import { tabBridge } from '../src/tab-audio.ts'
@@ -325,7 +325,21 @@ export async function checkPlayback(
         await until('chooser on physical display', () => results.length === 2)
         assert.deepEqual(results, [false, true])
         await sample('Chooser visible')
-        assert.equal((await sources()).filter((s) => s.name.includes(panelTag)).length, 1)
+        const panels = (await sources()).filter((s) => s.name.includes(panelTag))
+        assert.equal(panels.length, 1)
+        const request = source.id.split(':')[1] + ' ' + panelTag
+        const isHidden = () =>
+          execFileSync(join(__dirname, 'input'), {
+            input: 'target ' + panels[0].id.split(':')[1] + ' 0 0 0 0\nsource 1\n',
+            encoding: 'utf8',
+          }).includes('source 1 hidden')
+        assert.ok(!isHidden())
+        control.write('minimizeChooser ' + request)
+        await until('chooser minimized', isHidden)
+        control.write('chooser ' + request)
+        await until('chooser restored', () => results.length === 3 && !isHidden())
+        assert.equal(results[2], true)
+        console.log('Verified minimizing and reopening only the tagged sound picker')
       } finally {
         close()
       }

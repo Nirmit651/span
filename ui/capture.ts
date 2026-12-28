@@ -1,5 +1,5 @@
 // The main process binds display capture to one approved window. Refresh
-// video only after its owner and visibility have been rechecked on macOS.
+// video only after its owner and visibility have been rechecked by the native helper.
 export function captureRecovery(
   sender: RTCRtpSender,
   stream: MediaStream,

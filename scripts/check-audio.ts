@@ -30,7 +30,7 @@ app
     const pipe = await (${appTrack.toString()})()
     pipe.clear(true)
     const reader = new MediaStreamTrackProcessor({track:pipe.track,maxBufferSize:32}).readable.getReader()
-    const stats=window.stats={writes:0, rejected:0, samples:0, gaps:0, silentMs:0, jumps:0, maxArrivalMs:0}
+    const stats=window.stats={writes:0, rejected:0, samples:0, gaps:0, silentMs:0, jumps:0, maxArrivalMs:0, drains:0}
     let at,previous=0,zero=0,started=false
     window.span.listen((op,bytes)=>{
       if (op!=='testPCM') return
@@ -42,6 +42,7 @@ app
       for(;;) {
         const {done,value}=await reader.read()
         if (done) return
+        stats.drains=pipe.drains
         const now=performance.now()
         if (at) stats.maxArrivalMs=Math.max(stats.maxArrivalMs,Math.round(now-at))
         at=now
@@ -78,6 +79,8 @@ app
       jumps = 0,
       at = 0,
       maxGapMs = 0,
+      forwardedAt = 0,
+      maxForwardGapMs = 0,
       quiet = 0,
       started = false
     let address = ''
@@ -104,6 +107,9 @@ app
         if (burst && received % 25 >= 21) return
         for (const packet of pending)
           packets.push(packet, (bytes) => {
+            if (forwardedAt)
+              maxForwardGapMs = Math.max(maxForwardGapMs, Math.round(now - forwardedAt))
+            forwardedAt = now
             sent++
             sender.send('update', 'testPCM', new Uint8Array(bytes))
           })
@@ -196,13 +202,27 @@ app
         // them together every 400 ms, upstream of any Web Audio processing.
         for (let n = 400 * i + 1; n <= 400 * (i + 1); n++) {
           if (n > 400 && n % 40 >= 34) continue
-          await wait(Math.max(0, clock + n * 10 - performance.now()))
+          // A zero-delay timer can still cost a full Windows timer tick.
+          const delay = clock + n * 10 - performance.now()
+          if (delay > 0) await wait(delay)
           await panel.executeJavaScript('deliver(' + n + ')')
         }
         if (i === 3) await wait(40)
       } else await wait(4000)
       output = await sender.executeJavaScript('window.stats')
-      console.log(JSON.stringify({ received, sent, quiet, maxGapMs, jumps, output }))
+      const elapsedMs = Math.round(performance.now() - clock)
+      console.log(
+        JSON.stringify({
+          elapsedMs,
+          received,
+          sent,
+          quiet,
+          maxGapMs,
+          maxForwardGapMs,
+          jumps,
+          output,
+        }),
+      )
     }
     source?.close()
     close()

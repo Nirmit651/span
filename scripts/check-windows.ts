@@ -330,15 +330,12 @@ async function checkWindowsPlacement(
     await until('other window focused', () => cover.isFocused())
     for (let round = 1; round <= 2; round++) {
       if (round === 2) {
-        // Keep focus through the transition. Windows can clear the topmost
-        // flag while entering full screen, so check it on a later tick.
         cover.setFullScreen(true)
-        await until('topmost full screen', () => {
-          if (!cover.isFullScreen()) return false
-          if (cover.isAlwaysOnTop()) return true
-          cover.setAlwaysOnTop(true)
-          return false
-        })
+        await until('full screen', () => cover.isFullScreen())
+        // Electron's default floating level places the cover behind the Windows
+        // taskbar, which can demote it when the shell hides for full screen.
+        cover.setAlwaysOnTop(true, 'pop-up-menu')
+        await until('topmost full screen', () => cover.isAlwaysOnTop() && cover.isFullScreen())
       }
       await motion(round === 1 ? 'behind foreground app' : 'behind topmost full screen')
       assert.ok(cover.isFocused(), 'Cover lost focus')

@@ -154,6 +154,7 @@ export function mediaPanel(
     ready = true
     wc.send('update', 'start', {
       sender,
+      windowsWindow: !mac && !!source && 'id' in source,
       audio,
       allowAppSound: (!!source && !audio) || (synthetic && switchTest),
       switchTest,

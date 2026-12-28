@@ -864,6 +864,7 @@ async function checkReceive() {
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#playbackRow').hidden && !document.querySelector('#moveAsideOnDropRow').hidden &&
+    document.querySelector('#moveAsideLabel').textContent.includes('sharing or dragging') &&
     !document.querySelector('#explorerHint').hidden &&
     document.querySelector('#explorerHint').textContent.trim().includes('Show more options → Send to → Send with Span') &&
     !document.querySelector('#parkRow').hidden

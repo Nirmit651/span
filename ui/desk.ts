@@ -55,6 +55,7 @@ function cancelPlacement() {
 window.onblur = window.onpointercancel = cancelPlacement
 const modal = (id: string) => $(id) as HTMLDialogElement
 const picker = modal('picker')
+let tuckPickerWindow = false
 for (const dialog of document.querySelectorAll('dialog')) {
   const button = ($('dismiss') as HTMLTemplateElement).content.firstElementChild!.cloneNode(
     true,
@@ -346,6 +347,8 @@ function render(s: any) {
     )
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
+  tuckPickerWindow = !s.mac && !access && s.moveAsideOnDrop !== false
+  label('moveAsideLabel', s.mac ? 'After a window drop' : 'When sharing or dragging a window')
   hide('moveAsideOnDropRow', automatic)
   field('moveAsideOnDrop').value = s.moveAsideOnDrop === false ? 'visible' : 'aside'
   hide('placementWindow', !sharing || windows.length < 2)
@@ -572,7 +575,7 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
   }
   if (!s.mac)
     return s.parked || (!sharing && s.moveAsideOnDrop !== false)
-      ? 'Span keeps a small corner visible and restores a minimized window while it’s moved aside. Full-screen apps may still pause video.'
+      ? 'Span keeps a small corner visible, even over full-screen apps. If you minimize the original, Span restores it in the corner to keep video playing.'
       : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
   if (!sharing || !s.parked) return ''
   return 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
@@ -685,7 +688,9 @@ function filterChoices() {
   label(
     'pickerHint',
     matches.length
-      ? 'Keep the original open. Click in the viewer to focus it.'
+      ? tuckPickerWindow
+        ? 'Span moves the original to a corner unless you allow resizing. You can change this in Settings → Window placement.'
+        : 'Keep the original open. Click in the viewer to focus it.'
       : choices.length
         ? 'No match. Check the title or move the window to this desktop and reopen the picker.'
         : 'No windows available. Check screen capture permissions.',

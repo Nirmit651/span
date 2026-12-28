@@ -192,6 +192,21 @@ async function checkGrants(link: Link) {
     resolve(false)
     await wait(10)
     s.finish(false)
+    for (const resize of [false, true]) {
+      writes.length = 0
+      s.share(source, { resize }, undefined, 'aside')
+      s.receive('presented', { token: s.token })
+      assert.equal(writes.includes('park'), !mac && !resize)
+      if (!mac) {
+        s.ipc(s.video!.wc, 'captureEnded', undefined)
+        assert.equal(writes.at(-1), 'source 1')
+        control.sourceStatus(1, 'hidden')
+        assert.ok(s.video && s.snapshot().sourceHidden)
+        control.sourceStatus(1, 'visible')
+        assert.ok(s.video && !s.snapshot().sourceHidden)
+      }
+      s.finish(false)
+    }
   }
   console.log('Verified restore permission and per-window audio consent expiry')
 }
@@ -283,13 +298,19 @@ async function checkWindowsPlacement(
     await motion('after drop')
     const corner = original.getBounds()
     for (let round = 1; round <= 2; round++) {
+      if (round === 2) {
+        cover.setAlwaysOnTop(true)
+        cover.setFullScreen(true)
+      }
       cover.show()
       await until('other window focused', () => cover.isFocused())
-      await motion('behind foreground app ' + round)
+      if (round === 2) assert.ok(cover.isAlwaysOnTop() && cover.isFullScreen())
+      await motion(round === 1 ? 'behind foreground app' : 'behind topmost full screen')
       assert.ok(cover.isFocused(), 'Cover lost focus')
       assert.ok(Math.abs(original.getBounds().x - corner.x) <= 1, 'Corner drifted')
       cover.hide()
     }
+    await until('released topmost', () => !original.isAlwaysOnTop())
     original.minimize()
     await until('minimize noticed', () => sender.snapshot().sourceHidden)
     await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
@@ -304,6 +325,20 @@ async function checkWindowsPlacement(
     await until('manual restore', () => !sender.snapshot().sourceHidden)
     await motion('after manual restore')
     assert.equal(viewer.video, initial)
+    sender.finish()
+    await until('first viewer returned', () => !viewer.video)
+    const normal = original.getBounds()
+    original.maximize()
+    await until('maximized', () => original.isMaximized())
+    sender.share(source, {}, undefined, 'aside')
+    await until('picker placement', () => sender.control.parked && !!viewer.video)
+    viewer.video!.wc.send('update', 'verifyPattern')
+    await motion('after sharing a maximized window from the picker')
+    sender.settings('park', false)
+    await until('maximized again', () => !sender.control.parked && original.isMaximized())
+    original.unmaximize()
+    await until('normal again', () => !original.isMaximized())
+    assert.deepEqual(original.getBounds(), normal)
     closing()
     original.destroy()
     await until('actual closure', () => !sender.video && !viewer.video)
@@ -329,13 +364,30 @@ app
     const a = new Link(await identity(), true, count),
       b = new Link(await identity(), true, count)
     a.onError = b.onError = fail
-    const port = await b.start()
-    await a.start()
-    a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
-    await until('pairing codes', () => !!a.code && a.code === b.code)
-    a.confirm(a.code)
-    b.confirm(b.code)
-    await until('TLS', () => a.online && b.online)
+    if (process.argv.includes('--in-process')) {
+      assert.ok(!mac && process.argv.includes('--windows-playback'))
+      // Isolate capture from networking. No listener or external signaling peer.
+      for (const [local, other] of [
+        [a, b],
+        [b, a],
+      ]) {
+        local.peer = { ip: '127.0.0.1', id: other.id, mac }
+        local.online = true
+        local.send = (op, data) => {
+          queueMicrotask(() => other.onData({ op, data }))
+          return true
+        }
+      }
+      console.log('In-process signaling, no TLS test')
+    } else {
+      const port = await b.start()
+      await a.start()
+      a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
+      await until('pairing codes', () => !!a.code && a.code === b.code)
+      a.confirm(a.code)
+      b.confirm(b.code)
+      await until('TLS', () => a.online && b.online)
+    }
     const ip = Object.values(networkInterfaces())
       .flat()
       .find((n) => n && !n.internal && n.family === 'IPv4')?.address

@@ -45,8 +45,10 @@ struct WindowIdentity {
 } selected={};
 struct Parking : WindowIdentity {
     RECT home,corner;
+    WINDOWPLACEMENT placement;
     LONG anchor;
     HWND pressed,cover;
+    bool promoted;
 } parked={};
 
 // A minimized window can disappear from Electron's picker without closing.
@@ -70,48 +72,67 @@ bool moveTo(HWND w,int x,int y){
     }
     return false;
 }
-// Capturing a minimized window can leave the viewer on the last drawn frame.
-// Restore only the window we moved, without activating it over the local app.
+constexpr UINT passiveMove=SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOSIZE|SWP_NOOWNERZORDER;
+bool topmost(HWND w){return (GetWindowLongPtrW(w,GWL_EXSTYLE)&WS_EX_TOPMOST)!=0;}
+bool lowerCorner(){
+    if(!parked.promoted)return true;
+    if(!parked.valid()||!SetWindowPos(parked.window,HWND_NOTOPMOST,0,0,0,0,
+        passiveMove|SWP_NOMOVE))return false;
+    parked.promoted=false;
+    parked.cover=nullptr;
+    return true;
+}
+
+// A minimized window stops drawing. Restore only the window we moved.
 bool maintainPlacement(bool returning=false){
     HWND w=parked.window;
     if(!w||!parked.valid()||!IsWindowVisible(w))return false;
     if(IsIconic(w)){
+        lowerCorner();
         parked.cover=nullptr;
         return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
     }
-    // Chromium may stop drawing under a covering window. Expose only the
-    // parked corner once per occlusion, without activation or topmost.
+    // HWND_TOP can't expose Chrome behind an always-on-top full-screen app.
+    // Only raise a verified corner, and undo our change as soon as focus moves.
     HWND front=GetForegroundWindow();
     RECT r;
-    if(returning||!front||!buttons.empty()||
-       GetAsyncKeyState(VK_LBUTTON)<0||!GetWindowRect(w,&r)||!EqualRect(&r,&parked.corner))return true;
+    if(returning||!GetWindowRect(w,&r)||!EqualRect(&r,&parked.corner))return lowerCorner();
+    if(parked.promoted&&(front!=parked.cover||!topmost(front)))return lowerCorner();
+    if(!front||!buttons.empty()||GetAsyncKeyState(VK_LBUTTON)<0)return true;
     if(front==w){parked.cover=nullptr;return true;}
     POINT sample={r.left+MulDiv(16,GetDpiForWindow(w),96),r.top+MulDiv(10,GetDpiForWindow(w),96)};
     HWND above=GetAncestor(WindowFromPoint(sample),GA_ROOT);
-    if(above==w)parked.cover=nullptr;
-    if(above==front&&front!=parked.cover&&!std::strcmp(sourceState(),"visible")){
-        parked.cover=front;
+    if(above==w&&!parked.promoted)parked.cover=nullptr;
+    bool promote=above==front&&topmost(front)&&!topmost(w);
+    if(above==front&&(front!=parked.cover||promote)&&!std::strcmp(sourceState(),"visible")){
         // Chromium tracks location changes but can miss a pure Z-order change.
         // Alternate by one pixel, with no drift and no change to foreground focus.
         LONG x=parked.anchor-(r.left==parked.anchor?1:0);
-        if(SetWindowPos(w,HWND_TOP,x,r.top,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
-            SWP_NOSIZE|SWP_NOOWNERZORDER))OffsetRect(&parked.corner,x-r.left,0);
+        if(SetWindowPos(w,promote?HWND_TOPMOST:HWND_TOP,x,r.top,0,0,passiveMove)){
+            parked.cover=front;
+            parked.promoted|=promote;
+            OffsetRect(&parked.corner,x-r.left,0);
+        }
     }
     return true;
 }
 void unpark(){
     if(!parked.window)return;
     releaseAll();
-    bool ok=maintainPlacement(true);
+    bool ok=lowerCorner()&&maintainPlacement(true);
     // Return or EOF may race the restore request, which runs on the owner's thread.
     for(int i=0;ok&&i<60&&parked.valid()&&IsIconic(parked.window);i++)Sleep(5);
-    ok=ok&&parked.valid()&&!IsIconic(parked.window)&&moveTo(parked.window,parked.home.left,parked.home.top);
+    ok=ok&&parked.valid()&&!IsIconic(parked.window);
+    if(ok&&parked.placement.showCmd==SW_SHOWMAXIMIZED){
+        parked.placement.flags|=WPF_ASYNCWINDOWPLACEMENT;
+        ok=SetWindowPlacement(parked.window,&parked.placement)!=FALSE;
+    }else if(ok)ok=moveTo(parked.window,parked.home.left,parked.home.top);
     parked={};
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
 }
 bool park(int slot){
     HWND w=handle();
-    if(!w||parked.window||!buttons.empty()||!keys.empty()||IsIconic(w)||IsZoomed(w)||
+    if(!w||parked.window||!buttons.empty()||!keys.empty()||IsIconic(w)||
        !IsWindowVisible(w)||GetAncestor(w,GA_ROOT)!=w||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION))
         return false;
     MONITORINFO m={sizeof(MONITORINFO)};
@@ -120,11 +141,18 @@ bool park(int slot){
     if(m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
         return false;
     Parking saved={selected};
-    if(!saved.valid()||!GetWindowRect(w,&saved.home))return false;
-    const int x=MulDiv(36+28*slot,GetDpiForWindow(w),96);
-    const int y=MulDiv(slot?28-4*slot:36,GetDpiForWindow(w),96);
+    saved.placement.length=sizeof(WINDOWPLACEMENT);
+    if(!saved.valid()||!GetWindowRect(w,&saved.home)||!GetWindowPlacement(w,&saved.placement))return false;
+    // Give each of the five windows its own exposed strip.
+    const int x=MulDiv(20+6*slot,GetDpiForWindow(w),96);
+    const int y=MulDiv(24-3*slot,GetDpiForWindow(w),96);
     parked=saved;
-    if(moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y)&&GetWindowRect(w,&parked.corner)){
+    if(IsZoomed(w)){
+        if(!ShowWindowAsync(w,SW_SHOWNOACTIVATE)){parked={};return false;}
+        for(int i=0;i<60&&parked.valid()&&IsZoomed(w);i++)Sleep(5);
+    }
+    if(parked.valid()&&!IsZoomed(w)&&moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y)&&
+       GetWindowRect(w,&parked.corner)){
         parked.anchor=parked.corner.left;
         return true;
     }

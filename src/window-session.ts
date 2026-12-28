@@ -66,6 +66,7 @@ export function windowSession(
   let watch: NodeJS.Timeout | undefined
   let keyboardBlocked = false
   let sourceHidden = false
+  let captureEnded = false
   let mediaInterrupted = false
   let viewerInterrupted = false
   let viewerPaused = false
@@ -176,7 +177,7 @@ export function windowSession(
     nextResize = 0
     host.clearInputWarning()
     keyboardBlocked = false
-    sourceHidden = false
+    sourceHidden = captureEnded = false
     mediaInterrupted = viewerInterrupted = viewerPaused = false
     control.sourceStatus = () => {}
     metrics = {}
@@ -237,6 +238,13 @@ export function windowSession(
           )
         }
         const hidden = visibility === 'hidden'
+        // Windows can end the video track before the next minimize poll.
+        // Only a verified hidden original may wait for capture to resume.
+        if (captureEnded && !hidden) {
+          end()
+          return warning('Capture ended')
+        }
+        captureEnded = false
         if (sourceHidden === hidden) return
         sourceHidden = hidden
         if (hidden) control.write('reset')
@@ -325,8 +333,10 @@ export function windowSession(
       if (placement === 'playback') {
         if (!startPlayback())
           warning('Sharing in place. Check Accessibility and the emergency shortcut.')
-      } else parkOnDisplay = placement === 'aside' && desktop.available && shortcut
+      }
     }
+    parkOnDisplay =
+      placement === 'aside' && (!!drop || !mac) && desktop.available && shortcut && !resizeWindow
     state()
   }
   function receive(op: string, data: any, existing?: Electron.Rectangle[]) {
@@ -383,7 +393,7 @@ export function windowSession(
     }
     if (op === 'presented' && video.sender && parkOnDisplay) {
       parkOnDisplay = false
-      if (control.available && !resizeWindow && !control.playback.phase) control.write(parkCommand)
+      if (!control.failed && !resizeWindow && !control.playback.phase) control.write(parkCommand)
     }
     if (op === 'access' && !video.sender && typeof d === 'boolean') {
       remoteInput = d
@@ -500,6 +510,10 @@ export function windowSession(
       finish()
       if (data) warning(data)
       return
+    }
+    if (op === 'captureEnded' && video.sender && !mac && sourceId && !sourceHidden) {
+      captureEnded = true
+      control.write('source ' + generation)
     }
     if (
       op === 'signal' ||

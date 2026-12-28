@@ -207,8 +207,11 @@ async function start(data: any) {
     }
     if (data.audio && !stream.getAudioTracks().length) send('audioUnavailable')
     for (const track of stream.getTracks()) {
-      track.onended = () =>
-        track.kind === 'audio' ? send('audioUnavailable') : stop('Capture ended')
+      track.onended = () => {
+        if (track.kind === 'audio') send('audioUnavailable')
+        else if (data.windowsWindow) send('captureEnded')
+        else stop('Capture ended')
+      }
       if (track.kind === 'video') track.contentHint = 'detail'
       const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
       if (track.kind === 'video') {

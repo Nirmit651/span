@@ -1,4 +1,4 @@
-// A generated tone through the real tab panel, socket, IPC and sender. No LAN or speakers.
+// A generated tone through the real tab panel, socket, IPC and sender. No LAN, microphone or desktop capture.
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -15,7 +15,7 @@ app
         show: false,
         focusable: false,
         webPreferences: {
-          backgroundThrottling: false,
+          backgroundThrottling: !sender,
           sandbox: true,
           preload: sender ? join(__dirname, 'preload.cjs') : undefined,
         },
@@ -73,7 +73,8 @@ app
       jumps = 0,
       at = 0,
       maxGapMs = 0,
-      quiet = 0
+      quiet = 0,
+      started = false
     let address = ''
     const close = tabBridge(
       __dirname,
@@ -91,7 +92,8 @@ app
           peak = Math.max(peak, Math.abs(s))
           previous = s
         }
-        if (received > 50 && peak < 0.001) quiet++
+        started ||= peak > 0.03
+        if (started && peak < 0.001) quiet++
         received++
         packets.push(data, (bytes) => {
           sent++
@@ -103,24 +105,42 @@ app
     while (!address) await wait(10)
     await panel.loadURL(address)
     while (!(await panel.executeJavaScript("!!document.querySelector('button')"))) await wait(50)
+
+    const source = hidden()
+    await source.loadURL('about:blank')
+    panel.session.setDisplayMediaRequestHandler((req, cb) => {
+      if (req.frame !== panel.mainFrame) return cb(null)
+      cb({ audio: source.mainFrame, video: source.mainFrame, enableLocalEcho: false })
+    })
+    // Select only the disposable test frame. Wait for the real panel to confirm
+    // tab capture and local suppression before generating any sound.
     await panel.executeJavaScript(
       `(async()=>{
-    const context=window.source=new AudioContext({sampleRate:48000,sinkId:{type:'none'}})
-    await context.resume()
-    const tone=context.createOscillator(),gain=context.createGain(),out=context.createMediaStreamDestination()
-    gain.gain.value=0
-    gain.gain.setValueAtTime(0,context.currentTime+.5)
-    gain.gain.linearRampToValueAtTime(.45,context.currentTime+.52)
-    tone.frequency.value=443
-    tone.connect(gain).connect(out)
-    tone.start()
-    const audio=out.stream.getAudioTracks()[0]
-    const video=document.createElement('canvas').captureStream(1).getVideoTracks()[0]
-    audio.getSettings=()=>({suppressLocalAudioPlayback:true})
-    video.getSettings=()=>({displaySurface:'browser'})
-    navigator.mediaDevices.getDisplayMedia=async()=>new MediaStream([audio,video])
-    document.querySelector('button').click()
-  })()`,
+      const get=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices)
+      navigator.mediaDevices.getDisplayMedia=async options=>{
+        const stream=await get(options)
+        window.sampleRate=stream.getAudioTracks()[0]?.getSettings().sampleRate
+        return stream
+      }
+      document.querySelector('button').click()
+    })()`,
+      true,
+    )
+    while (!received) await wait(20)
+    console.log('Captured tab sample rate', await panel.executeJavaScript('window.sampleRate'))
+    await source.executeJavaScript(
+      `(async()=>{
+      const context=window.source=new AudioContext({sampleRate:48000})
+      await context.resume()
+      const tone=context.createOscillator(),gain=context.createGain()
+      gain.gain.value=0
+      gain.gain.setValueAtTime(0,context.currentTime+.1)
+      gain.gain.linearRampToValueAtTime(.25,context.currentTime+.12)
+      tone.frequency.value=443
+      tone.connect(gain).connect(context.destination)
+      tone.start()
+      tone.stop(context.currentTime+16.5)
+    })()`,
       true,
     )
     let output
@@ -129,8 +149,17 @@ app
       output = await sender.executeJavaScript('window.stats')
       console.log(JSON.stringify({ received, sent, quiet, maxGapMs, jumps, output }))
     }
+    source.close()
     close()
-    app.exit(output.samples > 480000 && !output.error && output.silentMs < 40 ? 0 : 1)
+    app.exit(
+      output.samples > 680000 &&
+        !output.error &&
+        !output.rejected &&
+        output.silentMs < 40 &&
+        sent === received
+        ? 0
+        : 1,
+    )
   })
   .catch((e) => {
     console.error(e)

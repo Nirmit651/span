@@ -1,6 +1,7 @@
 // App-owned WebFrames by default. --windows-playback captures only our disposable fixture.
 import { checkTabUI } from './check-tab-ui.ts'
 import { checkPlayback } from './check-playback.ts'
+import { windowsTestBrowser } from './playback-browser.ts'
 import assert from 'node:assert/strict'
 import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
 import { join } from 'node:path'
@@ -250,7 +251,11 @@ async function checkWindowsPlacement(
     .getAllDisplays()
     .sort((a, b) => b.bounds.x + b.bounds.width - a.bounds.x - a.bounds.width)[0].workArea
   // Keep normal Chromium occlusion handling enabled on the source.
-  const original = new BrowserWindow({ x: area.x + 18, y: area.y + 18, width: 760, height: 500 })
+  const name = process.argv.find((arg) => arg.startsWith('--browser='))?.slice(10)
+  const browser = name ? windowsTestBrowser(name) : undefined
+  const original = browser
+    ? undefined
+    : new BrowserWindow({ x: area.x + 18, y: area.y + 18, width: 760, height: 500 })
   const cover = new BrowserWindow({
     ...area,
     frame: false,
@@ -272,31 +277,45 @@ async function checkWindowsPlacement(
         stage,
         [...values],
         viewer.metrics,
-        original.getBounds(),
-        await original.webContents.executeJavaScript('document.visibilityState'),
+        original?.getBounds(),
+        await original?.webContents.executeJavaScript('document.visibilityState'),
       )
       throw error
     }
     console.log('Decoded motion', stage, [...values])
   }
   try {
-    original.removeMenu()
-    await original.loadFile(join(__dirname, 'fixture.html'))
-    // The decoder samples the middle scanline, including the native title bar.
-    // Keep it on the stripe regardless of system font size and menu metrics.
-    await original.webContents.insertCSS('i {position:fixed;top:25%;height:50%;left:0;}')
-    await wait(600)
-    const id = original.getMediaSourceId().split(':')[1]
-    const source = (await sources()).find((s) => s.id.split(':')[1] === id)
-    assert.ok(source)
+    if (original) {
+      original.removeMenu()
+      await original.loadFile(join(__dirname, 'fixture.html'))
+      // The decoder samples the middle scanline, including the native title bar.
+      await original.webContents.insertCSS('i {position:fixed;top:25%;height:50%;left:0;}')
+      await wait(600)
+    }
+    const fixtureId = original?.getMediaSourceId().split(':')[1]
+    let source
+    for (let i = 0; i < 60 && !source; i++) {
+      await wait(200)
+      source = (await sources()).find((s) =>
+        browser ? s.name.startsWith(browser.title) : s.id.split(':')[1] === fixtureId,
+      )
+    }
+    assert.ok(source, 'Disposable test window unavailable')
+    const id = Number(source.id.split(':')[1])
+    sender.control.warn = console.warn
     sender.control.start()
     await until('helper ready', () => sender.control.available)
-    sender.share(source, {}, { id: Number(id), along: 0.5, origin: original.getBounds() }, 'aside')
+    sender.share(
+      source,
+      {},
+      original ? { id, along: 0.5, origin: original.getBounds() } : undefined,
+      'aside',
+    )
     await until('automatic corner placement', () => sender.control.parked && !!viewer.video)
     const initial = viewer.video
     initial!.wc.send('update', 'verifyPattern')
-    await motion('after drop')
-    const corner = original.getBounds()
+    await motion(browser ? name + ' after picker share' : 'after drop')
+    const corner = original?.getBounds()
     for (let round = 1; round <= 2; round++) {
       if (round === 2) {
         cover.setAlwaysOnTop(true)
@@ -307,8 +326,23 @@ async function checkWindowsPlacement(
       if (round === 2) assert.ok(cover.isAlwaysOnTop() && cover.isFullScreen())
       await motion(round === 1 ? 'behind foreground app' : 'behind topmost full screen')
       assert.ok(cover.isFocused(), 'Cover lost focus')
-      assert.ok(Math.abs(original.getBounds().x - corner.x) <= 1, 'Corner drifted')
-      cover.hide()
+      if (original && corner)
+        assert.ok(Math.abs(original.getBounds().x - corner.x) <= 1, 'Corner drifted')
+      if (round === 2 && browser) {
+        browser.minimize(id)
+        await until('browser minimize', () => sender.snapshot().sourceHidden)
+        await until('browser restored', () => !sender.snapshot().sourceHidden)
+        await motion('browser after minimize under full screen')
+        assert.equal(viewer.video, initial)
+        assert.ok(cover.isFocused(), 'Minimize recovery stole focus')
+      }
+      if (round === 1) cover.hide()
+      else cover.destroy()
+    }
+    if (!original) {
+      viewer.finish()
+      await until('browser returned', () => !sender.video && !sender.control.parked)
+      return
     }
     await until('released topmost', () => !original.isAlwaysOnTop())
     original.minimize()
@@ -345,8 +379,9 @@ async function checkWindowsPlacement(
   } finally {
     sender.finish()
     sender.control.stop()
-    cover.destroy()
-    if (!original.isDestroyed()) original.destroy()
+    if (!cover.isDestroyed()) cover.destroy()
+    if (original && !original.isDestroyed()) original.destroy()
+    await browser?.stop()
   }
 }
 // Returning the only window between checks must not end the test process.

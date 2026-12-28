@@ -1,10 +1,58 @@
-import { panelArgs } from '../src/tab-audio.ts'
+import { browserPath, panelArgs } from '../src/tab-audio.ts'
 import { spawn, execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
+
+export function windowsTestBrowser(name: string) {
+  const executable = browserPath(name)
+  if (!executable) throw Error('Test browser unavailable: ' + name)
+  const dir = mkdtempSync(join(tmpdir(), 'span-video-'))
+  const title = 'Span-' + randomUUID()
+  const url = pathToFileURL(join(__dirname, '../scripts/browser-test.html'))
+  url.hash = title
+  const child = spawn(
+    executable,
+    [
+      '--user-data-dir=' + dir,
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--window-size=760,500',
+      url.href,
+    ],
+    { stdio: 'ignore', timeout: 75000 },
+  )
+  const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
+  return {
+    title,
+    minimize(id: number) {
+      if (!Number.isSafeInteger(id) || !child.pid || child.exitCode !== null)
+        throw Error('Invalid test window')
+      execFileSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `
+        $p = Get-Process -Id ${child.pid}
+        if ($p.MainWindowHandle.ToInt64() -ne ${id} -or !$p.MainWindowTitle.StartsWith('${title}')) { exit 1 }
+        Add-Type -Name TestWindow -Namespace Span -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int mode);'
+        if (![Span.TestWindow]::ShowWindowAsync($p.MainWindowHandle, 7)) { exit 2 }
+      `,
+        ],
+        { windowsHide: true, timeout: 6000 },
+      )
+    },
+    async stop() {
+      child.kill()
+      await closed
+      rmSync(dir, { recursive: true, force: true, maxRetries: 6 })
+    },
+  }
+}
 
 // Launch only fresh, isolated test processes. No debugging port, extension,
 // default profile or browser occlusion flag. Keep sample media local.

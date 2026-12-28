@@ -94,7 +94,7 @@
       beep(t)
       ctx.fillStyle = '#0b8376'
       ctx.fillRect(0, 0, 960, 540)
-      ctx.fillStyle = '#44cfb2'
+      ctx.fillStyle = '#44e285'
       ctx.fillRect(430 + 320 * Math.sin(t / 500), 0, 100, 540)
       if (t < flashUntil) {
         ctx.fillStyle = 'white'
@@ -133,6 +133,18 @@
       keys++
       toggle()
     }
-    video.srcObject = canvas.captureStream(30)
+    const stream = canvas.captureStream(30)
+    if (/^#Span-[a-f0-9-]{36}$/.test(location.hash)) {
+      // Play an encoded clip in the Windows browser test without requiring FFmpeg.
+      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
+      recorder.ondataavailable = ({ data }) => {
+        stream.getTracks().forEach((track) => track.stop())
+        video.loop = true
+        video.src = URL.createObjectURL(data)
+        video.onplaying = () => (document.title = location.hash.slice(1))
+      }
+      recorder.start()
+      setTimeout(() => recorder.stop(), 2400)
+    } else video.srcObject = stream
   </script>
 </html>

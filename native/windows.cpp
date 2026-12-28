@@ -78,6 +78,8 @@ bool lowerCorner(){
     if(!parked.promoted)return true;
     if(!parked.valid()||!SetWindowPos(parked.window,HWND_NOTOPMOST,0,0,0,0,
         passiveMove|SWP_NOMOVE))return false;
+    for(int i=0;i<40&&parked.valid()&&topmost(parked.window);i++)Sleep(5);
+    if(!parked.valid()||topmost(parked.window))return false;
     parked.promoted=false;
     parked.cover=nullptr;
     return true;
@@ -97,7 +99,7 @@ bool maintainPlacement(bool returning=false){
     HWND front=GetForegroundWindow();
     RECT r;
     if(returning||!GetWindowRect(w,&r)||!EqualRect(&r,&parked.corner))return lowerCorner();
-    if(parked.promoted&&(front!=parked.cover||!topmost(front)))return lowerCorner();
+    if(parked.promoted&&(front!=parked.cover||!IsWindowVisible(front)||!topmost(front)))return lowerCorner();
     if(!front||!buttons.empty()||GetAsyncKeyState(VK_LBUTTON)<0)return true;
     if(front==w){parked.cover=nullptr;return true;}
     POINT sample={r.left+MulDiv(16,GetDpiForWindow(w),96),r.top+MulDiv(10,GetDpiForWindow(w),96)};

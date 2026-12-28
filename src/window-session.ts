@@ -130,6 +130,12 @@ export function windowSession(
   }
   async function requestSound() {
     if (!video?.sender || !audioWindow || !soundReady || asked || soundEnabled) return
+    if (sourceHidden) {
+      // A request can cross the visibility update. Keep consent available on restore.
+      link.send('soundDeclined', { token })
+      link.send('soundOffered', { token })
+      return
+    }
     asked = true
     // The browser's per-tab picker is the local grant. Never fall back to
     // application audio if the user cancels it.

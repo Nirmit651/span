@@ -289,7 +289,10 @@ listen(async (op, data) => {
       op === 'access' ||
       op === 'keyboardBlocked'
     ) {
-      if (op === 'sourceHidden') hiddenSource = data === true
+      if (op === 'sourceHidden') {
+        hiddenSource = data === true
+        requestSound.disabled = hiddenSource
+      }
       if (op === 'viewerPaused') minimized = data === true
       if (!sender) recovery.visibility(hiddenSource || minimized)
       if (op === 'senderInterrupted' && !sender) recovery.senderInterrupted(data === true)

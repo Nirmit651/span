@@ -8,6 +8,12 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] One disposable Chrome panel authenticated five requests. The Mac playback check verified panel placement, closure on final return, motion, input and display cleanup. An offscreen test used simulated picker results and five real audio worklets to check independent returns.
 - [ ] Verify a second real browser selection in the same panel on paired machines, cancellation, independent mute and restoration after closing the panel. Browser indicators and the per-tab picker remain required.
 
+## Windows background playback and Workspace audio
+
+- [x] A [Windows runner](https://github.com/Nirmit651/span/actions/runs/52209554269) reproduced a frozen stripe with Chromium reporting a hidden window. On [the next run](https://github.com/Nirmit651/span/actions/runs/52209936693) the same viewer decoded motion after placement, foreground coverage and both automatic and manual restoration. The covering app kept focus. Windows uses a small visible corner, with no monitor driver.
+- [x] On the Mac, a real Chrome panel minimized and reopened with video still moving, then closed after return. Automated Workspace checks target the correct window for sound changes. The browser picker still requires local selection.
+- [ ] On the physical pair, check a Windows Chrome video behind another maximized app and verify two real tab selections from Workspace. Exclusive full-screen apps may prevent window rendering.
+
 ## Explorer, edge offers and reconnects
 
 - [x] The Windows app enables Send with Span by default and repairs a shortcut with the known name, arguments, description and executable name. The opt-out survives a temporary pairing. Disposable Windows shortcut checks cover setup, replacement, opt-out and an unrelated link.
@@ -271,7 +277,7 @@ At `4eb3890` the user reported successful Mac-to-Windows sharing and cross-devic
 - [x] On hosted Windows, check moving the disposable WinForms counter aside, cancelling a click, clicking once, returning and restoring after the helper input pipe closes. The physical PC passed on retry at `80da096` after a timeout on the combined click and restore check.
 - [x] At `3589976`, the physical PC passed the stricter WinForms test twice and decoded movement during a separate local Windows placement check. The 784 × 500 fixture reported 57–61 fps and 35–51 ms capture-to-display estimates while in the corner, with no reported drops. [Hosted Windows check with TLS](https://github.com/Nirmit651/span/actions/runs/51526570590) also verified movement and restoration.
 - [x] At `b67f350`, observe live Windows → Mac control and check for UDP 5353 while receiving. The Mac had 47621 and 47623 only. With the Windows window back in view a denied key did not type, and a primary click followed by a fresh key worked.
-- [ ] Resolve delayed Windows counter feedback while tucked away. One Mac viewer click changed 8 to 9, but the new count and field focus were first visible after unchecking placement. Keep Windows placement opt-in. Compare a moving WinForms fixture, a Chromium window and simultaneous source and receiver events before enabling it for every edge drop.
+- [ ] Resolve delayed Windows counter feedback while tucked away. One Mac viewer click changed 8 to 9, but the new count and field focus were first visible after unchecking placement. With automatic corner placement on Windows drops, compare the WinForms fixture and a real browser with simultaneous source and receiver events. Select Keep original visible to opt out.
 - [x] Send Unicode text and PNG samples in both directions through the clipboard synchronizer over a confirmed TLS connection using in-memory clipboards. The separate OS clipboard tests run on disposable hosted machines.
 
 ## Desktop pointer

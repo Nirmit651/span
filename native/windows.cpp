@@ -80,14 +80,16 @@ bool maintainPlacement(bool returning=false){
         return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
     }
     // Chromium may stop drawing under a covering window. Expose only the
-    // parked corner once per foreground change, without activation or topmost.
+    // parked corner once per occlusion, without activation or topmost.
     HWND front=GetForegroundWindow();
     RECT r;
-    if(returning||!front||front==parked.cover||!buttons.empty()||
+    if(returning||!front||!buttons.empty()||
        GetAsyncKeyState(VK_LBUTTON)<0||!GetWindowRect(w,&r)||!EqualRect(&r,&parked.corner))return true;
     if(front==w){parked.cover=nullptr;return true;}
     POINT sample={r.left+MulDiv(16,GetDpiForWindow(w),96),r.top+MulDiv(10,GetDpiForWindow(w),96)};
-    if(GetAncestor(WindowFromPoint(sample),GA_ROOT)==front&&!std::strcmp(sourceState(),"visible")){
+    HWND above=GetAncestor(WindowFromPoint(sample),GA_ROOT);
+    if(above==w)parked.cover=nullptr;
+    if(above==front&&front!=parked.cover&&!std::strcmp(sourceState(),"visible")){
         parked.cover=front;
         // Chromium tracks location changes but can miss a pure Z-order change.
         // Alternate by one pixel, with no drift and no change to foreground focus.

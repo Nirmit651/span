@@ -810,10 +810,15 @@ async function checkReceive() {
   wc.send('update', 'state', {
     ...both,
     session: 'first',
-    windows: [both.windows[0], { ...both.windows[1], canShowChooser: true, tabSound: true }],
+    windows: [
+      { ...both.windows[0], sourceHidden: true },
+      { ...both.windows[1], canShowChooser: true, tabSound: true },
+    ],
   })
   await painted()
   await wc.executeJavaScript(`
+    const hiddenSound = document.querySelector('#windowSound select')
+    if(hiddenSound.disabled || hiddenSound.options[0].disabled || !hiddenSound.querySelector('option[value=application]').disabled)throw Error('Hidden source must allow return only')
     if(!document.querySelector('#windowSound button').offsetWidth)throw Error('Missing picker recovery')
     document.querySelector('#windowSound button').click()
   `)

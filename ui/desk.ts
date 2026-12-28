@@ -512,6 +512,11 @@ function renderSound(windows: SoundRow[], other: string) {
   const list = $('windowSound')
   list.hidden = !rows.length
   list.replaceChildren()
+  if (rows.length) {
+    const heading = document.createElement('strong')
+    heading.textContent = 'Sound'
+    list.append(heading)
+  }
   for (const w of rows) {
     const session = w.soundSession
     const row = document.createElement('div')
@@ -539,6 +544,9 @@ function renderSound(windows: SoundRow[], other: string) {
     output.add(new Option('Whole app on both', 'application'))
     output.value = w.tabSound ? 'tab' : w.soundEnabled ? 'application' : 'local'
     output.disabled = w.sourceHidden && !w.soundEnabled
+    if (w.sourceHidden)
+      for (const option of Array.from(output.options))
+        option.disabled = !option.selected && option.value !== 'local'
     output.onchange = () => {
       const mode = output.value
       void call(mode === 'tab' ? 'tabSound' : 'appSound', { session, enabled: mode !== 'local' })

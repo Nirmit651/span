@@ -188,13 +188,13 @@ async function checkGrants(link: Link) {
   }
   console.log('Verified restore permission and per-window audio consent expiry')
 }
-function peer(link: Link) {
+function peer(link: Link, warning: (reason: string) => void = fail) {
   let generation = 0
   const desktop = new Control(link)
   const host = {
     desktop,
     state() {},
-    warning: fail,
+    warning,
     clearInputWarning() {},
     shortcut: () =>
       process.argv.includes('--playback-display') || process.argv.includes('--windows-playback'),
@@ -222,6 +222,7 @@ async function until(label: string, ok: () => boolean) {
 async function checkWindowsPlacement(
   sender: ReturnType<typeof windowSession>,
   viewer: ReturnType<typeof windowSession>,
+  closing: () => void,
 ) {
   const area = screen
     .getAllDisplays()
@@ -237,15 +238,31 @@ async function checkWindowsPlacement(
   const motion = async (stage: string) => {
     await wait(1000)
     const values = new Set<number>()
-    await until(stage, () => {
-      const position = (viewer.metrics as { pattern?: number }).pattern
-      if (position !== undefined && position >= 0) values.add(position)
-      return values.size >= 3
-    })
+    try {
+      await until(stage, () => {
+        const position = (viewer.metrics as { pattern?: number }).pattern
+        if (position !== undefined && position >= 0) values.add(position)
+        return values.size >= 3
+      })
+    } catch (error) {
+      console.error(
+        'Motion check',
+        stage,
+        [...values],
+        viewer.metrics,
+        original.getBounds(),
+        await original.webContents.executeJavaScript('document.visibilityState'),
+      )
+      throw error
+    }
     console.log('Decoded motion', stage, [...values])
   }
   try {
+    original.removeMenu()
     await original.loadFile(join(__dirname, 'fixture.html'))
+    // The decoder samples the middle scanline, including the native title bar.
+    // Keep it on the stripe regardless of system font size and menu metrics.
+    await original.webContents.insertCSS('i {position:fixed;top:25%;height:50%;left:0;}')
     await wait(600)
     const id = original.getMediaSourceId().split(':')[1]
     const source = (await sources()).find((s) => s.id.split(':')[1] === id)
@@ -276,6 +293,7 @@ async function checkWindowsPlacement(
     await until('manual restore', () => !sender.snapshot().sourceHidden)
     await motion('after manual restore')
     assert.equal(viewer.video, initial)
+    closing()
     original.destroy()
     await until('actual closure', () => !sender.video && !viewer.video)
   } finally {
@@ -314,7 +332,16 @@ app
     // ICE candidates can omit loopback. Both UDP endpoints use this host's own IP.
     a.peer!.ip = b.peer!.ip = ip
     await checkGrants(a)
-    const senders = peer(a),
+    let closingOriginal = false
+    const senders = peer(a, (message) => {
+        if (
+          closingOriginal &&
+          (message.startsWith('Sharing stopped because the original closed') ||
+            message === 'Capture ended')
+        )
+          return
+        fail(message)
+      }),
       viewers = peer(b)
     if (mac && process.argv.includes('--playback-display')) {
       await checkPlayback(
@@ -329,7 +356,9 @@ app
       return app.exit(0)
     }
     if (!mac && process.argv.includes('--windows-playback')) {
-      await checkWindowsPlacement(senders[0], viewers[0])
+      await checkWindowsPlacement(senders[0], viewers[0], () => {
+        closingOriginal = true
+      })
       a.close()
       b.close()
       return app.exit(0)
@@ -338,8 +367,8 @@ app
     // Load fixtures before software encoding can starve new renderers on CI.
     const windows = [
       panel('fixture', { width: 640, height: 420 }),
-      panel('fixture', { width: 880, height: 520 }),
-      ...Array.from({ length: count - 2 }, () => panel('fixture', { width: 420, height: 320 })),
+      panel('fixture', { width: 680, height: 440 }),
+      ...Array.from({ length: count - 2 }, () => panel('fixture', { width: 380, height: 300 })),
     ]
     for (const [i, w] of windows.entries())
       await until('source loaded ' + i, () => !w.webContents.isLoading())

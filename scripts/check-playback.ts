@@ -4,7 +4,7 @@ import { testBrowser } from './playback-browser.ts'
 import assert from 'node:assert/strict'
 import { BrowserWindow, screen } from 'electron'
 import { join } from 'node:path'
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { setTimeout as wait } from 'node:timers/promises'
 import { sources, resources } from '../src/media.ts'
 import { tabBridge } from '../src/tab-audio.ts'
@@ -328,16 +328,25 @@ export async function checkPlayback(
         const panels = (await sources()).filter((s) => s.name.includes(panelTag))
         assert.equal(panels.length, 1)
         const request = source.id.split(':')[1] + ' ' + panelTag
-        const isHidden = () =>
-          execFileSync(join(__dirname, 'input'), {
-            input: 'target ' + panels[0].id.split(':')[1] + ' 0 0 0 0\nsource 1\n',
-            encoding: 'utf8',
-          }).includes('source 1 hidden')
-        assert.ok(!isHidden())
+        const monitor = second.control
+        monitor.start()
+        monitor.target(Number(panels[0].id.split(':')[1]))
+        let visibility = ''
+        monitor.sourceStatus = (_, status) => {
+          if (visibility !== status) console.log('Chooser visibility', status)
+          visibility = status
+        }
+        const expect = (state: string) =>
+          until('chooser ' + state, () => {
+            monitor.write('source 1')
+            return visibility === state
+          })
+        await expect('visible')
         control.write('minimizeChooser ' + request)
-        await until('chooser minimized', isHidden)
+        await expect('hidden')
         control.write('chooser ' + request)
-        await until('chooser restored', () => results.length === 3 && !isHidden())
+        await expect('visible')
+        await until('chooser restored', () => results.length === 3)
         assert.equal(results[2], true)
         console.log('Verified minimizing and reopening only the tagged sound picker')
       } finally {

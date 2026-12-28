@@ -19,7 +19,9 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] The physical pair stayed disconnected after manual Disconnect until Reconnect was selected. Both apps returned to Connected without another code.
 - [x] macOS recorded 23 seconds between entering sleep and waking from deep idle. The idle pair on `bffd1b13a` reconnected with zero windows and with desktop input, window dragging and clipboard off. A new Mac test-pattern share then reported H.264 at 1600 × 1080, 58 fps, 7 ms RTT and zero drops in one sender sample. Both apps stayed paired after cleanup.
 - [x] During the Mac-to-Windows Wi-Fi interruption the user saw the Windows frame freeze and the original return to the Mac. The sound had stayed local throughout. The Mac subsequently had an established connection and no temporary screen. Windows showed Connected and no active share. Reconnect latency was not measured.
-- [ ] Repeat the Wi-Fi interruption with Windows sending. Sleep Windows and macOS separately during an active share. Confirm that the original returns, sharing and grants stay off after reconnect and a new share works.
+- [x] With Windows sending, the user confirmed Wi-Fi reconnection, stream teardown and return of the original to Windows on `f26428aa2`.
+- [x] On the same pair, Windows slept for about 37 seconds during a silent view-only pattern share. The Mac saw 59 seconds between connection loss and reconnection, including sleep and unlock. Both workspaces showed the old share stopped and the three sharing switches off. The user confirmed motion and return on a new Windows share.
+- [x] During a Mac-to-Windows view-only pattern share on `f26428aa2`, macOS recorded 18 seconds from sleep to full wake. The connection returned a second after wake with no media sockets, zero live windows and all three switches off. A new stream reached 57 fps at 1600 × 1080 with 6 ms RTT and zero reported drops in one sender sample. The pair stayed connected after return.
 
 ## Up to five windows on one temporary display
 

@@ -34,6 +34,8 @@ For an existing checkout use `git pull --ff-only origin main` in the span folder
 
 Open `out/Span.app` on macOS or run `.\out\Span\Span.exe` on Windows. Keep the complete directory together. These are development builds. Use `npm start` for a rebuild and launch under Electron during development. Development and packaged apps can have different OS permission and keychain identities. Quit one before starting another. Builds do not install system services.
 
+For repeated development updates, [pin a Mac signing identity or refresh a Windows development copy](docs/distribution.md#development-updates). Windows builds reuse an unchanged `input.exe`. With the packaged app closed, `npm run package -- --refresh` updates just the app files in `out/Span` on Windows.
+
 To stage a development copy without replacing a running bundle, use `npm run package -- --stage`. The command prints a separate directory under `out`. For disposable testing, launch `out/Span.app/Contents/MacOS/Span --temporary` or `.\out\Span\Span.exe --temporary`. The session ignores any saved identity, generates a new one and never saves trust or arrangement changes. Use this mode on both ends. The settings window should say **Temporary session**. Close via the tray or menu bar to end the session. Electron can still write ordinary cache files.
 
 ## Connect and share

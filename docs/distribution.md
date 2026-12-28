@@ -2,6 +2,20 @@
 
 Run all commands from a clean checkout at the exact revision approved for testing. Follow the [build instructions](../README.md#build) first. Use a private signing machine with the native tools and credentials for each platform. Do not put signing keys, certificates with private keys, passwords, or notarization credentials in the repository or in chat.
 
+## Development updates
+
+### macOS
+
+Use one Keychain code-signing identity for development, preferably Apple Development. Run `security find-identity -p codesigning` locally. Choose the exact 40-character certificate fingerprint for your own identity. Pin it in the checkout with `git config --local span.macSigningIdentity <fingerprint>` (replace the placeholder). Only the public fingerprint goes in Git's local configuration. For a single build, `SPAN_MAC_DEV_IDENTITY` takes precedence. An invalid or unavailable configured identity stops packaging. Without a setting, development builds use ad hoc signing.
+
+`npm run package` and `npm run package -- --stage` sign the app and its helpers with the configured identity. Keep using the same installed path. A new checkout needs its own setting. Switching from an ad hoc build can require one more Keychain approval and new Accessibility and Screen Recording grants. A stable [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) lets macOS recognize the app across rebuilds. It cannot grant permissions. A local self-signed certificate is for development on this Mac only. It does not establish publisher trust, and the installer never uses this setting.
+
+### Windows
+
+Use the same checkout for repeat builds. The build checks the native sources, build recipe, compiler settings and existing helper digest before reusing `dist/input.exe`. After changing SDK files or other tools in place, force a rebuild with `npm run build -- --force-native`. Antivirus can still scan any file.
+
+For app code and UI changes, quit the target development copy and run `npm run package -- --refresh`. The default target is `out/Span`. For another development folder use `npm run package -- --refresh "C:\path\to\Span"`. The target must match a local record in `out/build-records` with the same Electron version and app version. Only changed app assets are replaced. Both executables stay in place. Use a full package for a changed helper, runtime, executable icon, licensing files or package metadata. Fresh packages, including `--stage`, always contain independent copies of the executables.
+
 ## Development installers
 
 Run `npm ci`, `npm run build`, `npm test`, then `npm run installer`. This builds in a fresh temporary folder under `out`, separate from any installed development app. The packager copies an explicit list of application assets. It emits a versioned file and a SHA-256 sidecar in `out/installers`. The same version, architecture and status replace an earlier local output. To preserve a candidate, save it separately before rebuilding.

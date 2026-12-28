@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   cpSync,
@@ -54,33 +54,52 @@ export function validate(signed, notarize) {
     throw Error('Set SPAN_WIN_THUMBPRINT, SPAN_WIN_PUBLISHER and SPAN_TIMESTAMP_URL for signing')
 }
 
-function sign(target, signed, jit = false) {
-  run(
-    'codesign',
-    '--force',
-    '--sign',
-    signed ? identity : '-',
-    ...(signed ? ['--timestamp', '--options', 'runtime'] : []),
-    ...(signed && jit ? ['--entitlements', 'packaging/entitlements.plist'] : []),
-    target,
-  )
+// Pin the certificate, not its display name. A missing configured key must
+// fail the build instead of silently switching the app back to ad hoc signing.
+export function macDevelopmentIdentity() {
+  let id = env.SPAN_MAC_DEV_IDENTITY
+  if (id === undefined && existsSync('.git')) {
+    const result = spawnSync('git', ['config', '--local', '--get', 'span.macSigningIdentity'], {
+      encoding: 'utf8',
+    })
+    if (result.status === 0) id = result.stdout.trim()
+    else if (result.status !== 1) throw Error('Cannot read span.macSigningIdentity')
+  }
+  if (id === undefined) return '-'
+  if (!/^[a-f0-9]{40}$/i.test(id))
+    throw Error('Expected a 40-digit certificate fingerprint for Span development signing')
+  return id
 }
-export function signMac(app, signed) {
-  const playback = join(app, 'Contents/Resources/app/dist/playback-display')
-  if (existsSync(playback)) sign(playback, signed)
-  sign(join(app, 'Contents/Resources/app/dist/input'), signed)
-  sign(join(app, 'Contents/Resources/app/dist/service.node'), signed)
+
+export function signMac(app, signed, developmentIdentity = '-') {
+  function sign(target, jit = false, identifier) {
+    run(
+      'codesign',
+      '--force',
+      '--sign',
+      signed ? identity : developmentIdentity,
+      ...(identifier ? ['--identifier', identifier] : []),
+      ...(signed ? ['--timestamp', '--options', 'runtime'] : ['--timestamp=none']),
+      ...(signed && jit ? ['--entitlements', 'packaging/entitlements.plist'] : []),
+      target,
+    )
+  }
+  const dist = join(app, 'Contents/Resources/app/dist')
+  const playback = join(dist, 'playback-display')
+  if (existsSync(playback)) sign(playback, false, 'dev.span.workspace.playback-display')
+  sign(join(dist, 'input'), false, 'dev.span.workspace.input')
+  sign(join(dist, 'service.node'), false, 'dev.span.workspace.service')
   const frameworks = join(app, 'Contents/Frameworks')
   const electron = join(frameworks, 'Electron Framework.framework/Versions/A')
   for (const folder of ['Helpers', 'Libraries']) {
     const path = join(electron, folder)
-    for (const file of readdirSync(path)) sign(join(path, file), signed)
+    for (const file of readdirSync(path)) sign(join(path, file))
   }
-  sign(join(frameworks, 'Squirrel.framework/Versions/A/Resources/ShipIt'), signed)
+  sign(join(frameworks, 'Squirrel.framework/Versions/A/Resources/ShipIt'))
   for (const file of readdirSync(frameworks)) {
-    if (/\.(app|framework)$/.test(file)) sign(join(frameworks, file), signed, file.endsWith('.app'))
+    if (/\.(app|framework)$/.test(file)) sign(join(frameworks, file), file.endsWith('.app'))
   }
-  sign(app, signed, true)
+  sign(app, true)
 }
 
 function dmg(root, file, signed, notarize) {

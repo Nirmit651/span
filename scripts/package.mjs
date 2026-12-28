@@ -16,40 +16,28 @@ import { recordBuild } from './build-record.mjs'
 const require = createRequire(import.meta.url)
 const pkg = require('../package.json')
 const mac = process.platform === 'darwin'
+const refresh = process.argv[2] === '--refresh'
 const installer = process.argv.includes('--installer')
 const stage = process.argv.includes('--stage')
 const signed = process.argv.includes('--signed')
 const notarize = process.argv.includes('--notarize')
 if (
-  process.argv
-    .slice(2)
-    .some((a) => !['--stage', '--installer', '--signed', '--notarize'].includes(a)) ||
+  (refresh &&
+    (process.platform !== 'win32' ||
+      process.argv.length > 4 ||
+      process.argv[3]?.startsWith('-'))) ||
+  (!refresh &&
+    process.argv
+      .slice(2)
+      .some((a) => !['--stage', '--installer', '--signed', '--notarize'].includes(a))) ||
   (stage && installer) ||
   (signed && !installer) ||
   (notarize && (!signed || !mac))
 )
   throw Error('Invalid installer flags')
-const { signMac, makeInstaller, validate } = await import('./installer.mjs')
+const { signMac, macDevelopmentIdentity, makeInstaller, validate } = await import('./installer.mjs')
 if (installer) validate(signed, notarize)
-mkdirSync('out', { recursive: true })
-const root = installer
-  ? mkdtempSync(resolve('out/installer-'))
-  : stage
-    ? mkdtempSync(resolve('out/check-'))
-    : 'out'
-const out = join(root, mac ? 'Span.app' : 'Span')
-const runtime = 'node_modules/electron/dist'
-if (!existsSync(runtime))
-  execFileSync(process.execPath, ['node_modules/electron/install.js'], { stdio: 'inherit' })
-const staging = out + '.build-' + process.pid
-cpSync(mac ? join(runtime, 'Electron.app') : runtime, staging, {
-  recursive: true,
-  verbatimSymlinks: true,
-  filter: (p) => basename(p) !== 'default_app.asar',
-})
-const res = join(staging, mac ? 'Contents/Resources' : 'resources')
-const app = join(res, 'app')
-mkdirSync(app, { recursive: true })
+const devIdentity = mac && !installer ? macDevelopmentIdentity() : '-'
 // Never ship local diagnostics, test logs or stale files from a different build.
 const appFiles = [
   'main.cjs',
@@ -74,6 +62,42 @@ const appFiles = [
   ...(mac ? ['input', 'service.node'] : ['input.exe']),
   ...(mac && !installer ? ['playback-display'] : []),
 ]
+const prefix = mac ? 'Contents/Resources/app/' : 'resources/app/'
+const inventory = [
+  mac ? 'Contents/MacOS/Span' : 'Span.exe',
+  prefix + 'package.json',
+  ...appFiles.map((file) => prefix + 'dist/' + file),
+]
+const buildInfo = [
+  process.platform,
+  pkg.version,
+  require('electron/package.json').version,
+  inventory,
+]
+if (refresh) {
+  const { refreshWindows } = await import('./windows-refresh.mjs')
+  await refreshWindows(resolve(process.argv[3] || 'out/Span'), appFiles, buildInfo)
+  process.exit(0)
+}
+mkdirSync('out', { recursive: true })
+const root = installer
+  ? mkdtempSync(resolve('out/installer-'))
+  : stage
+    ? mkdtempSync(resolve('out/check-'))
+    : 'out'
+const out = join(root, mac ? 'Span.app' : 'Span')
+const runtime = 'node_modules/electron/dist'
+if (!existsSync(runtime))
+  execFileSync(process.execPath, ['node_modules/electron/install.js'], { stdio: 'inherit' })
+const staging = out + '.build-' + process.pid
+cpSync(mac ? join(runtime, 'Electron.app') : runtime, staging, {
+  recursive: true,
+  verbatimSymlinks: true,
+  filter: (p) => basename(p) !== 'default_app.asar',
+})
+const res = join(staging, mac ? 'Contents/Resources' : 'resources')
+const app = join(res, 'app')
+mkdirSync(app, { recursive: true })
 for (const file of appFiles) cpSync(join('dist', file), join(app, 'dist', file))
 const { name, productName, version, main, license } = pkg
 writeFileSync(
@@ -137,7 +161,13 @@ if (mac) {
     'NSAudioCaptureUsageDescription',
     'Send system audio only when you explicitly select audio sharing.',
   )
-  signMac(staging, signed)
+  if (!installer)
+    console.log(
+      devIdentity === '-'
+        ? 'Ad hoc signing: permissions can reset on rebuild'
+        : 'Using pinned Mac development identity',
+    )
+  signMac(staging, signed, devIdentity)
   execFileSync('codesign', ['--verify', '--deep', '--strict', staging])
 } else {
   const { Data, Resource, NtExecutable, NtExecutableResource } = await import('resedit')
@@ -166,18 +196,6 @@ if (installer) {
   await makeInstaller(root, out, version, signed, notarize)
   rmSync(root, { recursive: true })
 } else {
-  const prefix = mac ? 'Contents/Resources/app/' : 'resources/app/'
-  const record = await recordBuild(
-    out,
-    'out/build-records',
-    process.platform,
-    version,
-    require('electron/package.json').version,
-    [
-      mac ? 'Contents/MacOS/Span' : 'Span.exe',
-      prefix + 'package.json',
-      ...appFiles.map((file) => prefix + 'dist/' + file),
-    ],
-  )
+  const record = await recordBuild(out, 'out/build-records', ...buildInfo)
   console.log('Development bundle', out, '• Local SHA-256 record', record)
 }

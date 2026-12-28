@@ -104,6 +104,16 @@ jobs:
         run: npm run smoke -- --clipboard-test
         timeout-minutes: 2
       - run: node scripts/package.mjs
+      - name: Reuse both Windows helpers during a development refresh
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $paths = 'dist/input.exe', 'out/Span/resources/app/dist/input.exe', 'out/Span/Span.exe'
+          $before = (Get-Item $paths).LastWriteTimeUtc.Ticks
+          npm run package -- --refresh
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $after = (Get-Item $paths).LastWriteTimeUtc.Ticks
+          if (Compare-Object $before $after) { throw 'Rewrote an unchanged executable' }
       - name: Check service loading and report grants without requesting access
         if: runner.os == 'macOS'
         run: out/Span.app/Contents/MacOS/Span --span-test --permissions

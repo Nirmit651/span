@@ -476,14 +476,12 @@ app
     }
     await checkTabUI()
     // Load fixtures before software encoding can starve new renderers on CI.
-    const windows = [
-      panel('fixture', { width: 640, height: 420 }),
-      panel('fixture', { width: 680, height: 440 }),
-      ...Array.from({ length: count - 2 }, () => panel('fixture', { width: 380, height: 300 })),
-    ]
+    const windows = Array.from({ length: count }, () =>
+      panel('fixture', { width: 380, height: 300 }),
+    )
     for (const [i, w] of windows.entries()) {
-      // This checks five independent streams on software encoders, not peak frame rate.
-      w.webContents.setFrameRate(24)
+      // Leave CPU for starting new renderers alongside five software encoders and decoders.
+      w.webContents.setFrameRate(12)
       await until('source loaded ' + i, () => !w.webContents.isLoading())
     }
     const start = (i: number) => senders[i].share(windows[i].webContents.mainFrame, {})
@@ -505,7 +503,16 @@ app
     for (let i = 2; i < count; i++) {
       assert.equal(availableSession(senders), senders[i])
       start(i)
-      await until('stream ' + i, () => frames(i) > 5)
+      await until('stream ' + i, () => frames(i) > 5).catch((error) => {
+        console.error('Stream startup', i, {
+          sending: !!senders[i].video,
+          receiving: !!viewers[i].video,
+          encoded: senders[i].metrics,
+          decoded: viewers[i].metrics,
+          otherFrames: viewers.map((_, index) => frames(index)),
+        })
+        throw error
+      })
     }
     const baseline = viewers.map((_, i) => frames(i))
     await until('all moving', () => baseline.every((f, i) => frames(i) > f + 5))

@@ -38,7 +38,9 @@ On the real pair, check the limit in Settings → Diagnostics. With five availab
 
 For hands-on checks, share an editor and a moving test page from one machine. Grant control to only one. Switch viewers, try a click on both, minimize one, return it by dragging, add another and verify the other viewer stays live. Check that only the granted source receives input. Request app sound from the viewer, decline on the source and verify audio stays local. Retry on a fresh share and approve. Test **Show original** with playback tucked away. Repeat in reverse. Record real playback separately from the synthetic tests.
 
-On Windows, `npm run check:windows -- --windows-playback` uses one visible, disposable Chromium window and a covering window on the rightmost screen. It checks decoded pattern movement after the drop, while covered, and after automatic and manual minimize recovery. The receiver must survive until the original closes. Keep the test desktop idle. Repeat with a real Chrome video and a full-screen foreground app separately.
+On Windows, `npm run check:windows -- --windows-playback` uses disposable windows on the rightmost screen. Leave the desktop idle. Check decoded movement after a drop, under normal and topmost full-screen coverage, after minimizing and after sharing a maximized window from the picker. The cover must keep focus. Returning must clear temporary topmost placement and preserve maximized and normal bounds. The viewer must survive a manual minimize with placement off, then close when the source closes.
+
+Add `--browser=chrome` for a local WebM in a fresh Chrome profile. This checks movement after picker sharing, during both kinds of coverage and after a minimize under full screen, with the same viewer. For an isolated capture test, add `--in-process` to either Windows playback command. Both ends exchange signaling in memory and still encode and decode real WebRTC video. This mode exercises neither pairing nor TLS. Repeat over the LAN with a playing Chrome tab and a full-screen app on Windows, then return from the Mac and check the original.
 
 ## Recovery checks
 

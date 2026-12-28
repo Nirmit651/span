@@ -10,6 +10,8 @@ A check records only the stated verification. Physical acceptance requires both 
 
 ## Windows background playback and Workspace audio
 
+- [x] [Windows checks on `b6d1cfaf8`](https://github.com/Nirmit651/span/actions/runs/52215524089/job/161469119045) verified decoded motion in a disposable Chrome profile playing a local WebM under a topmost full-screen app. Minimizing Chrome while covered recovered in the same viewer. The covering app retained focus. Separate checks verified early minimization, automatic and manual restore, maximized picker sharing, normal bounds on return and closing the source.
+- [ ] Repeat the final build on the physical Windows-to-Mac pair with a live Chrome video. Verify long playback, foreground focus and the selected sound route before and after minimizing. An earlier Windows PC test reproduced a hidden source with one frame per second and no detected motion.
 - [x] A [Windows runner](https://github.com/Nirmit651/span/actions/runs/52209554269) reproduced a frozen stripe with Chromium reporting a hidden window. On [the next run](https://github.com/Nirmit651/span/actions/runs/52209936693) the same viewer decoded motion after placement, foreground coverage and both automatic and manual restoration. The covering app kept focus. Windows uses a small visible corner, with no monitor driver.
 - [x] On the Mac, a real Chrome panel minimized and reopened with video still moving, then closed after return. Automated Workspace checks target the correct window for sound changes. The browser picker still requires local selection.
 - [ ] On the physical pair, check a Windows Chrome video behind another maximized app and verify two real tab selections from Workspace. Exclusive full-screen apps may prevent window rendering.

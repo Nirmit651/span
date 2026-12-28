@@ -274,6 +274,7 @@ async function checkWindowsPlacement(
     const initial = viewer.video
     initial!.wc.send('update', 'verifyPattern')
     await motion('after drop')
+    console.log('After drop', original.getBounds())
     cover.show()
     await until('other window focused', () => cover.isFocused())
     await motion('behind foreground app')

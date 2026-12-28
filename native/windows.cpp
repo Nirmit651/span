@@ -45,6 +45,7 @@ struct WindowIdentity {
 } selected={};
 struct Parking : WindowIdentity {
     RECT home,corner;
+    LONG anchor;
     HWND pressed,cover;
 } parked={};
 
@@ -88,8 +89,11 @@ bool maintainPlacement(bool returning=false){
     POINT sample={r.left+MulDiv(16,GetDpiForWindow(w),96),r.top+MulDiv(10,GetDpiForWindow(w),96)};
     if(GetAncestor(WindowFromPoint(sample),GA_ROOT)==front&&!std::strcmp(sourceState(),"visible")){
         parked.cover=front;
-        SetWindowPos(w,HWND_TOP,0,0,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
-            SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER);
+        // Chromium tracks location changes but can miss a pure Z-order change.
+        // Alternate by one pixel, with no drift and no change to foreground focus.
+        LONG x=parked.anchor-(r.left==parked.anchor?1:0);
+        if(SetWindowPos(w,HWND_TOP,x,r.top,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
+            SWP_NOSIZE|SWP_NOOWNERZORDER))OffsetRect(&parked.corner,x-r.left,0);
     }
     return true;
 }
@@ -118,7 +122,10 @@ bool park(int slot){
     const int x=MulDiv(36+28*slot,GetDpiForWindow(w),96);
     const int y=MulDiv(slot?28-4*slot:36,GetDpiForWindow(w),96);
     parked=saved;
-    if(moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y)&&GetWindowRect(w,&parked.corner))return true;
+    if(moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y)&&GetWindowRect(w,&parked.corner)){
+        parked.anchor=parked.corner.left;
+        return true;
+    }
     unpark();
     return false;
 }

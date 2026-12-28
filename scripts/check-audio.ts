@@ -64,6 +64,9 @@ app
     )
 
     const packets = new AudioPackets()
+    // Repeat an 80 ms main-thread delay without blocking the test runner.
+    const burst = process.argv.includes('--burst')
+    const pending: Buffer[] = []
     ipcMain.on('send', (event, op) => {
       if (event.sender === sender && op === 'testAck') packets.ack()
     })
@@ -95,10 +98,14 @@ app
         started ||= peak > 0.03
         if (started && peak < 0.001) quiet++
         received++
-        packets.push(data, (bytes) => {
-          sent++
-          sender.send('update', 'testPCM', new Uint8Array(bytes))
-        })
+        pending.push(data)
+        if (burst && received % 25 >= 21) return
+        for (const packet of pending)
+          packets.push(packet, (bytes) => {
+            sent++
+            sender.send('update', 'testPCM', new Uint8Array(bytes))
+          })
+        pending.length = 0
       },
       () => {},
     )
@@ -156,7 +163,7 @@ app
         !output.error &&
         !output.rejected &&
         output.silentMs < 40 &&
-        sent === received
+        sent + pending.length === received
         ? 0
         : 1,
     )

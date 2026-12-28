@@ -36,9 +36,10 @@ const tones = [1, -1].map((sign) =>
 )
 
 for (const [name, interval, burst] of [
-  ['four packets arriving together every 240 ms', 960, true],
-  ['a capture clock 0.1% faster', 959.04, false],
-  ['a capture clock 0.1% slower', 960.96, false],
+  ['four packets arriving together every 240 ms', 960, 4],
+  ['five packets arriving together every 240 ms', 960, 5],
+  ['a capture clock 0.1% faster', 959.04, 0],
+  ['a capture clock 0.1% slower', 960.96, 0],
 ]) {
   test('continuous stereo playback with ' + name, () => {
     const { send, render } = graph()
@@ -50,7 +51,7 @@ for (const [name, interval, burst] of [
     for (let frame = 0; frame < 48000 * 75; frame += 128) {
       while (packet * interval <= frame) {
         const slot = packet % 12
-        if (burst && slot >= 8 && (packet + 11 - slot) * interval > frame) break
+        if (slot >= 12 - burst && (packet + 11 - slot) * interval > frame) break
         send(tones[packet++ % 2])
       }
       const [l, r] = render()
@@ -78,8 +79,18 @@ test('a stop flushes pending sound and a single packet plays and fades to silenc
   for (let i = 0; i < 40; i++) assert.ok(render().every((channel) => channel.every((v) => !v)))
   send(new Int16Array(1920))
   send(tones[1])
-  const wave = Array.from({ length: 48 }, () => [...render()[0]]).flat()
+  const wave = Array.from({ length: 52 }, () => [...render()[0]]).flat()
   assert.ok(Math.max(...wave) > 0.47)
   assert.ok(wave.every((v, i) => Math.abs(v - (wave[i - 1] || 0)) < 0.04))
   assert.ok(wave.slice(-128).every((v) => !v))
+  // A late packet after a drain must not incur the full startup delay again.
+  send(tones[0])
+  assert.ok(Array.from({ length: 5 }, () => render()[0].some(Boolean)).some(Boolean))
+})
+
+test('overflow preserves the playable tail instead of discarding the queue', () => {
+  const { send, render } = graph()
+  for (let i = 1; i <= 9; i++) send(new Int16Array(1920).fill(1000 * i))
+  const wave = Array.from({ length: 60 }, () => [...render()[0]]).flat()
+  for (let i = 0; i < 8; i++) assert.equal(wave[i * 960 + 480] * 32768, (i + 2) * 1000)
 })

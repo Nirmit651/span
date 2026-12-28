@@ -108,7 +108,7 @@ function addRoute(id, label) {
         if (
           routes.has(id) &&
           socket.readyState === WebSocket.OPEN &&
-          socket.bufferedAmount < 4 * routes.size * frame.length
+          socket.bufferedAmount < 6 * routes.size * frame.length
         ) {
           frame.set(new Uint8Array(data), 4)
           socket.send(frame)

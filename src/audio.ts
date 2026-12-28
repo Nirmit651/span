@@ -8,9 +8,8 @@ export function audioMode(value: unknown): AudioMode {
   return value === 'application' || value === 'system' ? value : 'local'
 }
 
-// PCM16 stereo. A 60 ms stall can deliver three delayed packets plus the current one.
-// A stalled renderer must not build up seconds of audio behind the picture.
-const inFlight = 4
+// Accept up to 100 ms of delayed PCM plus the current 20 ms packet.
+const inFlight = 6
 export class AudioPackets {
   private pending = Buffer.alloc(0)
   private outstanding = 0

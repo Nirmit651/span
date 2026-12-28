@@ -1,8 +1,8 @@
 // Both capture paths deliver interleaved PCM16 at 48 kHz in 20 ms packets.
 // Pull on the audio clock so a late renderer tick doesn't split the waveform.
 const packet = 960
-const capacity = packet * 6
-const reserve = 48 * 64
+const capacity = packet * 8
+const reserve = 48 * 92
 const fade = 48 * 2
 
 class PCM extends AudioWorkletProcessor {
@@ -15,8 +15,9 @@ class PCM extends AudioWorkletProcessor {
       if (data === null) return this.reset()
       const queued = this.end - this.position
       if (queued + packet > capacity) {
-        // A longer stall has made the oldest samples stale. Restart at the live edge.
-        this.reset()
+        // Only skip samples that the new packet overwrites. Clearing the queue
+        // here turns even a one-sample overflow into a long stretch of silence.
+        this.position = this.end + packet - capacity
       } else if (this.wait === 0) {
         // Once a second check the lowest fill just before a packet arrived.
         // Trim excess latency on steady streams and absorb clock drift without
@@ -35,11 +36,11 @@ class PCM extends AudioWorkletProcessor {
     }
   }
 
-  reset() {
+  reset(wait = reserve) {
     this.end = this.position = this.count = this.played = 0
     this.low = capacity
     this.rate = 1
-    this.wait = reserve
+    this.wait = wait
   }
 
   process(_, [[left, right]]) {
@@ -62,7 +63,9 @@ class PCM extends AudioWorkletProcessor {
       right[i] = gain * (s[a + 1] + fraction * (s[b + 1] - s[a + 1]))
       this.position += this.rate
       if (this.position >= this.end) {
-        this.reset()
+        // The delay that drained the queue already added buffering. Leave just
+        // enough margin for a little jitter when packets resume.
+        this.reset(48 * 8)
         break
       }
     }

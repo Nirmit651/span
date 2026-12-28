@@ -234,7 +234,7 @@ export function tabAudio(
   showChooser?: (tag: string) => void,
   minimize?: Route['minimize'],
 ) {
-  const packets = new AudioPackets()
+  const packets = new AudioPackets('tab')
   let started = false
   const close = tabBridge(
     __dirname,

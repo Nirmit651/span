@@ -8,17 +8,20 @@ export function audioMode(value: unknown): AudioMode {
   return value === 'application' || value === 'system' ? value : 'local'
 }
 
-// Accept up to 100 ms of delayed PCM plus the current 20 ms packet.
-const inFlight = 6
 export class AudioPackets {
   private pending = Buffer.alloc(0)
   private outstanding = 0
+  private readonly limit: number
+  constructor(source: 'app' | 'tab' = 'app') {
+    // Browser capture can deliver three packets together after a sender stall.
+    this.limit = source === 'tab' ? 8 : 6
+  }
   push(data: Buffer, send: (bytes: Buffer) => void) {
     const bytes = 3840
     const block = Buffer.concat([this.pending, data])
     const count = Math.floor(block.length / bytes)
     this.pending = block.subarray(count * bytes)
-    for (let i = Math.max(0, count - (inFlight - this.outstanding)); i < count; i++) {
+    for (let i = Math.max(0, count - (this.limit - this.outstanding)); i < count; i++) {
       this.outstanding++
       send(block.subarray(i * bytes, (i + 1) * bytes))
     }

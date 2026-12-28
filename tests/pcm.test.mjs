@@ -44,6 +44,7 @@ for (const [name, interval, burst, tab] of [
   ['a capture clock 0.1% slower', 960.96, 0],
   ['80 ms tab batches after 45 steady seconds on a fast clock', 959.04, 5, true],
   ['80 ms tab batches after 45 steady seconds on a slow clock', 960.96, 5, true],
+  ['a tab batch delayed by another 40 ms at capture', 960, 7, true],
 ]) {
   test('continuous stereo playback with ' + name, () => {
     const { send, render } = graph()
@@ -63,7 +64,7 @@ for (const [name, interval, burst, tab] of [
       const [l, r] = render()
       for (let i = 0; i < l.length; i++) {
         peak = Math.max(peak, Math.abs(l[i] - lastL), Math.abs(r[i] - lastR))
-        if (frame >= 4800) minimum = Math.min(minimum, l[i] ** 2 + r[i] ** 2)
+        if (frame >= 48 * (tab ? 135 : 100)) minimum = Math.min(minimum, l[i] ** 2 + r[i] ** 2)
         lastL = l[i]
         lastR = r[i]
       }

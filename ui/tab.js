@@ -51,7 +51,7 @@ function addRoute(id, label) {
     if (
       routes.has(id) &&
       socket.readyState === WebSocket.OPEN &&
-      socket.bufferedAmount < 6 * routes.size * frame.length
+      socket.bufferedAmount < 8 * routes.size * frame.length
     )
       socket.send(frame)
   }

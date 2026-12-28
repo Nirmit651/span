@@ -150,3 +150,14 @@ test('split native audio joins on stereo boundaries and slow renderers skip stal
   packets.push(Buffer.concat([chunk(8), chunk(9)]), send)
   assert.deepEqual(sent, [1, 2, 3, 4, 5, 6, 9].map(chunk))
 })
+
+test('a delayed five-packet send and three tab capture packets fit before the first ack', () => {
+  const packets = new AudioPackets('tab')
+  const sent = []
+  const push = (n) => packets.push(Buffer.alloc(3840, n), (data) => sent.push(data[0]))
+  for (let n = 1; n <= 9; n++) push(n)
+  assert.deepEqual(sent, [1, 2, 3, 4, 5, 6, 7, 8])
+  packets.ack()
+  push(10)
+  assert.equal(sent.at(-1), 10)
+})

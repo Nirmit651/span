@@ -1,8 +1,9 @@
 // Both capture paths deliver interleaved PCM16 at 48 kHz in 20 ms packets.
 // Pull on the audio clock so a late renderer tick doesn't split the waveform.
 const packet = 960
-const capacity = packet * 8
+const capacity = packet * 10
 const reserve = 48 * 92
+const tabReserve = 48 * 128
 const fade = 48 * 2
 
 class PCM extends AudioWorkletProcessor {
@@ -17,18 +18,18 @@ class PCM extends AudioWorkletProcessor {
         return this.reset()
       }
       const queued = this.end - this.position
-      if (queued + packet > capacity) {
+      if (queued + packet > this.limit) {
         // Only skip samples that the new packet overwrites. Clearing the queue
         // here turns even a one-sample overflow into a long stretch of silence.
-        this.position = this.end + packet - capacity
+        this.position = this.end + packet - this.limit
       } else if (this.wait === 0) {
         this.low = Math.min(this.low, queued)
         this.high = Math.max(this.high, queued)
         if (++this.count === 50) {
-          // Even after minutes of steady playback a tab can batch 80 ms.
+          // Capture jitter can coincide with a delayed batch from the panel.
           // Target the peak fill so a recurring delay doesn't compound it.
           const error = this.tab
-            ? Math.min(this.low - 48 * 8, this.high - 48 * 88)
+            ? Math.min(this.low - 48 * 8, this.high - tabReserve)
             : this.low - Math.max(48 * 8, Math.min(this.low, 48 * 32))
           this.rate = 1 + Math.max(-0.002, Math.min(0.002, error / 48000))
           this.low = capacity
@@ -38,11 +39,12 @@ class PCM extends AudioWorkletProcessor {
       }
       this.samples.set(data, 2 * (this.end % capacity))
       this.end += packet
-      this.wait = Math.min(this.wait, capacity - (this.end - this.position))
+      this.wait = Math.min(this.wait, this.limit - (this.end - this.position))
     }
   }
 
-  reset(wait = reserve) {
+  reset(wait = this.tab ? tabReserve : reserve) {
+    this.limit = this.tab ? capacity : packet * 8
     this.end = this.position = this.count = this.played = 0
     this.low = capacity
     this.high = 0

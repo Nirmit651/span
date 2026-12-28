@@ -66,7 +66,7 @@ app
       true,
     )
 
-    const packets = new AudioPackets()
+    const packets = new AudioPackets('tab')
     // Repeat an 80 ms main-thread delay without blocking the test runner.
     const burst = process.argv.includes('--burst')
     const pending: Buffer[] = []

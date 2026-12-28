@@ -327,15 +327,18 @@ async function checkWindowsPlacement(
     await motion(browser ? name + ' after picker share' : 'after drop')
     const corner = original?.getBounds()
     for (let round = 1; round <= 2; round++) {
-      if (round === 2) {
-        cover.setAlwaysOnTop(true)
-        cover.setFullScreen(true)
-      }
       cover.show()
       await until('other window focused', () => cover.isFocused())
-      if (round === 2) assert.ok(cover.isAlwaysOnTop() && cover.isFullScreen())
+      if (round === 2) {
+        // Changing the mode of a hidden window can lose its topmost state on show.
+        cover.setFullScreen(true)
+        await until('full screen', () => cover.isFullScreen())
+        cover.setAlwaysOnTop(true)
+        await until('topmost full screen', () => cover.isAlwaysOnTop() && cover.isFullScreen())
+      }
       await motion(round === 1 ? 'behind foreground app' : 'behind topmost full screen')
       assert.ok(cover.isFocused(), 'Cover lost focus')
+      if (round === 2) assert.ok(cover.isAlwaysOnTop() && cover.isFullScreen())
       if (original && corner)
         assert.ok(Math.abs(original.getBounds().x - corner.x) <= 1, 'Corner drifted')
       if (round === 2 && browser) {

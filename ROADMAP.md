@@ -18,9 +18,12 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] A loopback TLS relay discarded traffic in both directions, then refused the first retry. The peers reconnected without manual confirmation and only a fresh message arrived. Simulated suspend, locked resume, unlock and duplicate wake calls exercised the link layer separately.
 - [x] The physical pair stayed disconnected after manual Disconnect until Reconnect was selected. Both apps returned to Connected without another code.
 - [x] macOS recorded 23 seconds between entering sleep and waking from deep idle. The idle pair on `bffd1b13a` reconnected with zero windows and with desktop input, window dragging and clipboard off. A new Mac test-pattern share then reported H.264 at 1600 × 1080, 58 fps, 7 ms RTT and zero drops in one sender sample. Both apps stayed paired after cleanup.
-- [ ] Verify Windows sleeping, a full sleep cycle during an active cross-device share and an actual Wi-Fi outage. Check that sharing ends and grants stay off after recovery.
+- [x] During the Mac-to-Windows Wi-Fi interruption the user saw the Windows frame freeze and the original return to the Mac. The sound had stayed local throughout. The Mac subsequently had an established connection and no temporary screen. Windows showed Connected and no active share. Reconnect latency was not measured.
+- [ ] Repeat the Wi-Fi interruption with Windows sending. Sleep Windows and macOS separately during an active share. Confirm that the original returns, sharing and grants stay off after reconnect and a new share works.
 
 ## Up to five windows on one temporary display
+
+- [x] Mac Chrome playback fixture reproduced a stranded pointer without an input event. With the display guard, two entries returned automatically in 102 and 113 ms on the five-window run. A held press, click, hover and Space reached Chrome after the other viewers closed. The cursor was local at all 24 hover samples. Physical cross-device pointer retesting is pending.
 
 - [x] Mac loopback accepted five TLS-signaled WebRTC streams, rejected a sixth offer, replaced the third stream and ignored a stale stop.
 - [x] Five disposable Chrome videos moved together on one 1672 × 1206 point display at 2×. A simultaneous sample showed 29–30 fps per 1520 × 1000 viewer. Span’s summed Electron working sets were about 678 MB with one, 937 MB with two and 2311 MB with five. Both ends ran on the Mac. Chrome and WindowServer are outside that measurement. A second run returned the first of the final two windows and verified motion in the survivor. Viewer counters reached 57 fps with a 30 fps source, so repeated frames are included.

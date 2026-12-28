@@ -10,13 +10,22 @@ static id parked;
 static CGDirectDisplayID playback;
 static CGPoint pointerHome;
 static bool borrowedPointer;
-static void returnPointer(){
+static void returnPointer(bool hover=false){
     if(!borrowedPointer)return;
     borrowedPointer=false;
+    if(!playback||!spanPlaybackScreen(playback)||CGDisplayIsInMirrorSet(playback))return;
+    auto area=CGDisplayBounds(playback);
+    // WindowServer dispatches asynchronously. Return each hover before
+    // the next one can pin the local pointer to the hidden display.
     Position now;
-    if(playback&&spanPlaybackScreen(playback)&&cursor(now)&&
-       CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(now.x,now.y)))
-        CGWarpMouseCursorPosition(pointerHome);
+    for(int i=0;cursor(now);i++){
+        if(CGRectContainsPoint(area,CGPointMake(now.x,now.y))){
+            if(!NSEvent.pressedMouseButtons)CGWarpMouseCursorPosition(pointerHome);
+            return;
+        }
+        if(!hover||i>=10)return;
+        usleep(200);
+    }
 }
 static Box parkedBox;
 static bool pendingReturn;
@@ -513,6 +522,7 @@ bool post(CGEventRef e){
             pointerHome=CGPointMake(now.x,now.y);
         }
         CGEventPost(kCGSessionEventTap,e);
+        if(CGEventGetType(e)==kCGEventMouseMoved)returnPointer(true);
     }else if(parked){
         // An off-display point sent to the global event tap could be clamped
         // onto a different local app. Keep all events inside the chosen process.

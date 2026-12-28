@@ -62,11 +62,12 @@ export function testBrowser(name: string) {
     <video src="test.mp4" autoplay muted playsinline loop></video>
     <script>const video=document.querySelector('video')
     const label=location.hash?location.hash.slice(1)+' ${title.slice(5)}':'${title}'
-    let clicks=0, keys=0
+    let clicks=0, keys=0, moves=0
     function toggle(){if(video.paused)video.play();else video.pause()}
     function update(){document.title=label+' '+(video.paused?'Paused':'Playing')+' · Clicks '+clicks+' · Space '+keys}
     video.onpause=video.onplay=update
-    video.onclick=()=>{clicks++;toggle()}
+    video.onclick=()=>{clicks++;moves=0;toggle()}
+    video.onmousemove=e=>{if(!e.buttons&&clicks>=2&&++moves===5)document.title+=' Hover'}
     window.onkeydown=e=>{if(e.code==='Space'&&!e.repeat){e.preventDefault();keys++;toggle()}}
     </script>`,
   )

@@ -57,6 +57,37 @@ static void tick(){
         [[NSRunLoop currentRunLoop] runUntilDate:[NSDate dateWithTimeIntervalSinceNow:0.04]];
     }
 }
+// One cursor for all windows, including view-only shares. Never move a
+// pointer that's on a user's screen or interrupt a held drag.
+struct PlaybackPointer {
+    CGPoint home;
+    int hidden=0;
+    void check(const Layout& before,CGRect playback){
+        auto event=CGEventCreate(nullptr);
+        if(!event)return;
+        auto p=CGEventGetLocation(event);
+        CFRelease(event);
+        if(!CGRectContainsPoint(playback,p)){
+            hidden=0;
+            for(auto [id,rect]:before){
+                if(!CGRectContainsPoint(rect,p))continue;
+                // Leave room to move away from the shared corner.
+                auto safe=CGRectInset(rect,8,8);
+                if(!CGRectIsEmpty(safe))
+                    home=CGPointMake(std::clamp(p.x,CGRectGetMinX(safe),CGRectGetMaxX(safe)),
+                                     std::clamp(p.y,CGRectGetMinY(safe),CGRectGetMaxY(safe)));
+                break;
+            }
+            return;
+        }
+        if(NSEvent.pressedMouseButtons){hidden=0;return;}
+        // Give a click time to finish. Retry if a late event moves it back.
+        if(++hidden>=3){
+            CGWarpMouseCursorPosition(home);
+            hidden=0;
+        }
+    }
+};
 static int serve(){
     if(!classesAvailable()||!NSScreen.screensHaveSeparateSpaces)return 2;
     auto before=screens();
@@ -67,6 +98,8 @@ static int serve(){
         if(CGRectGetMaxX(rect)>CGRectGetMaxX(right))right=rect;
     }
     auto main=CGDisplayBounds(CGMainDisplayID());
+    PlaybackPointer pointer{CGPointMake(CGRectGetMidX(main),CGRectGetMidY(main))};
+    pointer.check(before,CGRectZero);
     // One screen, independent of the stream count. Allow room for four
     // 32-point offsets plus menu and Dock clearance.
     unsigned w=std::clamp<unsigned>(main.size.width+160,1280,2432);
@@ -114,6 +147,7 @@ static int serve(){
     for(;;){
         if(poll(&pipe,1,0)!=0)return 0;
         if(!ready())return 8;
+        pointer.check(before,CGRectMake(x,y,w,h));
         tick();
     }
 }

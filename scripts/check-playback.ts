@@ -134,6 +134,30 @@ export async function checkPlayback(
     if (original) assert.equal(screen.getDisplayMatching(original.getBounds()).id, owned.id)
     console.log('Temporary screen', owned.bounds, owned.scaleFactor)
     await sample('Extended')
+    const pointerTest = process.argv.includes('--pointer')
+    const hidden = () =>
+      screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id === owned.id
+    if (pointerTest) {
+      const home = screen.getCursorScreenPoint()
+      assert.ok(!hidden())
+      try {
+        for (const offset of [2, 300]) {
+          await wait(150)
+          const start = Date.now()
+          // Enter without a viewer event. No input helper has borrowed the cursor.
+          control.warp({ x: owned.bounds.x + offset, y: owned.bounds.y + offset })
+          while (!hidden() && Date.now() - start < 300) await wait(5)
+          assert.ok(hidden(), 'Could not reproduce entry into the temporary display')
+          while (hidden() && Date.now() - start < 800) await wait(10)
+          assert.ok(!hidden(), 'Pointer stranded on temporary display')
+          const p = screen.getCursorScreenPoint()
+          assert.ok(Math.hypot(home.x - p.x, home.y - p.y) <= 16, 'Lost original pointer position')
+          console.log('Pointer returned without a click after', Date.now() - start, 'ms')
+        }
+      } finally {
+        if (hidden()) control.warp(home)
+      }
+    }
     if (process.argv.includes('--two')) {
       assert.ok(other && auto && name !== 'webkit')
       console.log('One stream, local sender and receiver', resources())
@@ -368,8 +392,16 @@ export async function checkPlayback(
     const previousClicks = process.argv.includes('--five') ? 2 : 0
     for (const clicks of [1, 2]) {
       await readStatus()
-      for (const type of ['down', 'up'] as const)
-        control.input({ type, x: 0.5, y: 0.33, button: 0 })
+      const click = { x: 0.5, y: 0.33, button: 0 }
+      control.input({ type: 'down', ...click })
+      try {
+        if (pointerTest && clicks === 2) {
+          await wait(550)
+          assert.ok(hidden(), 'Pointer returned mid-press')
+        }
+      } finally {
+        control.input({ type: 'up', ...click })
+      }
       await wait(1000)
       const result = await readStatus()
       console.log('Browser response', result)
@@ -380,12 +412,20 @@ export async function checkPlayback(
           (clicks + previousClicks) +
           ' · Space 0',
       )
-      assert.notEqual(
-        screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).id,
-        owned.id,
-        'Mouse left on temporary display',
-      )
+      assert.ok(!hidden(), 'Mouse left on temporary display')
       if (original) assert.equal(screen.getDisplayMatching(original.getBounds()).id, owned.id)
+    }
+    if (pointerTest && name === 'chrome') {
+      let stolen = 0
+      for (let i = 0; i < 24; i++) {
+        control.input({ type: 'move', x: 0.35 + i * 0.01, y: 0.5, button: 0 })
+        await wait(20)
+        if (hidden()) stolen++
+      }
+      const row = (await sources()).find((s) => s.id === source.id)
+      assert.ok(row?.name.includes('Hover'), 'Chrome did not receive hover')
+      assert.equal(stolen, 0, 'Hover took the Mac pointer')
+      console.log('Chrome received hover while the pointer stayed local')
     }
     for (const down of [true, false]) control.input({ type: 'key', code: 'Space', down })
     await wait(1000)

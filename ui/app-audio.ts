@@ -5,56 +5,33 @@ export async function appTrack() {
     sinkId: { type: 'none' },
   } as AudioContextOptions)
   try {
+    await context.audioWorklet.addModule('pcm.js')
     await context.resume()
+    const input = new AudioWorkletNode(context, 'pcm', {
+      numberOfInputs: 0,
+      outputChannelCount: [2],
+    })
+    const out = context.createMediaStreamDestination()
+    input.connect(out)
+    const track = out.stream.getAudioTracks()[0]
+    return {
+      track,
+      write(bytes: Uint8Array) {
+        if (bytes.byteLength !== 3840 || context.state !== 'running') return
+        const samples = new Int16Array(bytes.buffer, bytes.byteOffset, 1920)
+        input.port.postMessage(samples)
+        return samples.some((s) => Math.abs(s) >= 33)
+      },
+      clear: () => input.port.postMessage(null),
+      close() {
+        input.port.close()
+        track.stop()
+        void context.close()
+      },
+    }
   } catch (e) {
     void context.close()
     throw e
-  }
-  const out = context.createMediaStreamDestination()
-  // Sparse loopback packets otherwise leave holes in the RTP clock after silence.
-  const silence = context.createConstantSource()
-  silence.offset.value = 0
-  silence.connect(out)
-  silence.start()
-  let input = context.createGain()
-  input.connect(out)
-  let next = 0
-  function write(bytes: Uint8Array) {
-    if (bytes.byteLength !== 3840 || context.state !== 'running') return
-    const now = context.currentTime
-    if (next > now + 0.06) return
-    const frame = context.createBuffer(2, 960, 48000)
-    const pcm = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-    let signal = false
-    for (let i = 0; i < 2; i++) {
-      const samples = frame.getChannelData(i)
-      for (let j = 0; j < samples.length; j++) {
-        samples[j] = pcm.getInt16(4 * j + i * 2, true) / 32768
-        if (Math.abs(samples[j]) >= 0.001) signal = true
-      }
-    }
-    const source = context.createBufferSource()
-    source.buffer = frame
-    source.connect(input)
-    if (next < now) next = now + 0.012
-    source.start(next)
-    next += 0.02
-    return signal
-  }
-  const track = out.stream.getAudioTracks()[0]
-  return {
-    track,
-    write,
-    clear() {
-      input.disconnect()
-      input = context.createGain()
-      input.connect(out)
-      next = 0
-    },
-    close: () => {
-      track.stop()
-      void context.close()
-    },
   }
 }
 
@@ -75,6 +52,7 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
     async set(version: number, enabled: boolean) {
       if (version <= current) return false
       current = version
+      if (active) pipe?.clear()
       active = false
       lastPacket = lastSignal = -Infinity
       late = 0
@@ -82,7 +60,6 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
       // and reattaching made Chromium buffer progressively more video.
       if (pipe) {
         pipe.track.enabled = enabled
-        if (!enabled) pipe.clear()
         active = enabled
         return active
       }

@@ -66,6 +66,7 @@ const appFiles = [
   'tab.html',
   'tab.js',
   'stereo.js',
+  'pcm.js',
   'style.css',
   'ridge.svg',
   'tide.svg',

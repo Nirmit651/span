@@ -1,0 +1,72 @@
+// Both capture paths deliver interleaved PCM16 at 48 kHz in 20 ms packets.
+// Pull on the audio clock so a late renderer tick doesn't split the waveform.
+const packet = 960
+const capacity = packet * 6
+const reserve = 48 * 64
+const fade = 48 * 2
+
+class PCM extends AudioWorkletProcessor {
+  samples = new Int16Array(2 * capacity)
+
+  constructor() {
+    super()
+    this.reset()
+    this.port.onmessage = ({ data }) => {
+      if (data === null) return this.reset()
+      const queued = this.end - this.position
+      if (queued + packet > capacity) {
+        // A longer stall has made the oldest samples stale. Restart at the live edge.
+        this.reset()
+      } else if (this.wait === 0) {
+        // Once a second check the lowest fill just before a packet arrived.
+        // Trim excess latency on steady streams and absorb clock drift without
+        // jumping a whole packet. Leave 8–32 ms beyond the observed jitter.
+        this.low = Math.min(this.low, queued)
+        if (++this.count === 50) {
+          const error = this.low - Math.max(48 * 8, Math.min(this.low, 48 * 32))
+          this.rate = 1 + Math.max(-0.002, Math.min(0.002, error / 48000))
+          this.low = capacity
+          this.count = 0
+        }
+      }
+      this.samples.set(data, 2 * (this.end % capacity))
+      this.end += packet
+      this.wait = Math.min(this.wait, capacity - (this.end - this.position))
+    }
+  }
+
+  reset() {
+    this.end = this.position = this.count = this.played = 0
+    this.low = capacity
+    this.rate = 1
+    this.wait = reserve
+  }
+
+  process(_, [[left, right]]) {
+    // Empty output is silence. Keep the RTP clock running across quiet intervals.
+    if (!this.end) return true
+    const start = Math.min(this.wait, left.length)
+    this.wait -= start
+    for (let i = start; i < left.length; i++) {
+      const remaining = this.end - this.position
+      const frame = Math.floor(this.position)
+      const fraction = this.position - frame
+      const a = 2 * (frame % capacity)
+      const b = frame + 1 < this.end ? (a + 2) % this.samples.length : a
+      const s = this.samples
+      // The browser can send silence before attaching a tab mid-waveform.
+      // Fade the first audible samples, never the joins between packets.
+      if (this.played || s[a] || s[a + 1]) this.played++
+      const gain = Math.min(1, this.played / fade, remaining / fade) / 32768
+      left[i] = gain * (s[a] + fraction * (s[b] - s[a]))
+      right[i] = gain * (s[a + 1] + fraction * (s[b + 1] - s[a + 1]))
+      this.position += this.rate
+      if (this.position >= this.end) {
+        this.reset()
+        break
+      }
+    }
+    return true
+  }
+}
+registerProcessor('pcm', PCM)

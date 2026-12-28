@@ -8,8 +8,9 @@ export function audioMode(value: unknown): AudioMode {
   return value === 'application' || value === 'system' ? value : 'local'
 }
 
-// PCM16 stereo. Keep at most two 20 ms packets outstanding in Electron's IPC queue.
+// PCM16 stereo. A 60 ms stall can deliver three delayed packets plus the current one.
 // A stalled renderer must not build up seconds of audio behind the picture.
+const inFlight = 4
 export class AudioPackets {
   private pending = Buffer.alloc(0)
   private outstanding = 0
@@ -18,7 +19,7 @@ export class AudioPackets {
     const block = Buffer.concat([this.pending, data])
     const count = Math.floor(block.length / bytes)
     this.pending = block.subarray(count * bytes)
-    for (let i = Math.max(0, count - (2 - this.outstanding)); i < count; i++) {
+    for (let i = Math.max(0, count - (inFlight - this.outstanding)); i < count; i++) {
       this.outstanding++
       send(block.subarray(i * bytes, (i + 1) * bytes))
     }

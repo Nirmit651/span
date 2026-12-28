@@ -37,6 +37,7 @@ for (const file of [
   'tab.html',
   'tab.js',
   'stereo.js',
+  'pcm.js',
   'ridge.svg',
   'tide.svg',
 ])

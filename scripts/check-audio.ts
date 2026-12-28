@@ -10,23 +10,25 @@ if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
 app
   .whenReady()
   .then(async () => {
-    const hidden = (sender = false) =>
+    const hidden = (role: 'sender' | 'panel' | 'source') =>
       new BrowserWindow({
         show: false,
+        paintWhenInitiallyHidden: role !== 'panel',
         focusable: false,
         webPreferences: {
-          backgroundThrottling: !sender,
+          backgroundThrottling: role !== 'sender',
           sandbox: true,
-          preload: sender ? join(__dirname, 'preload.cjs') : undefined,
+          preload: role === 'sender' ? join(__dirname, 'preload.cjs') : undefined,
         },
       }).webContents
-    const sender = hidden(true)
-    const panel = hidden()
+    const sender = hidden('sender')
+    const panel = hidden('panel')
     await sender.loadFile(join(__dirname, 'media.html'))
     // Inspect the generated track directly. A second worklet would change the graph's clock.
     await sender.executeJavaScript(
       `(async()=>{
     const pipe = await (${appTrack.toString()})()
+    pipe.clear(true)
     const reader = new MediaStreamTrackProcessor({track:pipe.track,maxBufferSize:32}).readable.getReader()
     const stats=window.stats={writes:0, rejected:0, samples:0, gaps:0, silentMs:0, jumps:0, maxArrivalMs:0}
     let at,previous=0,zero=0,started=false
@@ -113,55 +115,102 @@ app
     await panel.loadURL(address)
     while (!(await panel.executeJavaScript("!!document.querySelector('button')"))) await wait(50)
 
-    const source = hidden()
-    await source.loadURL('about:blank')
-    panel.session.setDisplayMediaRequestHandler((req, cb) => {
-      if (req.frame !== panel.mainFrame) return cb(null)
-      cb({ audio: source.mainFrame, video: source.mainFrame, enableLocalEcho: false })
-    })
-    // Select only the disposable test frame. Wait for the real panel to confirm
-    // tab capture and local suppression before generating any sound.
-    await panel.executeJavaScript(
-      `(async()=>{
-      const get=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices)
-      navigator.mediaDevices.getDisplayMedia=async options=>{
-        const stream=await get(options)
-        window.sampleRate=stream.getAudioTracks()[0]?.getSettings().sampleRate
-        return stream
+    const uneven = process.argv.includes('--capture-burst')
+    const source = uneven ? undefined : hidden('source')
+    if (!source) {
+      await panel.executeJavaScript(
+        `(async()=>{
+          const audio=new MediaStreamTrackGenerator({kind:'audio'})
+          const video=document.createElement('canvas').captureStream(1).getVideoTracks()[0]
+          audio.getSettings=()=>({suppressLocalAudioPlayback:true,sampleRate:48000,channelCount:2})
+          video.getSettings=()=>({displaySurface:'browser'})
+          navigator.mediaDevices.getDisplayMedia=async()=>new MediaStream([audio,video])
+          document.querySelector('button').click()
+          const writer=audio.writable.getWriter()
+          let n=0
+          window.deliver=async end=>{
+            while (n<end) {
+              const data=new Int16Array(960)
+              for (let i=0;i<480;i++) {
+                const sample=n*480+i
+                const gain=Math.min(1,Math.max(0,(sample-24000)/960))
+                data[2*i]=data[2*i+1]=Math.round(8000*gain*Math.sin(2*Math.PI*443*sample/48000))
+              }
+              await writer.write(new AudioData({format:'s16',sampleRate:48000,
+                numberOfChannels:2,numberOfFrames:480,timestamp:n*10000,data}))
+              n++
+            }
+          }
+        })()`,
+        true,
+      )
+    } else {
+      await source.loadURL('about:blank')
+      panel.session.setDisplayMediaRequestHandler((req, cb) => {
+        if (req.frame !== panel.mainFrame) return cb(null)
+        cb({ audio: source.mainFrame, video: source.mainFrame, enableLocalEcho: false })
+      })
+      // Select only the disposable test frame. Wait for the real panel to confirm
+      // tab capture and local suppression before generating any sound.
+      await panel.executeJavaScript(
+        `(async()=>{
+          const get=navigator.mediaDevices.getDisplayMedia.bind(navigator.mediaDevices)
+          navigator.mediaDevices.getDisplayMedia=async options=>{
+            const stream=await get(options)
+            const {sampleRate,channelCount}=stream.getAudioTracks()[0].getSettings()
+            window.capture={sampleRate,channelCount,visibility:document.visibilityState}
+            return stream
+          }
+          document.querySelector('button').click()
+        })()`,
+        true,
+      )
+      while (!received) await wait(20)
+      console.log('Captured tab', await panel.executeJavaScript('window.capture'))
+      if (burst) {
+        // The tab must keep supplying silence past the bridge's six-second timeout.
+        await wait(6500)
+        if (performance.now() - at > 200) throw Error('Silent capture stalled')
       }
-      document.querySelector('button').click()
-    })()`,
-      true,
-    )
-    while (!received) await wait(20)
-    console.log('Captured tab sample rate', await panel.executeJavaScript('window.sampleRate'))
-    await source.executeJavaScript(
-      `(async()=>{
-      const context=window.source=new AudioContext({sampleRate:48000})
-      await context.resume()
-      const tone=context.createOscillator(),gain=context.createGain()
-      gain.gain.value=0
-      gain.gain.setValueAtTime(0,context.currentTime+.1)
-      gain.gain.linearRampToValueAtTime(.25,context.currentTime+.12)
-      tone.frequency.value=443
-      tone.connect(gain).connect(context.destination)
-      tone.start()
-      tone.stop(context.currentTime+16.5)
-    })()`,
-      true,
-    )
+      await source.executeJavaScript(
+        `(async()=>{
+          const context=window.source=new AudioContext({sampleRate:48000})
+          await context.resume()
+          const tone=context.createOscillator(),gain=context.createGain()
+          gain.gain.value=0
+          gain.gain.setValueAtTime(0,context.currentTime+.1)
+          gain.gain.linearRampToValueAtTime(.25,context.currentTime+.12)
+          tone.frequency.value=443
+          tone.connect(gain).connect(context.destination)
+          tone.start()
+          tone.stop(context.currentTime+16.5)
+        })()`,
+        true,
+      )
+    }
+    const clock = performance.now()
     let output
     for (let i = 0; i < 4; i++) {
-      await wait(4000)
+      if (uneven) {
+        // Deliver 10 ms capture blocks in order. After warm-up delay six of
+        // them together every 400 ms, upstream of any Web Audio processing.
+        for (let n = 400 * i + 1; n <= 400 * (i + 1); n++) {
+          if (n > 400 && n % 40 >= 34) continue
+          await wait(Math.max(0, clock + n * 10 - performance.now()))
+          await panel.executeJavaScript('deliver(' + n + ')')
+        }
+        if (i === 3) await wait(40)
+      } else await wait(4000)
       output = await sender.executeJavaScript('window.stats')
       console.log(JSON.stringify({ received, sent, quiet, maxGapMs, jumps, output }))
     }
-    source.close()
+    source?.close()
     close()
     app.exit(
       output.samples > 680000 &&
         !output.error &&
         !output.rejected &&
+        (!uneven || (received === 800 && !quiet && !jumps)) &&
         output.gaps === 0 &&
         output.jumps === 0 &&
         sent + pending.length === received

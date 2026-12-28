@@ -326,15 +326,19 @@ async function checkWindowsPlacement(
     initial!.wc.send('update', 'verifyPattern')
     await motion(browser ? name + ' after picker share' : 'after drop')
     const corner = original?.getBounds()
+    cover.show()
+    await until('other window focused', () => cover.isFocused())
     for (let round = 1; round <= 2; round++) {
-      cover.show()
-      await until('other window focused', () => cover.isFocused())
       if (round === 2) {
-        // Changing the mode of a hidden window can lose its topmost state on show.
+        // Keep focus through the transition. Windows can clear the topmost
+        // flag while entering full screen, so check it on a later tick.
         cover.setFullScreen(true)
-        await until('full screen', () => cover.isFullScreen())
-        cover.setAlwaysOnTop(true)
-        await until('topmost full screen', () => cover.isAlwaysOnTop() && cover.isFullScreen())
+        await until('topmost full screen', () => {
+          if (!cover.isFullScreen()) return false
+          if (cover.isAlwaysOnTop()) return true
+          cover.setAlwaysOnTop(true)
+          return false
+        })
       }
       await motion(round === 1 ? 'behind foreground app' : 'behind topmost full screen')
       assert.ok(cover.isFocused(), 'Cover lost focus')
@@ -347,11 +351,11 @@ async function checkWindowsPlacement(
         await until('browser restored', () => !sender.snapshot().sourceHidden)
         await motion('browser after minimize under full screen')
         assert.equal(viewer.video, initial)
+        assert.ok(cover.isAlwaysOnTop() && cover.isFullScreen())
         assert.ok(cover.isFocused(), 'Minimize recovery stole focus')
       }
-      if (round === 1) cover.hide()
-      else cover.destroy()
     }
+    cover.destroy()
     if (!original) {
       viewer.finish()
       await until('browser returned', () => !sender.video && !sender.control.parked)

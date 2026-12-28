@@ -6,16 +6,18 @@ import { runInNewContext } from 'node:vm'
 // Drive the actual worklet with an independent packet clock, without speakers.
 function graph() {
   let node
+  const events = []
   runInNewContext(readFileSync(new URL('../ui/pcm.js', import.meta.url), 'utf8'), {
     Math,
     AudioWorkletProcessor: class {
-      port = {}
+      port = { postMessage: (event) => events.push(event) }
     },
     registerProcessor: (_, Processor) => (node = new Processor()),
   })
   const left = new Float32Array(128)
   const right = new Float32Array(128)
   return {
+    events,
     send: (data) => node.port.onmessage({ data }),
     render() {
       left.fill(0)
@@ -73,7 +75,7 @@ for (const [name, interval, burst] of [
 }
 
 test('a stop flushes pending sound and a single packet plays and fades to silence', () => {
-  const { send, render } = graph()
+  const { send, render, events } = graph()
   send(tones[0])
   send(null)
   for (let i = 0; i < 40; i++) assert.ok(render().every((channel) => channel.every((v) => !v)))
@@ -83,6 +85,7 @@ test('a stop flushes pending sound and a single packet plays and fades to silenc
   assert.ok(Math.max(...wave) > 0.47)
   assert.ok(wave.every((v, i) => Math.abs(v - (wave[i - 1] || 0)) < 0.04))
   assert.ok(wave.slice(-128).every((v) => !v))
+  assert.deepEqual(events, ['drained'])
   // A late packet after a drain must not incur the full startup delay again.
   send(tones[0])
   assert.ok(Array.from({ length: 5 }, () => render()[0].some(Boolean)).some(Boolean))

@@ -63,6 +63,7 @@ class PCM extends AudioWorkletProcessor {
       right[i] = gain * (s[a + 1] + fraction * (s[b + 1] - s[a + 1]))
       this.position += this.rate
       if (this.position >= this.end) {
+        this.port.postMessage('drained')
         // The delay that drained the queue already added buffering. Leave just
         // enough margin for a little jitter when packets resume.
         this.reset(48 * 8)

@@ -14,15 +14,23 @@ export async function appTrack() {
     const out = context.createMediaStreamDestination()
     input.connect(out)
     const track = out.stream.getAudioTracks()[0]
+    let drains = 0
+    input.port.onmessage = () => drains++
     return {
       track,
+      get drains() {
+        return drains
+      },
       write(bytes: Uint8Array) {
         if (bytes.byteLength !== 3840 || context.state !== 'running') return
         const samples = new Int16Array(bytes.buffer, bytes.byteOffset, 1920)
         input.port.postMessage(samples)
         return samples.some((s) => Math.abs(s) >= 33)
       },
-      clear: () => input.port.postMessage(null),
+      clear() {
+        drains = 0
+        input.port.postMessage(null)
+      },
       close() {
         input.port.close()
         track.stop()
@@ -96,7 +104,7 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
       if (signal) lastSignal = lastPacket
     },
     diagnostics() {
-      if (!active) return
+      if (!active || !pipe) return
       const now = performance.now()
       const sound =
         now - lastSignal < 2500
@@ -104,7 +112,7 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
           : now - lastPacket < 2500
             ? 'quiet'
             : 'no recent samples'
-      return { sound, late }
+      return { sound, late, drains: pipe.drains }
     },
     close() {
       current = Infinity

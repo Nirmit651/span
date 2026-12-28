@@ -162,7 +162,8 @@ app
       output.samples > 680000 &&
         !output.error &&
         !output.rejected &&
-        output.silentMs < 40 &&
+        output.gaps === 0 &&
+        output.jumps === 0 &&
         sent + pending.length === received
         ? 0
         : 1,

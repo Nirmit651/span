@@ -342,6 +342,7 @@ setInterval(async () => {
   if (appSound) {
     metric.appSound = appSound.sound
     metric.lateAudioPackets = appSound.late
+    metric.audioDrains = appSound.drains
   }
   if (generated) metric.generated = generated
   // In the disposable test only, locate the moving green stripe in decoded pixels.
@@ -388,6 +389,8 @@ setInterval(async () => {
           } else if (!message && performance.now() - lastSignal > 6000) notice(quiet)
         }
         lastAudioPackets = r.packetsReceived
+        if (Number.isFinite(r.concealmentEvents)) metric.audioConcealments = r.concealmentEvents
+        if (Number.isFinite(r.packetsLost)) metric.audioLost = r.packetsLost
         const { buffer } = audioTimes(r)
         if (buffer !== undefined) metric.audioBufferMs = buffer
       }

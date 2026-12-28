@@ -23,6 +23,9 @@ test('secure profile ignores superseded writes, times out safely and forgets pen
   jobs[0](Buffer.from('stale'))
   await old
   assert.deepEqual(await p.load(), { stored: 'sealed' })
+  const locked = profile(path, { ...storage, decryptStringAsync: () => new Promise(() => {}) }, 10)
+  await assert.rejects(locked.load(), /unavailable/)
+  assert.deepEqual(await p.load(), { stored: 'sealed' })
   await assert.rejects(profile(path, storage, 10).save('timeout'), /unavailable/)
   jobs[2](Buffer.from('late'))
   assert.equal(readFileSync(path, 'utf8'), 'sealed')

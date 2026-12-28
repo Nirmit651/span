@@ -17,18 +17,22 @@ async function bounded<T>(operation: Promise<T>, ms: number) {
 export function profile(
   path: string,
   storage: Pick<SafeStorage, 'encryptStringAsync' | 'decryptStringAsync'>,
-  timeout = 20000,
+  timeout?: number,
 ) {
   let revision = 0
   return {
     async load() {
       if (!existsSync(path)) return
-      const result = await bounded(storage.decryptStringAsync(readFileSync(path)), timeout)
+      // A replaced Mac build can prompt for Keychain approval at launch.
+      const result = await bounded(
+        storage.decryptStringAsync(readFileSync(path)),
+        timeout ?? (process.platform === 'darwin' ? 120000 : 20000),
+      )
       return JSON.parse(result.result)
     },
     async save(data: string) {
       const current = ++revision
-      const encrypted = await bounded(storage.encryptStringAsync(data), timeout)
+      const encrypted = await bounded(storage.encryptStringAsync(data), timeout ?? 20000)
       // A slower write must never restore an old pairing after Forget.
       if (current !== revision) return
       writeFileSync(path + '.new', encrypted, { mode: 0o600 })

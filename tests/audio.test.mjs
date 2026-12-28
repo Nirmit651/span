@@ -31,7 +31,7 @@ test('a timing flash cannot send the tail of a tone when enabled halfway through
 
 function audioFixture(t) {
   const track = { enabled: true }
-  const pipe = { track, write: t.mock.fn(), clear: t.mock.fn(), close: t.mock.fn() }
+  const pipe = { track, drains: 0, write: t.mock.fn(), clear: t.mock.fn(), close: t.mock.fn() }
   const sender = { replaceTrack: t.mock.fn(async () => {}) }
   return { pipe, sender }
 }
@@ -49,7 +49,7 @@ test('app sound diagnostics distinguish quiet, stale, active and stopped audio',
   now = 110
   audio.write(1, [1], 0)
   assert.equal(pipe.write.mock.callCount(), 0)
-  assert.deepEqual(audio.diagnostics(), { sound: 'no recent samples', late: 1 })
+  assert.deepEqual(audio.diagnostics(), { sound: 'no recent samples', late: 1, drains: 0 })
   audio.write(1, [0], 100)
   assert.equal(audio.diagnostics().sound, 'quiet')
   audio.write(1, [1], 100)
@@ -59,7 +59,7 @@ test('app sound diagnostics distinguish quiet, stale, active and stopped audio',
   await audio.set(2, false)
   assert.equal(audio.diagnostics(), undefined)
   await audio.set(3, true)
-  assert.deepEqual(audio.diagnostics(), { sound: 'no recent samples', late: 0 })
+  assert.deepEqual(audio.diagnostics(), { sound: 'no recent samples', late: 0, drains: 0 })
   audio.close()
   assert.equal(audio.diagnostics(), undefined)
 })

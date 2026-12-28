@@ -624,6 +624,7 @@ listen((op, s) => {
             ' dropped · ' +
             s.engine +
             (s.appSound ? ' · App sound · ' + s.appSound : '') +
+            (s.audioDrains !== undefined ? ' · Audio queue drains ' + s.audioDrains : '') +
             (s.lateAudioPackets ? ' · ' + s.lateAudioPackets + ' late audio packets skipped' : '') +
             (s.freezes
               ? ' · ' +
@@ -636,6 +637,10 @@ listen((op, s) => {
               : '') +
             (s.videoBufferMs !== undefined ? ' · ' + s.videoBufferMs + ' ms video buffer' : '') +
             (s.audioBufferMs !== undefined ? ' · ' + s.audioBufferMs + ' ms audio buffer' : '') +
+            (s.audioConcealments !== undefined
+              ? ' · ' + s.audioConcealments + ' audio gaps concealed'
+              : '') +
+            (s.audioLost ? ' · ' + s.audioLost + ' audio packets lost' : '') +
             (s.videoJitterMs !== undefined ? ' · ' + s.videoJitterMs + ' ms video jitter' : '')
           : ''),
     )

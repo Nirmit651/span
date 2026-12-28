@@ -110,8 +110,11 @@ if ($CheckParking) {
     $pipe.WriteLine('unpark')
     Expect-Line 'unparked'
     Wait-ForForm { $form.Bounds -eq $initialBounds } 'restore after click'
+    $form.WindowState = 'Minimized'
+    Wait-ForForm { $form.WindowState -eq 'Minimized' } 'minimize before placement'
     $pipe.WriteLine('park')
     Expect-Line 'parked'
+    Wait-ForForm { $form.WindowState -eq 'Normal' -and $form.Bounds -eq $corner } 'park after early minimize'
     $form.WindowState = 'Minimized'
     Wait-ForForm { $form.WindowState -eq 'Minimized' } 'minimizing before EOF'
     $pipe.Close()

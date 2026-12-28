@@ -132,7 +132,7 @@ void unpark(){
 }
 bool park(int slot){
     HWND w=handle();
-    if(!w||parked.window||!buttons.empty()||!keys.empty()||IsIconic(w)||
+    if(!selected.valid()||parked.window||!buttons.empty()||!keys.empty()||
        !IsWindowVisible(w)||GetAncestor(w,GA_ROOT)!=w||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION))
         return false;
     MONITORINFO m={sizeof(MONITORINFO)};
@@ -140,6 +140,11 @@ bool park(int slot){
     // Avoid placing most of the window on a second display or changing its DPI.
     if(m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
         return false;
+    if(IsIconic(w)){
+        if(!ShowWindowAsync(w,SW_SHOWNOACTIVATE))return false;
+        for(int i=0;i<60&&selected.valid()&&IsIconic(w);i++)Sleep(5);
+    }
+    if(std::strcmp(sourceState(),"visible"))return false;
     Parking saved={selected};
     saved.placement.length=sizeof(WINDOWPLACEMENT);
     if(!saved.valid()||!GetWindowRect(w,&saved.home)||!GetWindowPlacement(w,&saved.placement))return false;

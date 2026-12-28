@@ -72,7 +72,7 @@ async function checkShortcut() {
     assert.deepEqual(delivered, selection)
     console.log('Verified a Windows shortcut delivered both files to the running instance')
   } finally {
-    rmSync(dir, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5 })
   }
 }
 function fail(reason: unknown) {
@@ -206,6 +206,16 @@ async function checkGrants(link: Link) {
         control.sourceStatus(1, 'visible')
         assert.ok(s.video && !s.snapshot().sourceHidden)
       }
+      s.finish(false)
+    }
+    if (!mac) {
+      writes.length = 0
+      s.share(source, {}, undefined, 'aside')
+      control.sourceStatus(1, 'hidden')
+      assert.ok(writes.includes('park'))
+      control.sourceStatus(1, 'visible')
+      s.receive('presented', { token: s.token })
+      assert.equal(writes.filter((w) => w === 'park').length, 1)
       s.finish(false)
     }
   }
@@ -393,7 +403,9 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
-    if (process.platform === 'win32') await checkShortcut()
+    // Starting a second app from Explorer can change focus during the playback fixture.
+    if (process.platform === 'win32' && !process.argv.includes('--windows-playback'))
+      await checkShortcut()
     if (process.argv.includes('--shortcut-only')) return app.exit(0)
     const count =
       process.argv.includes('--playback-display') && !process.argv.includes('--five') ? 2 : 5

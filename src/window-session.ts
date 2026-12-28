@@ -55,6 +55,13 @@ export function windowSession(
   const parkCommand = slot ? 'park' + (slot + 1) : 'park'
   let arrival: number | undefined
   let parkOnDisplay = false
+  function moveAside() {
+    if (!parkOnDisplay) return
+    parkOnDisplay = false
+    // A second Windows helper may still be starting. Queue behind its target command.
+    if ((mac ? control.available : !control.failed) && !resizeWindow && !control.playback.phase)
+      control.write(parkCommand)
+  }
   let token = '',
     status = '',
     metrics = {},
@@ -247,7 +254,11 @@ export function windowSession(
         captureEnded = false
         if (sourceHidden === hidden) return
         sourceHidden = hidden
-        if (hidden) control.write('reset')
+        if (hidden) {
+          control.write('reset')
+          // Minimizing immediately after Share can prevent the first frame acknowledgement.
+          if (!mac) moveAside()
+        }
         current.wc.send('update', 'refreshCapture', !hidden)
         announceControl()
         link.send('sourceHidden', { token, value: hidden })
@@ -391,10 +402,7 @@ export function windowSession(
       video.wc.send('update', 'tabSound', data.tab === true)
       video.wc.send('update', 'soundActive', d)
     }
-    if (op === 'presented' && video.sender && parkOnDisplay) {
-      parkOnDisplay = false
-      if (!control.failed && !resizeWindow && !control.playback.phase) control.write(parkCommand)
-    }
+    if (op === 'presented' && video.sender) moveAside()
     if (op === 'access' && !video.sender && typeof d === 'boolean') {
       remoteInput = d
       video.wc.send('update', 'access', d)

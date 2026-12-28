@@ -68,6 +68,10 @@ jobs:
         if: runner.os == 'Windows'
         run: npm run check:windows -- --windows-playback
         timeout-minutes: 3
+      - name: Keep a disposable Chrome video playing under a full-screen app
+        if: runner.os == 'Windows'
+        run: npm run check:windows -- --windows-playback --browser=chrome
+        timeout-minutes: 3
       - name: Move through the desktop controller without clicking
         timeout-minutes: 1
         env:

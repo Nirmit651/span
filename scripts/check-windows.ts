@@ -469,8 +469,11 @@ app
       panel('fixture', { width: 680, height: 440 }),
       ...Array.from({ length: count - 2 }, () => panel('fixture', { width: 380, height: 300 })),
     ]
-    for (const [i, w] of windows.entries())
+    for (const [i, w] of windows.entries()) {
+      // This checks five independent streams on software encoders, not peak frame rate.
+      w.webContents.setFrameRate(24)
       await until('source loaded ' + i, () => !w.webContents.isLoading())
+    }
     const start = (i: number) => senders[i].share(windows[i].webContents.mainFrame, {})
     start(0)
     start(1)

@@ -27,9 +27,9 @@ export async function appTrack() {
         input.port.postMessage(samples)
         return samples.some((s) => Math.abs(s) >= 33)
       },
-      clear() {
+      clear(tab = false) {
         drains = 0
-        input.port.postMessage(null)
+        input.port.postMessage(tab ? 'tab' : null)
       },
       close() {
         input.port.close()
@@ -57,16 +57,16 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
     pipe = undefined
   }
   return {
-    async set(version: number, enabled: boolean) {
+    async set(version: number, enabled: boolean, tab = false) {
       if (version <= current) return false
       current = version
-      if (active) pipe?.clear()
       active = false
       lastPacket = lastSignal = -Infinity
       late = 0
       // Keep the RTP clock running on silence after the first opt-in. Detaching
       // and reattaching made Chromium buffer progressively more video.
       if (pipe) {
+        pipe.clear(tab)
         pipe.track.enabled = enabled
         active = enabled
         return active
@@ -88,6 +88,7 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
         return false
       }
       pipe = next
+      if (tab) pipe.clear(true)
       active = true
       return true
     },

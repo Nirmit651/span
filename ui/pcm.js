@@ -12,21 +12,27 @@ class PCM extends AudioWorkletProcessor {
     super()
     this.reset()
     this.port.onmessage = ({ data }) => {
-      if (data === null) return this.reset()
+      if (data === null || data === 'tab') {
+        this.tab = data === 'tab'
+        return this.reset()
+      }
       const queued = this.end - this.position
       if (queued + packet > capacity) {
         // Only skip samples that the new packet overwrites. Clearing the queue
         // here turns even a one-sample overflow into a long stretch of silence.
         this.position = this.end + packet - capacity
       } else if (this.wait === 0) {
-        // Once a second check the lowest fill just before a packet arrived.
-        // Trim excess latency on steady streams and absorb clock drift without
-        // jumping a whole packet. Leave 8–32 ms beyond the observed jitter.
         this.low = Math.min(this.low, queued)
+        this.high = Math.max(this.high, queued)
         if (++this.count === 50) {
-          const error = this.low - Math.max(48 * 8, Math.min(this.low, 48 * 32))
+          // Even after minutes of steady playback a tab can batch 80 ms.
+          // Target the peak fill so a recurring delay doesn't compound it.
+          const error = this.tab
+            ? Math.min(this.low - 48 * 8, this.high - 48 * 88)
+            : this.low - Math.max(48 * 8, Math.min(this.low, 48 * 32))
           this.rate = 1 + Math.max(-0.002, Math.min(0.002, error / 48000))
           this.low = capacity
+          this.high = 0
           this.count = 0
         }
       }
@@ -39,6 +45,7 @@ class PCM extends AudioWorkletProcessor {
   reset(wait = reserve) {
     this.end = this.position = this.count = this.played = 0
     this.low = capacity
+    this.high = 0
     this.rate = 1
     this.wait = wait
   }

@@ -252,7 +252,7 @@ listen(async (op, data) => {
     if (op === 'appSound' && sender) {
       try {
         if (!capturedAudio) throw Error()
-        if (await capturedAudio.set(data.version, data.enabled)) {
+        if (await capturedAudio.set(data.version, data.enabled, data.tab)) {
           if (avTest) testSoundVersion = data.version
           else send('appAudio', data.version)
         }

@@ -1,4 +1,4 @@
-// Exercise the real local page, worklet, socket and cleanup. The picker result
+// Exercise the real local page, direct audio, worklet, socket and cleanup. The picker result
 // is synthetic here. Only check-tab.mjs measures actual browser suppression.
 import { BrowserWindow } from 'electron'
 import assert from 'node:assert/strict'
@@ -111,7 +111,7 @@ export async function checkTabUI() {
           tone.start()
           const audio=dst.stream.getAudioTracks()[0]
           const video=document.createElement('canvas').captureStream(1).getVideoTracks()[0]
-          audio.getSettings=()=>({suppressLocalAudioPlayback:true})
+          audio.getSettings=()=>({suppressLocalAudioPlayback:true,sampleRate:48000})
           video.getSettings=()=>({displaySurface:'browser'})
           tracks.push(audio)
           return new MediaStream([audio,video])
@@ -131,7 +131,7 @@ export async function checkTabUI() {
       await until(() => ended.length === 4)
       assert.deepEqual(ended.sort(), [0, 1, 3, 4])
       console.log(
-        'Verified five simultaneous audio worklets, per-row return and shared panel cleanup',
+        'Verified five simultaneous tab audio routes, per-row return and shared panel cleanup',
       )
     } finally {
       for (const stop of stops) stop()

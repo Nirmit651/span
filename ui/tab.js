@@ -46,10 +46,19 @@ function addRoute(id, label) {
   new DataView(header).setUint32(0, id)
   const frame = new Uint8Array(3844)
   frame.set(new Uint8Array(header))
-  let stream, context, node
+  let stream, context, node, reader
+  function sendFrame() {
+    if (
+      routes.has(id) &&
+      socket.readyState === WebSocket.OPEN &&
+      socket.bufferedAmount < 6 * routes.size * frame.length
+    )
+      socket.send(frame)
+  }
   routes.set(id, stop)
   function stop(notify = true) {
     if (!routes.delete(id)) return
+    void reader?.cancel().catch(() => {})
     stream?.getTracks().forEach((track) => track.stop())
     node?.disconnect()
     void context?.close()
@@ -59,6 +68,45 @@ function addRoute(id, label) {
   function fail(message) {
     stop()
     statusLine.textContent = message
+  }
+  // Keep the tab's samples in order. A second audio clock can insert silence
+  // before the sender's jitter buffer when the browser delivers a batch late.
+  async function forwardPCM(audio) {
+    let filled = 0
+    try {
+      reader = new MediaStreamTrackProcessor({
+        track: audio,
+        maxBufferSize: 12,
+      }).readable.getReader()
+      while (routes.has(id)) {
+        const { value, done } = await reader.read()
+        if (done) return stop()
+        try {
+          if (value.sampleRate !== 48000 || value.numberOfChannels !== 2) break
+          for (let offset = 0; offset < value.numberOfFrames;) {
+            const count = Math.min(960 - filled, value.numberOfFrames - offset)
+            value.copyTo(frame.subarray(4 + 4 * filled), {
+              format: 's16',
+              planeIndex: 0,
+              frameOffset: offset,
+              frameCount: count,
+            })
+            offset += count
+            filled += count
+            if (filled === 960) {
+              sendFrame()
+              filled = 0
+            }
+          }
+        } finally {
+          value.close()
+        }
+      }
+    } catch {
+      // Some browsers only expose the processor for video or lack s16 conversion.
+    }
+    await reader?.cancel().catch(() => {})
+    reader = undefined
   }
   if (!navigator.mediaDevices?.getSupportedConstraints().suppressLocalAudioPlayback)
     return fail('This browser cannot move tab sound. Sound stayed here.')
@@ -93,6 +141,15 @@ function addRoute(id, label) {
           'Sound stayed here. Request sound again and choose a tab with “Share tab audio” on.',
         )
       audio.onended = () => stop()
+      cancel.remove()
+      button.textContent = 'Play here again'
+      button.className = 'local'
+      button.onclick = () => stop()
+      button.disabled = false
+      if (window.MediaStreamTrackProcessor && audio.getSettings().sampleRate === 48000)
+        await forwardPCM(audio)
+      if (!routes.has(id)) return
+      if (audio.readyState !== 'live') return stop()
       context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })
       await context.audioWorklet.addModule('/stereo.js')
       if (!routes.has(id)) return
@@ -105,22 +162,11 @@ function addRoute(id, label) {
       })
       node.onprocessorerror = () => stop()
       node.port.onmessage = ({ data }) => {
-        if (
-          routes.has(id) &&
-          socket.readyState === WebSocket.OPEN &&
-          socket.bufferedAmount < 6 * routes.size * frame.length
-        ) {
-          frame.set(new Uint8Array(data), 4)
-          socket.send(frame)
-        }
+        frame.set(new Uint8Array(data), 4)
+        sendFrame()
       }
       context.createMediaStreamSource(new MediaStream([audio])).connect(node)
       node.connect(context.destination)
-      cancel.remove()
-      button.textContent = 'Play here again'
-      button.className = 'local'
-      button.onclick = () => stop()
-      button.disabled = false
     } catch (e) {
       if (!routes.has(id)) return
       if (e.name === 'NotAllowedError') stop()

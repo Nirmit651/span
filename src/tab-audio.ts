@@ -175,7 +175,7 @@ function createPanel(directory: string, open: OpenPanel, dispose: () => void) {
           route.count = 0
         }
         if (++route.count > 75) return remove(id, true)
-        // Even a silent tab supplies PCM. Expire stalled worklets separately.
+        // Even a silent tab supplies PCM. Expire stalled routes separately.
         if (!route.streaming) {
           route.streaming = true
           minimizeIfReady()

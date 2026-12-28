@@ -129,7 +129,7 @@ export function windowSession(
       : enabled
         ? 'Sharing one window with app audio'
         : 'Sharing one window'
-    video.wc.send('update', 'appSound', { version: ++soundVersion, enabled })
+    video.wc.send('update', 'appSound', { version: ++soundVersion, enabled, tab: tabSound })
     link.send('soundActive', { token, value: enabled && !tabSound, tab: tabSound })
     if (returning && !enabled) {
       asked = false

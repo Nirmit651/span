@@ -37,14 +37,17 @@ const tones = [1, -1].map((sign) =>
   }),
 )
 
-for (const [name, interval, burst] of [
+for (const [name, interval, burst, tab] of [
   ['four packets arriving together every 240 ms', 960, 4],
   ['five packets arriving together every 240 ms', 960, 5],
   ['a capture clock 0.1% faster', 959.04, 0],
   ['a capture clock 0.1% slower', 960.96, 0],
+  ['80 ms tab batches after 45 steady seconds on a fast clock', 959.04, 5, true],
+  ['80 ms tab batches after 45 steady seconds on a slow clock', 960.96, 5, true],
 ]) {
   test('continuous stereo playback with ' + name, () => {
     const { send, render } = graph()
+    if (tab) send('tab')
     let packet = 0,
       lastL = 0,
       lastR = 0,
@@ -53,7 +56,8 @@ for (const [name, interval, burst] of [
     for (let frame = 0; frame < 48000 * 75; frame += 128) {
       while (packet * interval <= frame) {
         const slot = packet % 12
-        if (slot >= 12 - burst && (packet + 11 - slot) * interval > frame) break
+        const batch = tab && frame < 45 * 48000 ? 0 : burst
+        if (slot >= 12 - batch && (packet + 11 - slot) * interval > frame) break
         send(tones[packet++ % 2])
       }
       const [l, r] = render()

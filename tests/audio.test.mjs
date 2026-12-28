@@ -68,19 +68,25 @@ test('sound switches keep one clock, discard queued audio and reject stale packe
   const { pipe, sender } = audioFixture(t)
   const audio = appSoundSender(sender, async () => pipe)
   assert.equal(sender.replaceTrack.mock.callCount(), 0)
-  assert.equal(await audio.set(1, true), true)
+  assert.equal(await audio.set(1, true, true), true)
   audio.write(1, 'first')
   assert.equal(await audio.set(2, false), false)
   assert.equal(pipe.track.enabled, false)
-  assert.equal(pipe.clear.mock.callCount(), 1)
+  assert.deepEqual(
+    pipe.clear.mock.calls.map((c) => c.arguments[0]),
+    [true, false],
+  )
   audio.write(2, 'disabled')
   assert.equal(await audio.set(1, true), false)
-  assert.equal(await audio.set(3, true), true)
+  assert.equal(await audio.set(3, true, true), true)
   assert.equal(pipe.track.enabled, true)
   audio.write(1, 'late')
   audio.write(3, 'second')
   assert.equal(await audio.set(4, true), true)
-  assert.equal(pipe.clear.mock.callCount(), 2)
+  assert.deepEqual(
+    pipe.clear.mock.calls.map((c) => c.arguments[0]),
+    [true, false, true, false],
+  )
   audio.write(3, 'previous source')
   audio.close()
   audio.write(4, 'ended')

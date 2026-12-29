@@ -30,7 +30,10 @@ export function buildInput(root, toolchain, compile, force = false) {
     .digest('hex')
   const exe = join(root, 'dist/input.exe')
   const stamp = join(root, 'dist/input.build')
-  if (existsSync(exe) && !lstatSync(exe).isFile()) throw Error('Expected a regular input.exe')
+  for (const file of [exe, stamp]) {
+    const stat = lstatSync(file, { throwIfNoEntry: false })
+    if (stat && !stat.isFile()) throw Error('Expected a regular file: ' + file)
+  }
   if (
     !force &&
     existsSync(stamp) &&

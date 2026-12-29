@@ -2,7 +2,17 @@
 
 ## One-command desktop checks
 
-Use `npm ci` once, then `npm run verify:desktop` with live shares stopped. The suite builds, runs the unit and local TLS tests, checks a real Chromium drop of 20 disposable files followed by a repeated offer, replays edge gestures during sharing, streams two local windows and checks both speaker selection and video recovery. The speaker test uses silence. It skips hardware switching if no alternate output is exposed. Use the Mac package executable with `--span-test --permissions` to query grants without pairing or requesting access.
+Use `npm ci` once, then `npm run verify:desktop` with live shares stopped. The suite builds, runs the unit and local TLS tests, checks a real Chromium drop of 20 disposable files followed by a repeated offer, replays edge gestures during sharing, streams two local windows and checks both speaker selection and video recovery. The speaker test uses silence. It skips hardware switching if no alternate output is exposed.
+
+To check the Mac bundle's own grants, launch it through Launch Services. Running its executable directly from a terminal can give a different answer. This check neither pairs nor requests access.
+
+```sh
+probe=$(mktemp -d)
+open -g -n -W --stdout "$probe/result.json" out/Span.app --args --span-test --permissions --user-data-dir="$probe/profile"
+cat "$probe/result.json"
+```
+
+After the first approval, check for `"screen":true` and `"accessibility":true`. Repeat after installing a different build in the same place with the [same signing identity](distribution.md#macos). Verify that both stay true without another prompt, then try sharing and control.
 
 On Windows, `npm run check:windows` exercises actual shortcut creation, replacement of a moved Span target, opt-out and name collisions in a temporary folder. For the packaged app check that `shell:sendto` points to the running build after updating. Disable Send with Span in Settings and restart to confirm it stays off. Re-enable before the file test.
 

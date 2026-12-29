@@ -64,6 +64,10 @@ test('Windows helper reuse requires matching native sources, compiler, flags and
   )
   build('zig')
   assert.equal(n, before + 3)
+  rmSync(join(root, 'dist/input.build'))
+  mkdirSync(join(root, 'dist/input.build'))
+  assert.throws(() => build('zig'), /regular file/)
+  assert.equal(n, before + 3)
 })
 
 test('Windows app refresh leaves both executable files intact and rejects incompatible updates', async (t) => {
@@ -80,6 +84,11 @@ test('Windows app refresh leaves both executable files intact and rejects incomp
   const refresh = () => refreshWindows(app, files, info, root)
   await assert.rejects(refresh(), /matching build record/)
   await recordBuild(app, join(root, 'out/build-records'), ...info)
+  await assert.rejects(
+    refreshWindows(app, files, ['win32', '1.0', '46', inventory], root),
+    /matching build record/,
+  )
+  assert.equal(contents(), 'original')
   const exeStats = () =>
     ['Span.exe', dist + 'input.exe'].map((file) => {
       const { ino, mtimeNs, ctimeNs } = statSync(join(app, file), { bigint: true })

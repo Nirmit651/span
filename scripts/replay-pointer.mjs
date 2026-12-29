@@ -77,7 +77,7 @@ for (const speed of [0.15, 1.5, 'circle', 'lag']) {
         if (next < frame) {
           now = next
           next += tickMs
-          run()
+          run(timed ? tickMs : undefined)
         } else {
           jumps.push(Math.abs(x - last))
           last = x

@@ -23,7 +23,9 @@ struct Parking : WindowIdentity {
     WINDOWPLACEMENT placement;
     LONG anchor;
     HWND pressed,cover;
-    bool promoted;
+    bool promoted,onDisplay;
+    POINT pressPoint;
+    bool dragging;
 } parked={};
 
 // A minimized window can disappear from Electron's picker without closing.
@@ -120,6 +122,8 @@ bool maintainPlacement(bool returning=false){
         parked.cover=nullptr;
         return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
     }
+    // A dedicated extended display needs no corner promotion or cursor adjustment.
+    if(parked.onDisplay)return true;
     // Only the verified corner may stay above other windows. Relinquish it
     // if the user moves or resizes the original locally.
     RECT r;
@@ -149,22 +153,25 @@ void unpark(){
     // Return or EOF may race the restore request, which runs on the owner's thread.
     for(int i=0;ok&&i<60&&parked.valid()&&IsIconic(parked.window);i++)Sleep(5);
     ok=ok&&parked.valid()&&!IsIconic(parked.window);
-    if(ok&&parked.placement.showCmd==SW_SHOWMAXIMIZED){
+    if(ok&&(parked.onDisplay||parked.placement.showCmd==SW_SHOWMAXIMIZED)){
         parked.placement.flags|=WPF_ASYNCWINDOWPLACEMENT;
         ok=SetWindowPlacement(parked.window,&parked.placement)!=FALSE;
     }else if(ok)ok=moveTo(parked.window,parked.home.left,parked.home.top);
     parked={};
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
 }
-bool park(int slot){
+bool park(int slot,const POINT* destination=nullptr){
     HWND w=handle();
     if(!selected.valid()||parked.window||!buttons.empty()||!keys.empty()||
        !IsWindowVisible(w)||GetAncestor(w,GA_ROOT)!=w||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION))
         return false;
     MONITORINFO m={sizeof(MONITORINFO)};
-    if(!GetMonitorInfoW(MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST),&m))return false;
+    const auto home=MonitorFromWindow(w,MONITOR_DEFAULTTONEAREST);
+    const auto monitor=destination?MonitorFromPoint(*destination,MONITOR_DEFAULTTONULL):home;
+    if(!monitor||!GetMonitorInfoW(monitor,&m))return false;
+    if(destination&&(monitor==home||(m.dwFlags&MONITORINFOF_PRIMARY)))return false;
     // Avoid placing most of the window on a second display or changing its DPI.
-    if(m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
+    if(!destination&&m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
         return false;
     if(IsIconic(w)){
         if(!ShowWindowAsync(w,SW_SHOWNOACTIVATE))return false;
@@ -178,9 +185,31 @@ bool park(int slot){
     const int x=MulDiv(16+5*slot,GetDpiForWindow(w),96);
     const int y=MulDiv(24-3*slot,GetDpiForWindow(w),96);
     parked=saved;
+    parked.onDisplay=destination!=nullptr;
     if(IsZoomed(w)){
         if(!ShowWindowAsync(w,SW_SHOWNOACTIVATE)){parked={};return false;}
         for(int i=0;i<60&&parked.valid()&&IsZoomed(w);i++)Sleep(5);
+    }
+    if(destination){
+        // Keep the app's normal size when it fits. Stagger the origins so the
+        // earlier share can still draw when another window joins the display.
+        RECT r;
+        const auto& a=m.rcWork;
+        const int inset=slot*24;
+        if(parked.valid()&&!IsZoomed(w)&&GetWindowRect(w,&r)&&
+           a.right-a.left-inset>=320&&a.bottom-a.top-inset>=180&&
+           SetWindowPos(w,nullptr,a.left+inset,a.top+inset,
+               std::min(r.right-r.left,a.right-a.left-inset),std::min(r.bottom-r.top,a.bottom-a.top-inset),
+               SWP_ASYNCWINDOWPOS|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOACTIVATE)){
+            for(int i=0;i<60&&parked.valid();i++){
+                if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor&&GetWindowRect(w,&r)&&
+                   r.left>=m.rcMonitor.left-2&&r.top>=m.rcMonitor.top-2&&
+                   r.right<=m.rcMonitor.right+2&&r.bottom<=m.rcMonitor.bottom+2)return true;
+                Sleep(5);
+            }
+        }
+        unpark();
+        return false;
     }
     if(parked.valid()&&!IsZoomed(w)&&moveTo(w,m.rcWork.right-x,m.rcWork.bottom-y)&&
        GetWindowRect(w,&parked.corner)){
@@ -232,14 +261,35 @@ bool parkedMouse(Pixel p,const std::string& op,int a,int b){
         if(p.x < -32768||p.x>32767||p.y < -32768||p.y>32767)return false;
         return PostMessageW(w,b?WM_MOUSEWHEEL:WM_MOUSEHWHEEL,MAKEWPARAM(0,b?-b:a),MAKELPARAM(p.x,p.y));
     }
-    // Commit a simple click only after release over the same child. Cancel drops both halves.
-    if(op=="move")return true;
+    // Keep taps deferred until release. Only begin a drag after real movement
+    // within the same approved client, never across child or process boundaries.
+    if(op=="move"){
+        if(!parked.pressed)return PostMessageW(w,WM_MOUSEMOVE,0,xy)!=FALSE;
+        if(parked.pressed!=w)return false;
+        if(!buttons.count(0))return true;
+        if(!parked.dragging){
+            const POINT origin=parked.pressPoint;
+            const UINT dpi=GetDpiForWindow(w);
+            if(std::abs(local.x-origin.x)<GetSystemMetricsForDpi(SM_CXDRAG,dpi)&&
+               std::abs(local.y-origin.y)<GetSystemMetricsForDpi(SM_CYDRAG,dpi))return true;
+            if(!PostMessageW(w,WM_LBUTTONDOWN,MK_LBUTTON,MAKELPARAM(origin.x,origin.y)))return false;
+            parked.dragging=true;
+        }
+        return PostMessageW(w,WM_MOUSEMOVE,MK_LBUTTON,xy)!=FALSE;
+    }
     if(op=="down"){
         if(!buttons.empty())return false;
         parked.pressed=w;
+        parked.pressPoint=local;
         return true;
     }
     if(op!="up"||parked.pressed!=w)return false;
+    if(parked.dragging){
+        if(!PostMessageW(w,WM_LBUTTONUP,0,xy))return false;
+        parked.dragging=false;
+        parked.pressed=nullptr;
+        return true;
+    }
     parked.pressed=nullptr;
     if(a==0&&w!=handle()){
         wchar_t name[256]={};
@@ -324,7 +374,16 @@ bool cursor(Position& p){
 bool mouse(Position location,std::string op,int a,int b){
     Pixel p=location.rounded();
     if(parked.window){
-        if(op=="cancel"){parked.pressed=nullptr;return true;}
+        if(op=="cancel"){
+            DWORD owner=0;
+            HWND w=parked.pressed;
+            if(parked.dragging&&parked.valid()&&w&&GetWindowThreadProcessId(w,&owner)&&
+               owner==parked.pid&&GetAncestor(w,GA_ROOT)==handle()&&
+               !PostMessageW(w,WM_CANCELMODE,0,0))return false;
+            parked.dragging=false;
+            parked.pressed=nullptr;
+            return true;
+        }
         return parkedMouse(p,op,a,b);
     }
     // Cancellation must release at the current position, even if a warp is denied.
@@ -416,6 +475,14 @@ int main(int argc,char** argv){
             continue;
         }
         if(line=="park"||(line.size()==5&&line.compare(0,4,"park")==0&&line[4]>='2'&&line[4]<='5')){std::cout<<(park(line=="park"?0:line[4]-'1')?"parked":"parkfailed")<<std::endl;continue;}
+        if(line.starts_with("displaypark ")){
+            std::istringstream params(line.substr(12));
+            int slot;
+            POINT point={};
+            bool ok=(params>>slot>>point.x>>point.y)&&params.eof()&&slot>=0&&slot<5&&park(slot,&point);
+            std::cout<<(ok?"displayparked":"parkfailed")<<std::endl;
+            continue;
+        }
         if(line=="unpark"){unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("source ")){

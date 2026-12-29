@@ -10,8 +10,15 @@ declare const SPAN_LOOPBACK_PORT: number
 export const PORT = typeof SPAN_LOOPBACK_PORT === 'number' ? SPAN_LOOPBACK_PORT : 47621
 export const MAX = 6 * 1024 * 1024
 export type Identity = { cert: string; key: string }
-export type Peer = { ip: string; id: string; mac: boolean; build?: string; limit?: number }
-export type Packet = { build?: string; op: string; data?: any; limit?: number }
+export type Peer = {
+  ip: string
+  id: string
+  mac: boolean
+  build?: string
+  limit?: number
+  duplex?: boolean
+}
+export type Packet = { build?: string; op: string; data?: any; limit?: number; duplex?: boolean }
 export async function identity(): Promise<Identity> {
   const pem = await generate([{ name: 'commonName', value: 'Span' }], {
     algorithm: 'sha256',
@@ -320,6 +327,7 @@ export class Link {
           if (!hello) {
             if (p.op !== 'hello' || typeof p.data !== 'boolean') throw Error()
             this.peer!.mac = p.data
+            this.peer!.duplex = p.duplex === true
             if (typeof p.build === 'string' && /^(dev|[a-f0-9]{7,12}(-dirty)?)$/.test(p.build))
               this.peer!.build = p.build
             hello = true
@@ -339,7 +347,7 @@ export class Link {
         s.destroy()
       }
     })
-    this.write({ op: 'hello', data: this.mac, build: this.build })
+    this.write({ op: 'hello', data: this.mac, build: this.build, duplex: true })
     if (expected) this.lastDial = { peer: this.peer, port }
     else this.lastDial = undefined
     if (this.accepted) this.write({ op: 'confirm', limit: this.capacity })

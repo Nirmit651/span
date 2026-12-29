@@ -248,3 +248,33 @@ test('a 112 ms burst on the Mac receiver catches up without double compression o
   for (let i = 1; i < steps.length; i++) assert.ok(steps[i] - steps[i - 1] <= 3.5 + 1e-8)
   assert.equal(steps.at(-1), 112)
 })
+
+test('late receiver timers recover one missed sample without jumping across a burst', () => {
+  for (const ms of [2, 4]) {
+    let tick
+    const pixels = []
+    const pointer = new DesktopPointer(
+      start,
+      pc,
+      (p) => pixels.push(p.x * pc.width),
+      (run) => {
+        tick = run
+        return () => {
+          tick = undefined
+        }
+      },
+      ms,
+    )
+    pointer.move({ x: 8 / pc.width, y: 0.5, interval: 8 })
+    tick(ms * 2)
+    assert.equal(pixels.at(-1), ms * 2)
+    if (ms === 2) tick(4)
+    assert.equal(pixels.at(-1), 8)
+    for (let i = 2; i <= 10; i++) pointer.move({ x: (i * 8) / pc.width, y: 0.5, interval: 8 })
+    tick(120)
+    assert.ok(pixels.at(-1) <= 8 + ms * 2 + 1e-8)
+    pointer.flush()
+    assert.equal(pixels.at(-1), 80)
+    assert.equal(tick, undefined)
+  }
+})

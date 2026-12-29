@@ -126,6 +126,7 @@ export class Control {
     if (!request || request.active()) this.chooserResult(visible)
   }
   parked = false
+  onDisplay = false
   playback: Playback
   returnPending = false
   private clickError = ''
@@ -208,10 +209,11 @@ export class Control {
           if (this.returnPending) this.write('retryreturn')
         }, 1500).unref()
       }
-      if (['parked', 'unparked', 'parkfailed', 'restorefailed'].includes(line)) {
+      if (['parked', 'displayparked', 'unparked', 'parkfailed', 'restorefailed'].includes(line)) {
         if (this.returnPending && this.idle) this.write('idle')
         this.returnPending = false
-        this.parked = line === 'parked'
+        this.onDisplay = line === 'displayparked'
+        this.parked = line === 'parked' || this.onDisplay
         this.changed()
       }
       if (line === 'parkfailed')
@@ -383,7 +385,7 @@ export class Control {
         scale: mac ? 1 : scale,
         zoomed: !mac && zoomed === 1,
         moveSize: !mac && moveSize === 1,
-        title: (!this.viewerId() || id === viewer) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
+        title: (!!viewer || this.canOfferWindow()) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
       },
       this.bounds,
       this.side,
@@ -473,12 +475,19 @@ export class Control {
     this.pulseSince = performance.now()
     this.write('pulse')
   }
-  private schedule = (run: () => void) => {
-    if (!this.nativeTimer) return everyTick(run)
-    this.tick = run
+  private schedule: typeof everyTick = (run, stepMs = 4) => {
+    let last = performance.now()
+    const tick = () => {
+      const now = performance.now()
+      const elapsed = now - last
+      last = now
+      run(elapsed)
+    }
+    if (!this.nativeTimer) return everyTick(tick, stepMs)
+    this.tick = tick
     this.requestPulse()
     return () => {
-      if (this.tick === run) this.tick = undefined
+      if (this.tick === tick) this.tick = undefined
     }
   }
   private sample() {
@@ -573,6 +582,7 @@ export class Control {
     }
     if (op === 'leave') this.release(false)
     if (op === 'enter') {
+      if (this.receiving) return
       if (
         !this.allow ||
         this.busy() ||
@@ -589,7 +599,7 @@ export class Control {
         data,
         this.bounds,
         ({ x, y }) => this.input({ type: 'move', button: 0, x, y }),
-        mac ? everyTick : this.schedule,
+        this.schedule,
         mac ? 2 : 4,
       )
       this.pointerTiming = this.pointer.timing

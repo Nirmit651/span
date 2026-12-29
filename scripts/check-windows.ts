@@ -13,7 +13,12 @@ import { Control } from '../src/edge.ts'
 import { browserPath, tabBridge } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
 import { capturePolicy, mac, panel, sources } from '../src/media.ts'
-import { availableSession, routeWindow, windowSession } from '../src/window-session.ts'
+import {
+  availableSession,
+  routeWindow,
+  windowSession,
+  balanceVideo,
+} from '../src/window-session.ts'
 
 // The fixture uses its own single-instance lock, separate from a running Span.
 if (process.platform === 'win32') {
@@ -226,7 +231,9 @@ function peer(link: Link, warning: (reason: string) => void = fail) {
   const desktop = new Control(link)
   const host = {
     desktop,
-    state() {},
+    state() {
+      balanceVideo(sessions, false)
+    },
     warning,
     clearInputWarning() {},
     shortcut: () =>
@@ -627,8 +634,30 @@ app
     const next = frames(0)
     senders[1].finish()
     await until('stale stop ignored', () => !viewers[1].video && frames(0) > next + 8)
+    // The second peer sends a real WebRTC stream while it is still receiving.
+    assert.ok(a.peer?.duplex && b.peer?.duplex)
+    const reverse = availableSession(viewers, 2)
+    assert.equal(reverse, viewers[1])
+    const beforeReverse = frames(0)
+    reverse.share(windows[1].webContents.mainFrame, {})
+    const reverseFrames = () => Number((senders[1].metrics as { frames?: number }).frames ?? 0)
+    await until(
+      'simultaneous decoding in both directions',
+      () => reverseFrames() > 8 && frames(0) > beforeReverse + 8,
+    )
+    assert.equal(senders[1].token, reverse.token)
+    assert.equal(senders[1].video?.sender, false)
+    assert.equal(viewers[0].video?.sender, false)
+    assert.equal(availableSession(viewers, 2), undefined)
+    const last = reverseFrames()
     senders[0].finish()
-    await until('both returned', () => !viewers[0].video)
+    await until(
+      'reverse continues independently',
+      () => !viewers[0].video && reverseFrames() > last + 5,
+    )
+    senders[1].finish()
+    await until('both returned', () => !reverse.video)
+    console.log('Verified live video in both directions with independent returns')
     a.close()
     b.close()
     console.log('Verified independent return, slot reuse and rejection of a stale stop')

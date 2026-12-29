@@ -144,6 +144,12 @@ export function mediaPanel(
   if (!sender) viewers.add(wc)
   if (source) captures.set(wc, { source, audio })
   let ready = false
+  let frameRate = 60
+  const setFrameRate = (rate: number) => {
+    if (!sender || rate === frameRate || wc.isDestroyed()) return
+    frameRate = rate
+    if (ready) wc.send('update', 'videoRate', rate)
+  }
   let queued: unknown
   const signal = (data: unknown) => {
     if (ready) wc.send('update', 'signal', data)
@@ -154,6 +160,7 @@ export function mediaPanel(
     ready = true
     wc.send('update', 'start', {
       sender,
+      frameRate,
       windowsWindow: !mac && !!source && 'id' in source,
       audio,
       allowAppSound: (!!source && !audio) || (synthetic && switchTest),
@@ -169,7 +176,7 @@ export function mediaPanel(
     if (queued) signal(queued)
   }
   w.on('closed', () => captures.delete(wc))
-  return { w, wc, start, signal, sender, port }
+  return { w, wc, start, signal, sender, port, setFrameRate }
 }
 
 export function logMarker(index: number, offset: { expected: number; observed: number }) {

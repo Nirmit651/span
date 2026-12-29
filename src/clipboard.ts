@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { setTimeout as wait } from 'node:timers/promises'
 type Content = { kind: 'text' | 'png'; value: string }
 // null marks a local clipboard that must neither be sent nor replaced.
 type Snapshot = Content | undefined | null
@@ -55,28 +56,48 @@ export class ClipboardSync {
     this.version = version
   }
   async run(data?: any) {
+    if (!this.active) return
+    if (
+      data !== undefined &&
+      (!Number.isSafeInteger(data?.seq) ||
+        data.seq <= this.seen ||
+        !Number.isSafeInteger(data.seen) ||
+        data.seen < 0 ||
+        !validContent(data.content))
+    )
+      return
     if (this.running) {
-      if (data) this.pending = data
+      if (data && (!this.pending || data.seq > this.pending.seq)) this.pending = data
       return
     }
     this.running = true
     try {
-      if (!this.initialized) {
-        // Native counters detect a deliberate re-copy of the same bytes. Take
-        // only the counter at opt-in, never send the pre-existing contents.
-        if (this.version) this.revision = await this.version()
-        else this.last = digest(await this.read())
-        if (!this.active) return
-        this.initialized = true
-        this.status('ready')
-        if (data) await this.receive(data)
-      } else if (data) await this.receive(data)
-      else await this.poll()
-      while (this.active && this.pending) {
-        const next = this.pending
+      do {
+        // Another app can briefly own the clipboard. Recheck the local revision
+        // on each attempt so a retry cannot overwrite a newer local copy.
+        for (let attempt = 0; this.active; attempt++) {
+          try {
+            if (!this.initialized) {
+              if (this.version) this.revision = await this.version()
+              else this.last = digest(await this.read())
+              if (!this.active) return
+              this.initialized = true
+              this.status('ready')
+            } else if (!data) await this.poll()
+            if (data && data.seq > this.seen) {
+              await this.receive(data)
+              this.seen = data.seq
+            }
+            break
+          } catch (err) {
+            if (!this.active) return
+            if (attempt >= 2) throw err
+            await wait(attempt ? 120 : 40)
+          }
+        }
+        data = this.pending
         this.pending = undefined
-        await this.receive(next)
-      }
+      } while (this.active && data)
     } finally {
       this.running = false
     }
@@ -97,14 +118,6 @@ export class ClipboardSync {
     } else this.status(c === null ? 'protected' : 'ready')
   }
   private async receive(data: any) {
-    if (
-      !data ||
-      !Number.isSafeInteger(data.seq) ||
-      data.seq <= this.seen ||
-      !validContent(data.content)
-    )
-      return
-    this.seen = data.seq
     // Prefer a concurrent local copy over an in-flight update, including between polls.
     if (data.seen !== this.counter || !this.active) return
     const current = await this.read()
@@ -116,8 +129,20 @@ export class ClipboardSync {
     if (digest(current) === digest(data.content)) return this.status('received')
     await this.write(data.content)
     if (!this.active) return
-    if (this.version) this.revision = await this.version()
-    else this.last = digest(await this.read())
+    const revision = await this.version?.()
+    if (!this.active) return
+    const written = await this.read()
+    // A copy between the native write and counter query belongs to the user.
+    // Leave it for the next poll. The OS can re-encode an image on write.
+    if (
+      !this.active ||
+      written?.kind !== data.content.kind ||
+      (written?.kind === 'text' &&
+        written.value.replaceAll('\r\n', '\n') !== data.content.value.replaceAll('\r\n', '\n'))
+    )
+      return
+    if (this.version) this.revision = revision
+    else this.last = digest(written)
     if (this.active) this.status('received')
   }
 }

@@ -7,6 +7,7 @@ import { canForwardInput, directSDP, resizeCommand, usesMediaPort } from './inpu
 import { type Control } from './edge.ts'
 import { PORT, type Link } from './link.ts'
 import { mac, mediaPanel } from './media.ts'
+import { videoRate } from './capacity.ts'
 
 // Keep the window, native target, input grants, capture and timers together.
 // Window titles stay local. The peer only sees a random session token.
@@ -20,6 +21,7 @@ export function windowSession(
     clearInputWarning: () => void
     shortcut: () => boolean
     canUsePlayback: () => boolean
+    parkingPoint?: () => Electron.Point | undefined
     begin: (slot: number) => number
     end: () => void
     requestSound: (title: string, signal: AbortSignal) => Promise<'application' | 'local'>
@@ -28,6 +30,7 @@ export function windowSession(
   const { desktop, state, warning } = host
   const { link } = desktop
   let viewerId = 0,
+    mediaSlot = slot,
     sourceId = '',
     title = '',
     generation = 0
@@ -53,7 +56,11 @@ export function windowSession(
   let soundReady = false
   let asked = false
   let consent: AbortController | undefined
-  const parkCommand = slot ? 'park' + (slot + 1) : 'park'
+  function parkCommand() {
+    const point = host.parkingPoint?.()
+    if (point) return 'displaypark ' + slot + ' ' + point.x + ' ' + point.y
+    return slot ? 'park' + (slot + 1) : 'park'
+  }
   let arrival: number | undefined
   let parkOnDisplay = false
   function moveAside() {
@@ -61,7 +68,7 @@ export function windowSession(
     parkOnDisplay = false
     // A second Windows helper may still be starting. Queue behind its target command.
     if ((mac ? control.available : !control.failed) && !resizeWindow && !control.playback.phase)
-      control.write(parkCommand)
+      control.write(parkCommand())
   }
   let token = '',
     status = '',
@@ -78,7 +85,9 @@ export function windowSession(
   let mediaInterrupted = false
   let viewerInterrupted = false
   let viewerPaused = false
-  const blockedVideo = () => sourceHidden || mediaInterrupted || viewerInterrupted || viewerPaused
+  const crossing = () => desktop.receiving || !!desktop.portal
+  const blockedVideo = () =>
+    crossing() || sourceHidden || mediaInterrupted || viewerInterrupted || viewerPaused
   function updateRecovery() {
     if (!video?.sender) return
     if (blockedVideo()) control.write('reset')
@@ -172,6 +181,7 @@ export function windowSession(
     audioPipe?.close()
     audioPipe = undefined
     video = undefined
+    mediaSlot = slot
     viewerId = 0
     arrival = undefined
     parkOnDisplay = false
@@ -211,7 +221,7 @@ export function windowSession(
       !source && (edge !== undefined || existing)
         ? viewerBounds(desktop.monitor.workArea, desktop.side, edge ?? 0.5, existing?.[0], existing)
         : undefined
-    const current = (video = mediaPanel(source, audio === 'system', false, position, slot))
+    const current = (video = mediaPanel(source, audio === 'system', false, position, mediaSlot))
     if (source && 'id' in source) {
       sourceId = source.id
       title = source.name
@@ -282,6 +292,7 @@ export function windowSession(
         if (value) mediaInterrupted = true
         current.wc.send('update', 'viewerPaused', value)
         link.send('pause', { token, value })
+        state()
       }
       current.w.on('minimize', () => pause(true))
       current.w.on('restore', () => pause(false))
@@ -356,7 +367,8 @@ export function windowSession(
     if (op === 'signal' && d && typeof d.sdp === 'string' && d.sdp.length < 100000) {
       if (d.type !== 'offer' && d.type !== 'answer') return
       d.sdp = directSDP(d.sdp, link.peer!.ip)
-      if (!usesMediaPort(d.sdp, PORT + 2 * slot + (d.type === 'offer' ? 1 : 2))) {
+      const wireSlot = d.type === 'offer' ? (data.slot ?? 0) : mediaSlot
+      if (!usesMediaPort(d.sdp, PORT + 2 * wireSlot + (d.type === 'offer' ? 1 : 2))) {
         link.send('stop', { token: data.token })
         if (video && data.token === token) finish(false)
         return warning(
@@ -366,6 +378,7 @@ export function windowSession(
       if (d.type === 'offer') {
         if (video || desktop.receiving || desktop.portal)
           return link.send('stop', { token: data.token })
+        mediaSlot = wireSlot
         openVideo(data.token, undefined, 'local', data.along, existing).signal(d)
       } else if (d.type === 'answer' && video?.sender && data.token === token) {
         video.signal(d)
@@ -384,7 +397,7 @@ export function windowSession(
         state()
       }
     }
-    if (op === 'requestSound' && video.sender) void requestSound()
+    if (op === 'requestSound' && video.sender && !crossing()) void requestSound()
     if (op === 'returnSound' && video.sender && tabSound) setAppSound(false)
     if ((op === 'soundOffered' || op === 'soundDeclined') && !video.sender)
       video.wc.send('update', op)
@@ -440,6 +453,7 @@ export function windowSession(
       viewerPaused = d
       updateRecovery()
       video.wc.send('update', 'pause', d)
+      state()
     }
   }
 
@@ -447,6 +461,7 @@ export function windowSession(
     if (!video || sender !== video.wc) return
     if (
       !video.sender &&
+      !crossing() &&
       video.w.isFocused() &&
       (op === 'requestSound' || op === 'returnSound' || (op === 'showOriginal' && remoteInput))
     ) {
@@ -529,6 +544,7 @@ export function windowSession(
       (op === 'presented' && !video.sender) ||
       (op === 'resize' && !video.sender) ||
       (op === 'input' &&
+        !crossing() &&
         !mediaInterrupted &&
         canForwardInput(video.sender, remoteInput, video.w.isFocused(), data))
     )
@@ -536,7 +552,7 @@ export function windowSession(
         token,
         value: data,
         along: op === 'signal' ? arrival : undefined,
-        slot: op === 'signal' ? slot : undefined,
+        slot: op === 'signal' ? mediaSlot : undefined,
       })
     if (op === 'refreshFailed' && video.sender && !sourceHidden)
       warning('Video could not refresh. Bring the original into view or share the window again.')
@@ -567,13 +583,22 @@ export function windowSession(
     if (op === 'park' && control.available && shortcut && !control.playback.phase) {
       parkOnDisplay = false
       if (!value) control.write('unpark')
-      if (value && !control.parked && !resizeWindow) control.write(parkCommand)
+      if (value && !control.parked && !resizeWindow) control.write(parkCommand())
     }
     if (op === 'resize' && !control.parked && !control.playback.phase)
       resizeWindow = value && control.available && shortcut
   }
   return {
     slot,
+    get mediaSlot() {
+      return mediaSlot
+    },
+    get streaming() {
+      return (
+        !!video && !video.w.isDestroyed() && (video.sender ? !viewerPaused : !video.w.isMinimized())
+      )
+    },
+    desktopChanged: updateRecovery,
     control,
     receive,
     ipc,
@@ -615,6 +640,7 @@ export function windowSession(
         sourceHidden,
         resize: resizeWindow,
         parked: control.parked,
+        onDisplay: control.onDisplay,
         active: !!video,
         sending: !!video?.sender,
         status:
@@ -626,11 +652,17 @@ export function windowSession(
   }
 }
 
+export function balanceVideo(sessions: ReturnType<typeof windowSession>[], busy: boolean) {
+  const rate = videoRate(sessions.filter((s) => s.streaming).length, busy)
+  for (const s of sessions) s.video?.setFrameRate(rate)
+}
+
 export function availableSession(
   sessions: ReturnType<typeof windowSession>[],
   limit = sessions.length,
 ) {
-  if (sessions.some((s) => s.video && !s.video.sender)) return
+  if (!sessions[0]?.control.link.peer?.duplex && sessions.some((s) => s.video && !s.video.sender))
+    return
   if (sessions.filter((s) => s.video).length >= limit) return
   return sessions.find(
     (s) => s.slot < limit && !s.video && !s.control.returnPending && !s.control.playback.phase,
@@ -655,19 +687,27 @@ export function routeWindow(
       slot < 0 ||
       slot >= Math.min(limit, sessions.length, link.windowLimit) ||
       sessions.filter((s) => s.video).length >= limit ||
-      sessions[slot].video ||
-      sessions[slot].control.returnPending ||
-      sessions[slot].control.playback.phase ||
-      sessions.some((s) => s.video?.sender)
+      sessions.some((s) => s.video && !s.video.sender && s.mediaSlot === slot) ||
+      (!link.peer?.duplex && sessions.some((s) => s.video?.sender))
     ) {
       if (!target) link.send('stop', { token: data.token })
       return
     }
+    // Both peers can offer slot zero at the same time. The sender owns the
+    // media port pair. A receiver needs only a free local window and its token.
+    const preferred = sessions[slot]
+    const receiver =
+      !preferred.video && !preferred.control.returnPending && !preferred.control.playback.phase
+        ? preferred
+        : link.peer?.duplex
+          ? availableSession(sessions, limit)
+          : undefined
+    if (!receiver) return link.send('stop', { token: data.token })
     const others = sessions.flatMap((s) => {
-      const w = s.video?.w
+      const w = !s.video?.sender && s.video?.w
       return w && !w.isDestroyed() && !w.isMinimized() ? [w.getBounds()] : []
     })
-    return sessions[slot].receive(op, data, others.length ? others : undefined)
+    return receiver.receive(op, data, others.length ? others : undefined)
   }
   target?.receive(op, data)
 }

@@ -1,6 +1,12 @@
 import { availableParallelism, cpus, totalmem } from 'node:os'
 
 export const MAX_WINDOWS = 5
+// Preserve single-window playback. Share the encode/decode budget across
+// both directions and reduce it only under sustained load on either peer.
+export function videoRate(count: number, busy: boolean) {
+  if (count <= 1) return 60
+  return Math.max(15, Math.min(60, Math.floor((busy ? 60 : 120) / count)))
+}
 // Starting budgets, not GPU benchmarks. Leave headroom for native work and
 // round RAM to a whole GiB because Windows reserves part of installed memory.
 export function hardwareLimit(threads = availableParallelism(), bytes = totalmem()) {

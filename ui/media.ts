@@ -138,6 +138,28 @@ window.onpagehide = () => {
   stream?.getTracks().forEach((t) => t.stop())
   pc.close()
 }
+let videoSender: RTCRtpSender | undefined
+let frameRate = 60,
+  applying = false
+async function updateRate() {
+  if (!videoSender || applying || !pc.remoteDescription || pc.signalingState !== 'stable') return
+  applying = true
+  try {
+    while (pc.signalingState === 'stable') {
+      const params = videoSender.getParameters()
+      if (!params.encodings.length || (params.encodings[0].maxFramerate ?? 60) === frameRate) break
+      const desired = frameRate
+      params.encodings[0].maxFramerate = desired
+      await videoSender.setParameters(params)
+      if (desired === frameRate) break
+    }
+  } catch {
+    // A codec may reject a live change. Keep the stream and its audio running.
+    console.warn('Video frame rate adjustment unavailable')
+  } finally {
+    applying = false
+  }
+}
 async function negotiate() {
   const desc = sender ? await pc.createOffer() : await pc.createAnswer()
   pc.onicegatheringstatechange = () => {
@@ -151,6 +173,7 @@ async function start(data: any) {
   if (started) return
   started = true
   sender = data.sender
+  frameRate = data.frameRate ?? 60
   avTest = data.avTest === true
   if (avTest) video.muted = true
   listenTest = avTest && data.listenTest === true && !sender
@@ -215,6 +238,7 @@ async function start(data: any) {
       if (track.kind === 'video') track.contentHint = 'detail'
       const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
       if (track.kind === 'video') {
+        videoSender = tx.sender
         capture = captureRecovery(tx.sender, stream, () =>
           navigator.mediaDevices.getDisplayMedia({
             video: {
@@ -311,9 +335,14 @@ listen(async (op, data) => {
         send('resize', [video.clientWidth, video.clientHeight])
       })
     if (op === 'start') await start(data)
+    if (op === 'videoRate') {
+      frameRate = data
+      void updateRate()
+    }
     if (op === 'signal') {
       await pc.setRemoteDescription(data)
       if (!sender) await negotiate()
+      else void updateRate()
     }
     // Detach video only. Disabling a track would transmit black frames during the pause.
     if (op === 'pause') await capture?.pause(data)

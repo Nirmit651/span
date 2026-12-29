@@ -512,3 +512,86 @@ test('a first incoming packet cannot be swallowed by initialization', async () =
   await sync.run()
   assert.deepEqual(value, content)
 })
+
+test('a busy clipboard retries, preserves a concurrent copy and accepts the next update', async () => {
+  let value,
+    revision = 1,
+    attempts = 0
+  const sent = []
+  const local = { kind: 'text', value: 'new local copy' }
+  const remote = { kind: 'text', value: 'remote copy' }
+  const sync = new ClipboardSync(
+    async () => value,
+    async (c) => {
+      if (++attempts === 1) {
+        value = local
+        revision++
+        throw Error('busy')
+      }
+      value = c
+      revision++
+    },
+    (data) => sent.push(data),
+    async () => revision,
+  )
+  await sync.run({ seq: 1, seen: 0, content: remote })
+  assert.equal(value, local)
+  await sync.run()
+  assert.equal(sent[0].content, local)
+  await sync.run({ seq: 2, seen: 1, content: remote })
+  await sync.run()
+  assert.equal(value, remote)
+  assert.equal(sent.length, 1)
+})
+
+test('a clipboard update queued during initialization survives stale and invalid packets', async () => {
+  let revision = 1,
+    value
+  const sync = new ClipboardSync(
+    async () => value,
+    async (c) => {
+      value = c
+      revision++
+    },
+    () => assert.fail('echo'),
+    async () => revision,
+  )
+  const init = sync.run()
+  const packet = { seq: 3, seen: 0, content: { kind: 'text', value: 'newest' } }
+  await Promise.all([
+    sync.run(packet),
+    sync.run({ ...packet, seq: 2 }),
+    sync.run({ ...packet, seq: 4, content: {} }),
+    init,
+  ])
+  assert.equal(sync.seen, 3)
+  assert.equal(value, packet.content)
+  await sync.run()
+})
+
+test('a copy just after a remote write still travels back on the next poll', async () => {
+  let revision = 1,
+    value,
+    reads = 0
+  const sent = []
+  const local = { kind: 'text', value: 'copied immediately' }
+  const sync = new ClipboardSync(
+    async () => value,
+    async (c) => {
+      value = c
+      revision++
+    },
+    (data) => sent.push(data),
+    async () => {
+      if (++reads === 3) {
+        value = local
+        revision++
+      }
+      return revision
+    },
+  )
+  await sync.run({ seq: 1, seen: 0, content: { kind: 'text', value: 'incoming' } })
+  await sync.run()
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0].content, local)
+})

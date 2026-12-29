@@ -1,6 +1,6 @@
 import type { Point, Rect } from './input.ts'
 
-export function everyTick(run: () => void, stepMs = 4) {
+export function everyTick(run: (elapsed?: number) => void, stepMs = 4) {
   const timer = setInterval(run, stepMs)
   return () => clearInterval(timer)
 }
@@ -72,7 +72,8 @@ export class DesktopPointer {
       (y - this.current.y) * this.size.height,
     )
     if (typeof interval === 'number' && interval > 0 && interval <= 32) {
-      this.timed = true
+      // Keep fractional nudges subdivided even when the timer is late.
+      this.timed = !!this.path.length || distance > 2
       ticks = interval / 4
       // A slow nudge shouldn't spend the whole gap since the previous move
       // in interpolation. Preserve queued paths and high-rate samples.
@@ -98,9 +99,9 @@ export class DesktopPointer {
     this.path.push({ x, y, ticks })
     this.remaining += ticks
     if (!ticks) return this.flush()
-    this.stop ??= this.schedule(() => this.tick(), this.stepMs)
+    this.stop ??= this.schedule((elapsed) => this.tick(elapsed), this.stepMs)
   }
-  private tick() {
+  private tick(elapsed: number = this.stepMs) {
     // Durations are expressed in 4 ms units. Subdivide only on the Mac receiver.
     // A Mac has twice as many ticks to follow a burst. Limit the speed jump
     // without slowing isolated corrections or waiting for a future sample.
@@ -115,7 +116,10 @@ export class DesktopPointer {
       for (const point of this.path) point.ticks *= limit / this.remaining
       this.remaining = limit
     }
-    let advance = (rate * this.stepMs) / 4
+    // A late timer used to add another full tick of lag to every sample.
+    // Recover at most one missed tick, without multiplying burst catch-up.
+    const elapsedSteps = this.timed ? Math.min(2, Math.max(1, elapsed / this.stepMs)) : 1
+    let advance = (Math.max(rate, elapsedSteps) * this.stepMs) / 4
     if (this.remaining <= advance + this.stepMs / 16) return this.flush()
     this.remaining -= advance
     while (this.path[0].ticks <= advance) {

@@ -1,4 +1,4 @@
-import { windowSession, routeWindow, availableSession } from './window-session.ts'
+import { windowSession, routeWindow, availableSession, balanceVideo } from './window-session.ts'
 import { MAX_WINDOWS, LoadGuard } from './capacity.ts'
 import type { AudioMode } from './audio.ts'
 import type { Drop } from './drag.ts'
@@ -115,7 +115,8 @@ async function workspace() {
     }
   }
   configureExplorer()
-  let shareGeneration = 0
+  let shareGeneration = 0,
+    captureGeneration = 0
   let warn = '',
     wasOnline = false,
     quitting = false,
@@ -150,6 +151,15 @@ async function workspace() {
 
   let load = new LoadGuard()
   let peerBusy = false
+  // Monitor IDs can be recycled after a display or connection change.
+  let playbackMonitor: number | undefined
+  function extraDisplays() {
+    if (mac) return []
+    const primary = screen.getPrimaryDisplay().id
+    return screen
+      .getAllDisplays()
+      .filter((d) => d.id !== primary && d.id !== control.monitor.id && d.id !== -1)
+  }
   const busy = () => load.busy || peerBusy
   const host = {
     desktop: control,
@@ -157,6 +167,16 @@ async function workspace() {
     warning,
     shortcut: () => shortcut,
     canUsePlayback: (): boolean => playbackBuild,
+    parkingPoint() {
+      if (playbackMonitor === undefined) return
+      const d = extraDisplays().find((d) => d.id === playbackMonitor)
+      if (!d) return
+      const { x, y, width, height } = d.bounds
+      return screen.dipToScreenPoint({
+        x: x + Math.floor(width / 2),
+        y: y + Math.floor(height / 2),
+      })
+    },
     async requestSound(title: string, signal: AbortSignal): Promise<'application' | 'local'> {
       show()
       const result = await dialog.showMessageBox(desk, {
@@ -176,7 +196,7 @@ async function workspace() {
     begin(slot: number) {
       selected = slot
       warn = ''
-      return ++shareGeneration
+      return ++captureGeneration
     },
     end() {
       shareGeneration++
@@ -184,7 +204,8 @@ async function workspace() {
     },
   }
   const sessions = Array.from({ length: MAX_WINDOWS }, (_, slot) => {
-    const input = slot === 0 ? control : new Control(link, control, slot)
+    // Desktop crossing retargets its helper. Keep each window's HWND/AX target intact.
+    const input = new Control(link, control, slot)
     input.warn = warning
     return windowSession(slot, input, host)
   })
@@ -196,9 +217,20 @@ async function workspace() {
   const current = () =>
     sessions[selected]?.video ? sessions[selected] : (active()[0] ?? sessions[0])
   const admissionLimit = () => (busy() ? 2 : link.windowLimit)
-  const canShare = () => !!availableSession(sessions, admissionLimit())
+  const canShare = () =>
+    !control.receiving && !control.portal && !!availableSession(sessions, admissionLimit())
+  let crossing = false
+  control.changed = () => {
+    const next = control.receiving || !!control.portal
+    if (next !== crossing) {
+      crossing = next
+      for (const s of sessions) s.desktopChanged()
+    }
+    state()
+  }
   function state() {
     if (wc.isDestroyed() || quitting) return
+    balanceVideo(sessions, busy())
     wc.send('update', 'state', {
       online: link.online,
       links: [...links],
@@ -220,7 +252,14 @@ async function workspace() {
       mac,
       playbackBuild,
       playbackOnDrop: playbackOnDrop(),
-      moveAsideOnDrop: saved.moveAsideOnDrop !== false,
+      moveAsideOnDrop: playbackMonitor !== undefined || saved.moveAsideOnDrop !== false,
+      playbackMonitor,
+      extraDisplays: extraDisplays().map(({ id, label, bounds }) => ({
+        id,
+        label,
+        width: bounds.width,
+        height: bounds.height,
+      })),
       playback: current().control.playback.phase,
       displays: screen
         .getAllDisplays()
@@ -346,7 +385,7 @@ async function workspace() {
     files.offer(paths)
   }
 
-  control.busy = () => !!active().length
+  control.busy = () => !link.peer?.duplex && sessions.some((s) => s.video)
   control.viewerId = (id?: number) =>
     sessions.find((s) => s.viewerId && (id === undefined || s.viewerId === id))?.viewerId ?? 0
   control.canOfferWindow = () => control.shareDrag && canShare()
@@ -385,6 +424,7 @@ async function workspace() {
     state()
   }
   function reset() {
+    playbackMonitor = undefined
     clipboardPeer = undefined
     selection = []
     selectionId++
@@ -410,6 +450,7 @@ async function workspace() {
         load = new LoadGuard()
         peerBusy = false
         for (const s of sessions) s.control.disconnect()
+        control.disconnect()
         if (shortcut) globalShortcut.unregister(releaseKey)
         shortcut = false
       } else {
@@ -503,7 +544,11 @@ async function workspace() {
         source,
         request,
         drop,
-        playbackOnDrop() ? 'playback' : saved.moveAsideOnDrop === false ? 'visible' : 'aside',
+        playbackOnDrop()
+          ? 'playback'
+          : saved.moveAsideOnDrop === false && playbackMonitor === undefined
+            ? 'visible'
+            : 'aside',
       )
     } catch {
       warning('Unable to capture. Check Screen Recording and restart Span.')
@@ -648,9 +693,19 @@ async function workspace() {
       save()
     }
     if (op === 'moveAsideOnDrop' && typeof data === 'boolean') {
+      playbackMonitor = undefined
       saved.moveAsideOnDrop = data
       save()
     }
+    if (
+      op === 'playbackMonitor' &&
+      link.online &&
+      desk.isFocused() &&
+      !control.receiving &&
+      !control.portal &&
+      extraDisplays().some((d) => d.id === data)
+    )
+      playbackMonitor = data
     if (
       op === 'playbackOnDrop' &&
       playbackBuild &&
@@ -708,6 +763,7 @@ async function workspace() {
     }
     if (op === 'fixture') panel('fixture', { width: 800, height: 540 })
     if (link.online) {
+      if (op === 'pick' && !canShare()) return []
       if (op === 'sendLink') {
         const url = webAddress(data)
         return !!url && link.send('webLink', url)
@@ -833,6 +889,7 @@ async function workspace() {
       if (op === 'display' && screen.getAllDisplays().some((d) => physical(d) && d.id === data)) {
         control.release()
         saved.display = control.display = data
+        if (playbackMonitor === data) playbackMonitor = undefined
         save()
         control.advertise()
       }
@@ -855,6 +912,7 @@ async function workspace() {
   }, 1500)
   const changed = (restore = true) => {
     if (playback()?.expected(screen.getAllDisplays())) return state()
+    if (restore) playbackMonitor = undefined
     if (restore) for (const s of sessions) s.restore()
     control.release()
     control.advertise()
@@ -891,6 +949,7 @@ async function workspace() {
     link.close()
     files.reset()
     for (const s of sessions) s.control.stop()
+    control.stop()
     globalShortcut.unregisterAll()
     tray.destroy()
   })

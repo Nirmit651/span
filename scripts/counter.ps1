@@ -36,6 +36,13 @@ $drop.Add_DragDrop({
 $form.Controls.AddRange(@($field,$button,$count,$drop))
 if ($CheckParking) {
   # Use only this disposable form. Do not inject keystrokes or move the desktop cursor.
+  $pad = [System.Windows.Forms.Panel]::new()
+  $pad.SetBounds(400,110,280,64)
+  $form.Controls.Add($pad)
+  $script:gesture = ''
+  $pad.Add_MouseDown({ $script:gesture = 'down' })
+  $pad.Add_MouseMove({ if ($script:gesture -eq 'down') { $script:gesture = 'move' } })
+  $pad.Add_MouseUp({ if ($script:gesture -eq 'move') { $script:gesture = 'up' } })
   $form.StartPosition = 'Manual'
   $area = ([System.Windows.Forms.Screen]::AllScreens | Sort-Object { $_.Bounds.Right } -Descending | Select-Object -First 1).WorkingArea
   $form.Location = [System.Drawing.Point]::new(($area.Left + 32), ($area.Top + 30))
@@ -100,6 +107,9 @@ if ($CheckParking) {
     }
     $pipe.WriteLine('source 1')
     Expect-Line 'source 1 visible'
+    $pipe.WriteLine('displaypark 0 0 0')
+    Expect-Line 'parkfailed'
+    if ($form.Bounds -ne $initialBounds) { throw 'Invalid destination moved the source' }
     $pipe.WriteLine('park')
     Expect-Line 'parked'
     if ($form.Left -lt ($area.Right - 110) -or $form.Top -lt ($area.Bottom - 110)) {
@@ -120,6 +130,15 @@ if ($CheckParking) {
     $pipe.WriteLine("down $point")
     $pipe.WriteLine("up $point")
     Wait-ForForm { $count.Text -eq '1' } 'click while the original is still parked'
+    $pipe.WriteLine('down 0.61 0.49 0')
+    $pipe.WriteLine('move 0.79 0.49 0')
+    $pipe.WriteLine('up 0.79 0.49 0')
+    Wait-ForForm { $script:gesture -eq 'up' } 'drag inside the parked client'
+    $pipe.WriteLine('down 0.62 0.49 0')
+    $pipe.WriteLine('move 0.77 0.49 0')
+    $pipe.WriteLine('reset')
+    Wait-ForForm { $script:gesture -eq 'move' -and !$pad.Capture } 'cancellation before mouse-up'
+    Write-Output 'Verified parked drag and cancellation inside the disposable client'
     $pipe.WriteLine('unpark')
     Expect-Line 'unparked'
     Wait-ForForm { $form.Bounds -eq $initialBounds } 'restore after click'

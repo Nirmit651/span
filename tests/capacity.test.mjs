@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LoadGuard, hardwareLimit, validLimit } from '../src/capacity.ts'
+import { LoadGuard, hardwareLimit, validLimit, videoRate } from '../src/capacity.ts'
+test('video budgets follow live windows and recover as load drops', () => {
+  assert.deepEqual(
+    [1, 2, 3, 4, 5].map((n) => videoRate(n, false)),
+    [60, 60, 40, 30, 24],
+  )
+  assert.deepEqual(
+    [5, 4, 3, 2, 1].map((n) => videoRate(n, true)),
+    [15, 15, 20, 30, 60],
+  )
+})
 test('the limiting hardware resource decides the initial window budget', () => {
   for (const [threads, gib, expected] of [
     [4, 32, 2],

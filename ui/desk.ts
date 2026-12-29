@@ -55,7 +55,7 @@ function cancelPlacement() {
 window.onblur = window.onpointercancel = cancelPlacement
 const modal = (id: string) => $(id) as HTMLDialogElement
 const picker = modal('picker')
-let tuckPickerWindow = false
+let pickerPlacementHint = ''
 for (const dialog of document.querySelectorAll('dialog')) {
   const button = ($('dismiss') as HTMLTemplateElement).content.firstElementChild!.cloneNode(
     true,
@@ -334,7 +334,8 @@ function render(s: any) {
   hide('shortcut', !online || !s.shortcut)
   hide('noShortcut', !online || s.shortcut)
   const windows = s.windows ?? []
-  renderSound(online && sending ? windows : [], other)
+  const sent = windows.filter((w: { sending: boolean }) => w.sending ?? sending).length
+  renderSound(online ? windows : [], other)
   hide('windowLimit', !online || !s.windowLimit)
   if (online && s.windowLimit)
     label(
@@ -347,10 +348,34 @@ function render(s: any) {
     )
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
-  tuckPickerWindow = !s.mac && !access && s.moveAsideOnDrop !== false
+  pickerPlacementHint =
+    !s.mac && !access && s.moveAsideOnDrop !== false
+      ? s.playbackMonitor !== undefined
+        ? 'Span moves the original to the selected extended display unless you allow resizing.'
+        : 'Span moves the original to a corner unless you allow resizing. You can change this in Settings → Window placement.'
+      : 'Keep the original open. Click in the viewer to focus it.'
   label('moveAsideLabel', s.mac ? 'After a window drop' : 'When sharing or dragging a window')
   hide('moveAsideOnDropRow', automatic)
-  field('moveAsideOnDrop').value = s.moveAsideOnDrop === false ? 'visible' : 'aside'
+  const placement = $('moveAsideOnDrop') as HTMLSelectElement
+  const monitors = s.extraDisplays ?? []
+  const monitorKey = JSON.stringify(monitors)
+  if (placement.dataset.monitors !== monitorKey) {
+    placement.dataset.monitors = monitorKey
+    placement.length = 2
+    for (const d of monitors)
+      placement.add(
+        new Option(
+          'Use ' + (d.label || 'extended display') + ' · ' + d.width + '×' + d.height,
+          'display:' + d.id,
+        ),
+      )
+  }
+  placement.value =
+    s.playbackMonitor !== undefined
+      ? 'display:' + s.playbackMonitor
+      : s.moveAsideOnDrop === false
+        ? 'visible'
+        : 'aside'
   hide('placementWindow', !sharing || windows.length < 2)
   label(
     'placementWindow',
@@ -434,7 +459,10 @@ function render(s: any) {
           ? 'High CPU use. Wait for load to drop or return a window.'
           : 'Return a window before sharing another.'
       : active
-        ? 'Drop the viewer within 24 px of the ' + s.side + ' edge to return it.'
+        ? 'Drop the viewer at the ' +
+          s.side +
+          ' edge to return it.' +
+          (s.canShare ? ' You can also share a local window.' : '')
         : s.directDrag
           ? 'Drop within 24 px of the ' + s.side + ' edge to share with control.'
           : 'Drop a title bar within 24 px of the ' + s.side + ' edge to offer a window.',
@@ -448,9 +476,11 @@ function render(s: any) {
         : access ||
           (s.control && !s.edgeReady
             ? 'Turn on keyboard and mouse on ' + other + ' too.'
-            : active
-              ? 'Desktop crossing pauses while a window is shared.'
-              : 'Allow full desktop control from the other computer.'),
+            : active && !s.peer.duplex
+              ? 'Update both apps to cross while sharing.'
+              : active && s.control
+                ? 'Cross at the paired edge. Window input pauses during desktop control.'
+                : 'Allow full desktop control from the other computer.'),
   )
   label(
     'clipHint',
@@ -470,7 +500,8 @@ function render(s: any) {
   )
   hide('session', !s.status)
   const menu = $('sessionList') as HTMLSelectElement
-  hide('another', !sending || !s.canShare)
+  hide('another', !active || !s.canShare)
+  label('another', sent ? 'Share another' : 'Share a window')
   menu.hidden = windows.length < 2
   if (
     menu.value !== session ||
@@ -479,17 +510,22 @@ function render(s: any) {
   ) {
     menu.replaceChildren(
       ...windows.map(
-        (item: { label: string; session: string }, i: number) =>
-          new Option((sending ? i + 1 + ' · ' : '') + item.label, item.session),
+        (item: { label: string; session: string; sending: boolean }, i: number) =>
+          new Option(
+            (item.sending ? 'Sending ' : 'Receiving ') + (i + 1) + ' · ' + item.label,
+            item.session,
+          ),
       ),
     )
     menu.value = session
   }
   label(
     'sessionStatus',
-    windows.length > 1
-      ? s.status.replace('one window', windows.length + ' windows')
-      : s.status || '',
+    sent && sent < windows.length
+      ? sent + ' sending · ' + (windows.length - sent) + ' receiving'
+      : windows.length > 1
+        ? s.status.replace('one window', windows.length + ' windows')
+        : s.status || '',
   )
   $('pick').querySelector('span')!.textContent = sending
     ? 'Sharing controls'
@@ -574,9 +610,13 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
     return 'Ready for the next drop. This window is still on your Mac desktop.'
   }
   if (!s.mac)
-    return s.parked || (!sharing && s.moveAsideOnDrop !== false)
-      ? 'Span keeps a small corner visible, even over full-screen apps. If you minimize the original, Span restores it in the corner to keep video playing.'
-      : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
+    return s.onDisplay
+      ? 'The original is on the extended display. Turn off Move the original aside to return it.'
+      : s.playbackMonitor !== undefined && !s.parked
+        ? 'New shares move to the selected display. Anyone viewing it can see the original. This choice lasts until disconnect or a display change.'
+        : s.parked || (!sharing && s.moveAsideOnDrop !== false)
+          ? 'Span keeps a small corner visible and restores minimized windows. For a clear desktop, connect a virtual monitor in Extend mode and select it below.'
+          : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
   if (!sharing || !s.parked) return ''
   return 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
 }
@@ -659,8 +699,12 @@ $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip', 'fileDrag'])
   $(id).onchange = () => call(id, field(id).checked)
 $('explorer').onchange = () => call('explorer', field('explorer').checked)
-$('moveAsideOnDrop').onchange = () =>
-  call('moveAsideOnDrop', field('moveAsideOnDrop').value === 'aside')
+$('moveAsideOnDrop').onchange = () => {
+  const value = field('moveAsideOnDrop').value
+  return value.startsWith('display:')
+    ? call('playbackMonitor', Number(value.slice(8)))
+    : call('moveAsideOnDrop', value === 'aside')
+}
 $('playback').onchange = () =>
   call('playbackOnDrop', { session, enabled: field('playback').checked })
 $('playbackNow').onclick = () => call('playbackNow', { session })
@@ -693,9 +737,7 @@ function filterChoices() {
   label(
     'pickerHint',
     matches.length
-      ? tuckPickerWindow
-        ? 'Span moves the original to a corner unless you allow resizing. You can change this in Settings → Window placement.'
-        : 'Keep the original open. Click in the viewer to focus it.'
+      ? pickerPlacementHint
       : choices.length
         ? 'No match. Check the title or move the window to this desktop and reopen the picker.'
         : 'No windows available. Check screen capture permissions.',
@@ -708,7 +750,7 @@ $('filter').oninput = filterChoices
 $('pick').onclick = () => openPicker(false)
 $('another').onclick = () => openPicker(true)
 async function openPicker(another: boolean) {
-  if (active && !sending) return call('showViewer', { session })
+  if (active && !sending && !another) return call('showViewer', { session })
   adding = another
   const managing = sending && !adding
   const opened = ++generation

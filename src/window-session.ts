@@ -530,6 +530,7 @@ export function windowSession(
     if (op === 'ready') {
       video.start()
       if (!video.sender) {
+        if (crossing()) video.wc.send('update', 'desktopControl', true)
         mediaInterrupted = video.w.isMinimized()
         if (mediaInterrupted) video.wc.send('update', 'viewerPaused', true)
       }

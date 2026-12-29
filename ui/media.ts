@@ -288,7 +288,10 @@ listen(async (op, data) => {
       }
     }
     if (op === 'parked' && !sender) showOriginal.hidden = !data
-    if (op === 'soundOffered' && !sender) requestSound.hidden = false
+    if (op === 'soundOffered' && !sender) {
+      requestSound.hidden = false
+      if (message === 'Waiting for sound approval…') notice('')
+    }
     if (op === 'tabSound' && !sender) returnSound.hidden = data !== true
     if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
     if (op === 'soundActive' && !sender) {

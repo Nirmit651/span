@@ -544,6 +544,25 @@ test('a busy clipboard retries, preserves a concurrent copy and accepts the next
   assert.equal(sent.length, 1)
 })
 
+test('a native clipboard revision can arrive just before its text is readable', async () => {
+  let revision = 1,
+    reads = 0
+  const sent = []
+  const content = { kind: 'text', value: 'delayed clipboard data' }
+  const sync = new ClipboardSync(
+    async () => (++reads === 1 ? undefined : content),
+    async () => assert.fail('unexpected write'),
+    (data) => sent.push(data.content),
+    async () => revision,
+  )
+  await sync.run()
+  revision++
+  await sync.run()
+  await sync.run()
+  assert.deepEqual(sent, [content])
+  assert.equal(reads, 2)
+})
+
 test('a clipboard update queued during initialization survives stale and invalid packets', async () => {
   let revision = 1,
     value

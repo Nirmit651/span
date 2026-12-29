@@ -105,7 +105,13 @@ export class ClipboardSync {
   private async poll() {
     const revision = await this.version?.()
     if (!this.active || (this.version && revision === this.revision)) return
-    const c = await this.read()
+    let c = await this.read()
+    // An empty read can precede a delayed clipboard payload at the same revision.
+    if (this.active && this.version && c === undefined) {
+      await wait(40)
+      if (!this.active) return
+      c = await this.read()
+    }
     if (!this.active || (this.version && (await this.version()) !== revision)) return
     if (!this.active) return
     this.revision = revision

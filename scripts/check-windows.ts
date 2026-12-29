@@ -99,6 +99,7 @@ async function checkGrants(link: Link) {
     writes.push(command)
   }
   control.available = true
+  let destination: Electron.Point | undefined
   let prompts = 0
   let resolve: (allow: boolean) => void = () => {}
   const host = {
@@ -108,6 +109,7 @@ async function checkGrants(link: Link) {
     clearInputWarning() {},
     shortcut: () => true,
     canUsePlayback: () => true,
+    parkingPoint: () => destination,
     begin: () => 1,
     end() {},
     requestSound: () => {
@@ -252,6 +254,14 @@ async function checkGrants(link: Link) {
       s.finish(false)
     }
     if (!mac) {
+      destination = { x: -960, y: 540 }
+      writes.length = 0
+      s.share(source, {}, undefined, 'aside')
+      assert.ok(!writes.some((line) => line.startsWith('displaypark')))
+      s.receive('presented', { token: s.token })
+      assert.equal(writes.at(-1), 'displaypark 0 -960 540')
+      s.finish(false)
+      destination = undefined
       writes.length = 0
       s.share(source, {}, undefined, 'aside')
       control.sourceStatus(1, 'hidden')

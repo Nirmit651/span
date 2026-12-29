@@ -304,13 +304,18 @@ async function checkWindowsPlacement(
     }
     const fixtureId = original?.getMediaSourceId().split(':')[1]
     let source
-    for (let i = 0; i < 60 && !source; i++) {
+    // A fresh Chrome profile must start and record the local clip before playback.
+    const deadline = Date.now() + (browser ? 30000 : 12000)
+    while (!source && Date.now() < deadline) {
       await wait(200)
       source = (await sources()).find((s) =>
-        browser ? s.name.startsWith(browser.title) : s.id.split(':')[1] === fixtureId,
+        browser ? s.name.startsWith(browser.title + ' Playing') : s.id.split(':')[1] === fixtureId,
       )
     }
-    assert.ok(source, 'Disposable test window unavailable')
+    assert.ok(
+      source,
+      browser ? 'Test browser did not reach playback' : 'Disposable test window unavailable',
+    )
     const id = Number(source.id.split(':')[1])
     sender.control.warn = console.warn
     sender.control.start()

@@ -43,10 +43,21 @@ export function windowsTestBrowser(name: string) {
           '-NonInteractive',
           '-Command',
           `
-        $p = Get-Process -Id ${child.pid}
-        if ($p.MainWindowHandle.ToInt64() -ne ${id} -or !$p.MainWindowTitle.StartsWith('${title}')) { exit 1 }
-        Add-Type -Name TestWindow -Namespace Span -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int mode);'
-        if (![Span.TestWindow]::ShowWindowAsync($p.MainWindowHandle, 7)) { exit 2 }
+        Add-Type -Name TestWindow -Namespace Span -MemberDefinition '
+          [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int mode);
+          [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);'
+        # ShowWindowAsync only queues the request. Verify the test window before
+        # each attempt and wait for Windows to report it minimized.
+        for ($attempt = 0; $attempt -lt 2; $attempt++) {
+          $p = Get-Process -Id ${child.pid} -ErrorAction Stop
+          if ($p.MainWindowHandle.ToInt64() -ne ${id} -or !$p.MainWindowTitle.StartsWith('${title}')) { exit 1 }
+          if (![Span.TestWindow]::ShowWindowAsync($p.MainWindowHandle, 7)) { exit 2 }
+          for ($i = 0; $i -lt 25; $i++) {
+            if ([Span.TestWindow]::IsIconic($p.MainWindowHandle)) { exit 0 }
+            Start-Sleep -Milliseconds 20
+          }
+        }
+        throw 'Windows did not minimize the disposable browser'
       `,
         ],
         { windowsHide: true, timeout: 6000 },

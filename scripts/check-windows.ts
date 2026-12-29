@@ -86,7 +86,13 @@ function fail(reason: unknown) {
 }
 // No renderer receives a start command in this check. Exercise only the grants.
 async function checkGrants(link: Link) {
-  const control = new Control(link)
+  const desktop = new Control(link)
+  const control = new Control(link, desktop, 0)
+  const desktopWrites: string[] = []
+  desktop.write = (line) => {
+    desktopWrites.push(line)
+  }
+  desktop.available = desktop.allow = true
   const writes: string[] = []
   control.start = () => {}
   control.write = (command) => {
@@ -95,8 +101,8 @@ async function checkGrants(link: Link) {
   control.available = true
   let prompts = 0
   let resolve: (allow: boolean) => void = () => {}
-  const s = windowSession(0, control, {
-    desktop: control,
+  const host = {
+    desktop,
     state() {},
     warning: fail,
     clearInputWarning() {},
@@ -110,7 +116,13 @@ async function checkGrants(link: Link) {
         resolve = (allow) => done(allow ? 'application' : 'local')
       })
     },
-  })
+  }
+  const s = windowSession(0, control, host)
+  const receiving = windowSession(1, new Control(link, desktop, 1), host)
+  desktop.changed = () => {
+    s.desktopChanged()
+    receiving.desktopChanged()
+  }
   const source = { name: 'Disposable', id: 'window:123:0' } as Electron.DesktopCapturerSource
   s.share(source, {})
   const token = s.token
@@ -118,6 +130,32 @@ async function checkGrants(link: Link) {
   s.receive('showOriginal', { token })
   assert.ok(!writes.includes('unpark'))
   s.settings('input', true)
+  const simultaneous = [s, receiving]
+  const incoming = 'd'.repeat(36)
+  const offer = {
+    token: incoming,
+    slot: 0,
+    value: { type: 'offer', sdp: 'a=candidate:1 1 udp 1 127.0.0.1 ' + (PORT + 1) + ' typ host' },
+  }
+  routeWindow(simultaneous, link, 'signal', offer, 2)
+  assert.equal(receiving.token, incoming)
+  assert.equal(receiving.video?.port, PORT + 2)
+  assert.equal(s.token, token)
+  desktop.receive('enter', { x: 0, y: 0.5 })
+  assert.ok(desktop.receiving && desktopWrites.some((line) => line.startsWith('target 0 ')))
+  assert.equal(writes.at(-1), 'reset')
+  const press = { token, value: { type: 'down', x: 0.4, y: 0.6, button: 0 } }
+  s.receive('input', press)
+  assert.ok(!writes.some((line) => line.startsWith('down ') || line.startsWith('target 0 ')))
+  desktop.receive('leave', undefined)
+  assert.equal(s.token, token)
+  assert.equal(receiving.token, incoming)
+  s.receive('input', press)
+  assert.equal(writes.at(-1), 'down 0.4 0.6 0')
+  receiving.finish(false)
+  console.log(
+    'Verified simultaneous slot-zero offers and isolated desktop control during streaming',
+  )
   s.receive('showOriginal', { token })
   assert.ok(writes.includes('unpark'))
   s.receive('requestSound', { token })
@@ -241,7 +279,9 @@ function peer(link: Link, warning: (reason: string) => void = fail) {
     canUsePlayback: () => process.argv.includes('--playback-display'),
     requestSound: async () => 'local' as const,
     begin: () => ++generation,
-    end() {},
+    end() {
+      balanceVideo(sessions, false)
+    },
   }
   const sessions = Array.from({ length: link.windowLimit }, (_, i) =>
     windowSession(i, i ? new Control(link, desktop, i) : desktop, host),
@@ -465,7 +505,7 @@ app
         [a, b],
         [b, a],
       ]) {
-        local.peer = { ip: '127.0.0.1', id: other.id, mac }
+        local.peer = { ip: '127.0.0.1', id: other.id, mac, duplex: true }
         local.online = true
         local.send = (op, data) => {
           queueMicrotask(() => other.onData({ op, data }))
@@ -562,6 +602,9 @@ app
     }
     const baseline = viewers.map((_, i) => frames(i))
     await until('all moving', () => baseline.every((f, i) => frames(i) > f + 5))
+    const encoderLimit = (i: number) =>
+      (senders[i].metrics as { encoderLimit?: number }).encoderLimit
+    await until('five live encoder limits', () => senders.every((_, i) => encoderLimit(i) === 24))
     assert.equal(new Set(viewers.map((v) => v.token)).size, count)
     assert.equal(availableSession(senders), undefined)
     const tokens = viewers.map((s) => s.token)
@@ -597,6 +640,7 @@ app
     }
     for (const s of viewers.slice(2)) s.finish()
     await until('return extras', () => senders.slice(2).every((s) => !s.video))
+    await until('full frame rates restored', () => encoderLimit(0) === 60 && encoderLimit(1) === 60)
     console.log('Verified five concurrent streams and independent returns')
     const token = senders[0].token
     // Mock the Mac visibility signal. Count actual WebRTC track replacements

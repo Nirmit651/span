@@ -55,6 +55,17 @@ On Windows, `npm run check:windows -- --windows-playback` uses disposable window
 
 Add `--browser=chrome` for a local WebM in a fresh Chrome profile. This checks movement after picker sharing, during both kinds of coverage and after a minimize under full screen, with the same viewer. The Chrome test also opens and restores the tagged Tab sound panel above the full-screen window without choosing a tab. For an isolated capture test, add `--in-process` to either Windows playback command. Both ends exchange signaling in memory and still encode and decode real WebRTC video. This mode exercises neither pairing nor TLS. Repeat over the LAN with a playing Chrome tab and a full-screen app on Windows, then return from the Mac and check the original.
 
+## Shared windows in both directions
+
+`npm run check:windows` also checks simultaneous offers for slot zero, desktop control during a share, and live video encoder limits at five and two senders. It sends a window back over the same connection and checks that returning one direction leaves the other playing. These are local checks. The encoder limits are ceilings, not measured frame rates.
+
+On the physical pair, use matching builds and disposable windows.
+
+1. Share an editor from the Mac. While viewing it, drag a Windows title bar to the paired edge. Check the two viewers, grant control to just one and verify the other stays view only. Return each independently. Repeat with the picker and with both computers sending at once.
+2. Enable keyboard and mouse control at both ends. Cross the edge in each direction while both streams play. Check small pointer corrections, scrolling and returning across the edge. Verify a viewer cannot relay desktop input back to its source and the previous window grants resume on return. Repeat with desktop control disabled.
+3. On Windows, set a spare physical or virtual monitor to **Extend**. Keep it separate from the primary and the paired edge display. Choose it under **Settings → Window placement → When sharing or dragging a window**. Share a window from the primary, cover the primary with a full-screen app and verify motion and drag input on the Mac. Return it and verify the original bounds. Repeat and disconnect the spare display during playback. Check recovery on the remaining desktop.
+4. With clipboard sync enabled on both machines, copy disposable multiline text, an image and replacement text in quick succession. Check the final paste in both directions, then switch sync off before copying another sample. Verify it stays local.
+
 ## Recovery checks
 
 Run `node --test tests/link.test.mjs` for a silent peer, a two-way traffic interruption with a failed retry, and simulated resume while locked. The tests use fresh identities and local sockets. They do not sleep the OS or modify network interfaces.

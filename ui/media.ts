@@ -27,19 +27,22 @@ let listenTest = false
 let generated = 0
 let controlEnabled = false
 let granted = false,
+  desktopControl = false,
   hiddenSource = false,
   blocked = false
 let message = 'Connecting…'
 const access = document.getElementById('access')!
 function updateViewer() {
   const waiting = recovery.waiting
-  controlEnabled = pictureReady && granted && !waiting && !hiddenSource
+  controlEnabled = pictureReady && granted && !waiting && !hiddenSource && !desktopControl
   if (!controlEnabled) keyboard.reset()
   access.textContent = controlEnabled
     ? blocked
       ? 'Click to refocus or return window'
       : 'Control enabled'
-    : 'View only'
+    : desktopControl
+      ? 'Desktop control active'
+      : 'View only'
   stats.textContent = hiddenSource
     ? 'Restore the original window or switch back to its desktop'
     : waiting
@@ -310,16 +313,17 @@ listen(async (op, data) => {
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
     if (op === 'verifyPattern') verifyPattern = true
     if (
+      op === 'desktopControl' ||
       op === 'viewerPaused' ||
       op === 'sourceHidden' ||
       op === 'senderInterrupted' ||
       op === 'access' ||
       op === 'keyboardBlocked'
     ) {
-      if (op === 'sourceHidden') {
-        hiddenSource = data === true
-        requestSound.disabled = hiddenSource
-      }
+      if (op === 'desktopControl') desktopControl = data === true
+      if (op === 'sourceHidden') hiddenSource = data === true
+      requestSound.disabled = hiddenSource || desktopControl
+      returnSound.disabled = showOriginal.disabled = desktopControl
       if (op === 'viewerPaused') minimized = data === true
       if (!sender) recovery.visibility(hiddenSource || minimized)
       if (op === 'senderInterrupted' && !sender) recovery.senderInterrupted(data === true)
@@ -367,6 +371,8 @@ setInterval(async () => {
   if (pc.connectionState !== 'connected') return
   const report = await pc.getStats()
   const metric: Record<string, number | string> = {}
+  if (videoSender && avTest)
+    metric.encoderLimit = videoSender.getParameters().encodings[0]?.maxFramerate ?? 60
   const appSound = capturedAudio?.diagnostics()
   if (appSound) {
     metric.appSound = appSound.sound

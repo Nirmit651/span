@@ -323,6 +323,9 @@ async function checkReceive() {
 
   right.busy = () => true
   right.canOfferWindow = () => true
+  // A viewer of the reverse stream is already open. The dragged local
+  // title still belongs to the source, not to that viewer.
+  right.viewerId = (id) => (id === undefined || id === 99 ? 99 : 0)
   sample(180, true)
   sample(12, true)
   sample(12, false)
@@ -859,6 +862,39 @@ async function checkReceive() {
     list.dispatchEvent(new Event('change'))
   `)
   assert.deepEqual(ops.splice(0), ['selectWindow replacement'])
+  const mixed = {
+    ...desktop,
+    active: true,
+    sending: false,
+    session: 'received',
+    status: 'Receiving one window',
+    canShare: true,
+    peer: { ...desktop.peer, duplex: true },
+    mac: false,
+    playbackBuild: false,
+    extraDisplays: [{ id: 9, label: 'Test virtual monitor', width: 1920, height: 1080 }],
+    windows: [
+      { session: 'received', label: 'Window 1', sending: false },
+      { session: 'local', label: 'Local test', sending: true, soundSession: 'local' },
+    ],
+  }
+  wc.send('update', 'state', mixed)
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`(() => {
+    const selector=document.querySelector('#moveAsideOnDrop')
+    selector.value='display:9'
+    selector.dispatchEvent(new Event('change'))
+    document.querySelector('#another').click()
+    return document.querySelector('#sessionStatus').textContent==='1 sending · 1 receiving' &&
+      !document.querySelector('#another').hidden && document.querySelector('#picker').open &&
+      !document.querySelector('#input').checked && !document.querySelector('#windowSound').hidden &&
+      selector.value==='display:9'
+  })()`),
+  )
+  await wc.executeJavaScript("document.querySelector('#picker').close()")
+  assert.deepEqual(ops.splice(0), ['playbackMonitor 9', 'pick undefined'])
+  console.log('Verified reverse-direction picker, per-source audio and extended display selection')
   wc.send('update', 'state', { ...firstShare, mac: false, explorer: true, playbackBuild: false })
   await painted()
   assert.ok(

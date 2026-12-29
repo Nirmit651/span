@@ -2,6 +2,11 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Two-way sharing and daily use
+
+- [x] Exercise simultaneous offers, independent returns, desktop control during streaming and encoder budgets with local WebRTC sessions. Cover clipboard contention, delayed pointer ticks and Windows drag cancellation in regression checks.
+- [ ] Run the [paired checks](docs/verification.md#shared-windows-in-both-directions) on the Mac and PC, including physical mouse movement, clipboard contention and Windows placement on an extended display. Span can use an existing Windows display. Automatic Windows virtual monitor creation remains open.
+
 ## Shared browser sound panel
 
 - [x] The user confirmed all five live streams played on the physical pair with build `db3aa0d36`. The Mac had one temporary display and all five sender ports in use.

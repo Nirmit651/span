@@ -209,6 +209,7 @@ async function workspace() {
     input.warn = warning
     return windowSession(slot, input, host)
   })
+  const helperFailed = () => control.failed || sessions.some((s) => s.control.failed)
   const playbackBuild = mac && existsSync(join(__dirname, 'playback-display'))
   const playbackOnDrop = () => playbackBuild && saved.playbackOnDrop !== false
   const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
@@ -241,7 +242,7 @@ async function workspace() {
       selection,
       selectionId,
       enabled: link.enabled,
-      helperFailed: control.failed,
+      helperFailed: helperFailed(),
       pausedByLock,
       peer: link.peer,
       peers: [...link.peers.values()].filter((p) => !link.trusted || p.id === link.trusted),
@@ -339,7 +340,7 @@ async function workspace() {
   }
   function applyFileDrag(retry = true) {
     disableEdgeFiles()
-    if (!link.online || saved.fileDrag === false || control.failed) return
+    if (!link.online || saved.fileDrag === false || helperFailed()) return
     const target = (landing = fileTarget(!!link.peer?.mac))
     control.fileDrag = true
     target.w.once('closed', () => {
@@ -755,7 +756,7 @@ async function workspace() {
       link.onTrust('')
       link.disconnect()
     }
-    if (op === 'network' && !control.failed) {
+    if (op === 'network' && !helperFailed()) {
       pausedByLock = false
       link.enabled = !link.enabled
       link.peers.clear()
@@ -926,7 +927,7 @@ async function workspace() {
   powerMonitor.on('suspend', () => link.disconnect())
   powerMonitor.on('resume', () => link.recover())
   powerMonitor.on('unlock-screen', () => {
-    if (!pausedByLock || quitting || control.failed) return
+    if (!pausedByLock || quitting || helperFailed()) return
     pausedByLock = false
     if (link.trusted) {
       link.enabled = true

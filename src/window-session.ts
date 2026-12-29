@@ -215,6 +215,7 @@ export function windowSession(
   ) {
     generation = host.begin(slot)
     desktop.release()
+    desktop.crossing.reset(true)
     token = id
     const edge = typeof along === 'number' && along >= 0 && along <= 1 ? along : undefined
     const position =
@@ -397,7 +398,10 @@ export function windowSession(
         state()
       }
     }
-    if (op === 'requestSound' && video.sender && !crossing()) void requestSound()
+    if (op === 'requestSound' && video.sender) {
+      if (crossing()) link.send('soundOffered', { token })
+      else void requestSound()
+    }
     if (op === 'returnSound' && video.sender && tabSound) setAppSound(false)
     if ((op === 'soundOffered' || op === 'soundDeclined') && !video.sender)
       video.wc.send('update', op)
@@ -598,7 +602,10 @@ export function windowSession(
         !!video && !video.w.isDestroyed() && (video.sender ? !viewerPaused : !video.w.isMinimized())
       )
     },
-    desktopChanged: updateRecovery,
+    desktopChanged() {
+      if (video && !video.sender) video.wc.send('update', 'desktopControl', crossing())
+      else updateRecovery()
+    },
     control,
     receive,
     ipc,

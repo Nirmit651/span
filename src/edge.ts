@@ -407,7 +407,7 @@ export class Control {
       this.dropZone(zone, !down)
     }
     if (drop && (viewer || this.canOfferWindow())) {
-      this.crossing.reset()
+      this.crossing.reset(true)
       this.cooldown = Date.now() + 800
       this.offer(drop)
     } else this.cross(p, !!down)

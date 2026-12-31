@@ -1,7 +1,7 @@
 // A disposable, pinned connection. No clipboard or saved pairing.
 import { app, ipcMain } from 'electron'
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { nativePath } from './native-path.ts'
 import { createInterface } from 'node:readline'
 import { Link, identity, interfaces } from './link.ts'
 import { command, directSDP } from './input.ts'
@@ -144,7 +144,7 @@ export async function lanTest(connected?: (link: Link) => Promise<void>) {
     const id = fixture.getMediaSourceId().split(':')[1]
     if (nativeInput) {
       if (!/^[1-9]\d*$/.test(id)) return finish(1, 'Invalid test window ID')
-      helper = spawn(join(__dirname, mac ? 'input' : 'input.exe'))
+      helper = spawn(nativePath(mac ? 'input' : 'input.exe'))
       helper.on('error', () => finish(1, 'Input helper unavailable'))
       helper.on('exit', () => finish(1, 'Input helper exited'))
       helper.stdin!.on('error', () => finish(1, 'Input pipe failed'))

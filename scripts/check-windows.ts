@@ -424,9 +424,10 @@ async function checkLoad(
     console.log(
       'Startup',
       JSON.stringify(
-        first.map(({ firstFrameMs, longestGapMs, frozenMs, dropped }) => ({
+        first.map(({ firstFrameMs, longestGapMs, callbackGapMs, frozenMs, dropped }) => ({
           firstFrameMs,
           longestGapMs,
+          callbackGapMs,
           frozenMs,
           dropped,
         })),
@@ -463,6 +464,7 @@ async function checkLoad(
           frames: now.map((m, j) => m.frames - last[j].frames),
           presented: now.map((m, j) => m.presented - last[j].presented),
           longestGapMs: now.map((m) => m.longestGapMs),
+          callbackGapMs: now.map((m) => m.callbackGapMs),
           decodeMs: now.map((m) => m.decodeMs),
           decoder: now.map((m) => m.engine),
           bufferMs: now.map((m) => m.videoBufferMs),
@@ -704,6 +706,8 @@ async function checkWindowsPlacement(
         [...values],
         viewer.metrics,
         original?.getBounds(),
+        original?.isAlwaysOnTop(),
+        cover.isFocused(),
         await original?.webContents.executeJavaScript('document.visibilityState'),
       )
       throw error
@@ -720,7 +724,7 @@ async function checkWindowsPlacement(
     }
     const fixtureId = original?.getMediaSourceId().split(':')[1]
     let source
-    // A fresh Chrome profile must start and record the local clip before playback.
+    // Allow time for a fresh Chrome profile to initialize before playback.
     const deadline = Date.now() + (browser ? 30000 : 12000)
     while (!source && Date.now() < deadline) {
       await wait(200)

@@ -1,7 +1,7 @@
 import { validLimit } from './capacity.ts'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { join } from 'node:path'
+import { nativePath } from './native-path.ts'
 
 type Display = Pick<Electron.Display, 'id' | 'bounds' | 'scaleFactor'>
 type Phase = 'starting' | 'moving' | 'playing' | 'returning' | 'closing'
@@ -96,7 +96,7 @@ export class Playback {
       child = launch
         ? launch()
         : spawn(
-            join(__dirname, process.platform === 'win32' ? 'input.exe' : 'playback-display'),
+            nativePath(process.platform === 'win32' ? 'input.exe' : 'playback-display'),
             ['--temporary'],
             { windowsHide: true },
           )

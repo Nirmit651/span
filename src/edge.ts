@@ -1,6 +1,6 @@
 import { screen, BrowserWindow } from 'electron'
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
-import { join } from 'node:path'
+import { nativePath } from './native-path.ts'
 import { createInterface } from 'node:readline'
 import { mac, panel } from './media.ts'
 import {
@@ -148,7 +148,7 @@ export class Control {
   start() {
     this.idle = false
     if (this.failed || this.helper) return
-    const helper = (this.helper = spawn(join(__dirname, mac ? 'input' : 'input.exe')))
+    const helper = (this.helper = spawn(nativePath(mac ? 'input' : 'input.exe')))
     const lost = () => {
       if (this.helper === helper) this.fail()
     }

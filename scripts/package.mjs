@@ -35,10 +35,12 @@ if (
   (notarize && (!signed || !mac))
 )
   throw Error('Invalid installer flags')
-const { signMac, macDevelopmentIdentity, makeInstaller, validate } = await import('./installer.mjs')
+const { signMac, macDevelopmentIdentity, makeInstaller, validate, archiveApp, lockRuntime } =
+  await import('./installer.mjs')
 if (installer) validate(signed, notarize)
 const devIdentity = mac && !installer ? macDevelopmentIdentity() : '-'
 // Never ship local diagnostics, test logs or stale files from a different build.
+const helpers = mac ? ['input', 'service.node'] : ['input.exe']
 const appFiles = [
   'main.cjs',
   'preload.cjs',
@@ -59,7 +61,7 @@ const appFiles = [
   'ridge.svg',
   'tide.svg',
   'span.png',
-  ...(mac ? ['input', 'service.node'] : ['input.exe']),
+  ...helpers,
   ...(mac && !installer ? ['playback-display'] : []),
 ]
 const prefix = mac ? 'Contents/Resources/app/' : 'resources/app/'
@@ -96,15 +98,19 @@ cpSync(mac ? join(runtime, 'Electron.app') : runtime, staging, {
   filter: (p) => basename(p) !== 'default_app.asar',
 })
 const res = join(staging, mac ? 'Contents/Resources' : 'resources')
-const app = join(res, 'app')
+const app = installer ? join(root, 'payload') : join(res, 'app')
 mkdirSync(app, { recursive: true })
-for (const file of appFiles) cpSync(join('dist', file), join(app, 'dist', file))
+for (const file of appFiles) {
+  const dest = installer && helpers.includes(file) ? join(res, 'native') : join(app, 'dist')
+  cpSync(join('dist', file), join(dest, file))
+}
 const { name, productName, version, main, license } = pkg
 writeFileSync(
   join(app, 'package.json'),
   JSON.stringify({ name, productName, version, main, license }),
 )
 cpSync('LICENSE.md', join(app, 'LICENSE.md'))
+const hash = installer ? await archiveApp(app, res) : undefined
 const notices = []
 for (const [path, info] of Object.entries(require('../package-lock.json').packages)) {
   if (!path || info.dev) continue
@@ -161,7 +167,21 @@ if (mac) {
     'NSAudioCaptureUsageDescription',
     'Send system audio only when you explicitly select audio sharing.',
   )
-  if (!installer)
+  if (installer) {
+    execFileSync('plutil', [
+      '-replace',
+      'ElectronAsarIntegrity',
+      '-json',
+      JSON.stringify({ 'Resources/app.asar': { algorithm: 'SHA256', hash } }),
+      plist,
+    ])
+    await lockRuntime(
+      join(
+        staging,
+        'Contents/Frameworks/Electron Framework.framework/Versions/A/Electron Framework',
+      ),
+    )
+  } else
     console.log(
       devIdentity === '-'
         ? 'Ad hoc signing: permissions can reset on rebuild'
@@ -181,6 +201,20 @@ if (mac) {
   )
   for (const group of groups)
     Resource.IconGroupEntry.replaceIconsForResource(resources.entries, group.id, group.lang, icons)
+  if (installer) {
+    const integrity = JSON.stringify([{ file: 'resources\\app.asar', alg: 'sha256', value: hash }])
+    // The Electron distribution can already describe default_app.asar.
+    resources.entries = resources.entries.filter(
+      (r) => r.type !== 'INTEGRITY' || r.id !== 'ELECTRONASAR',
+    )
+    resources.entries.push({
+      type: 'INTEGRITY',
+      id: 'ELECTRONASAR',
+      lang: groups[0].lang,
+      codepage: 0,
+      bin: new TextEncoder().encode(integrity).buffer,
+    })
+  }
   resources.outputResource(binary)
   const span = join(staging, 'Span.exe')
   writeFileSync(span, Buffer.from(binary.generate()))
@@ -188,11 +222,22 @@ if (mac) {
   const [group] = Resource.IconGroupEntry.fromEntries(saved.entries)
   if (group.getIconItemsFromEntries(saved.entries).length !== icons.length)
     throw Error('Incomplete Windows app icon')
+  if (installer) await lockRuntime(span)
   rmSync(exe)
 }
 if (existsSync(out)) renameSync(out, out + '.previous-' + Date.now())
 renameSync(staging, out)
 if (installer) {
+  // Exercise the actual installer runtime and sandboxed preload before packaging.
+  const exe = join(out, mac ? 'Contents/MacOS/Span' : 'Span.exe')
+  const probe = (...flags) =>
+    execFileSync(exe, ['--user-data-dir=' + join(root, 'probe'), '--span-test', ...flags], {
+      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
+      stdio: 'inherit',
+      timeout: 90000,
+    })
+  probe('--permissions')
+  if (process.env.GITHUB_ACTIONS === 'true') probe('--av-test', '--switch-test', '--background')
   await makeInstaller(root, out, version, signed, notarize)
   rmSync(root, { recursive: true })
 } else {

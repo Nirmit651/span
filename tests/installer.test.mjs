@@ -1,8 +1,34 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
-import { macDevelopmentIdentity } from '../scripts/installer.mjs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { extractFile } from '@electron/asar'
+import { archiveApp, macDevelopmentIdentity } from '../scripts/installer.mjs'
+import { nativePath } from '../src/native-path.ts'
+
+test('installer integrity covers the app while native helpers stay at fixed paths', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'span archive-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const source = join(root, 'payload')
+  const dist = join(source, 'dist')
+  mkdirSync(dist, { recursive: true })
+  const hashes = []
+  for (const text of ['first', 'other']) {
+    const res = join(root, text)
+    mkdirSync(res)
+    writeFileSync(join(dist, 'main.cjs'), text)
+    hashes.push(await archiveApp(source, res))
+    const archive = join(res, 'app.asar')
+    assert.equal(extractFile(archive, 'dist/main.cjs').toString(), text)
+    for (const name of ['input', 'service.node', 'input.exe']) {
+      assert.equal(nativePath(name, join(archive, 'dist')), join(res, 'native', name))
+      assert.equal(nativePath(name, dist), join(dist, name))
+    }
+  }
+  assert.notEqual(hashes[0], hashes[1])
+})
 
 test('a configured development fingerprint is exact and cannot request ad hoc signing', (t) => {
   const key = 'SPAN_MAC_DEV_IDENTITY'

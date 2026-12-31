@@ -21,6 +21,7 @@ import {
   type WebContents,
 } from 'electron'
 import { join } from 'node:path'
+import { nativePath } from './native-path.ts'
 export const mac = process.platform === 'darwin'
 // Span only loads bundled pages. Avoid Chromium's process-wide mDNS responder.
 // The renderer strips interface addresses before signaling (see directSDP).
@@ -272,7 +273,7 @@ export async function smoke(native: boolean) {
   let placement: 'initial' | 'moving' | 'parked' | 'returning' | 'recovered' = 'initial'
   const original = fixture.getBounds()
   const helper =
-    verifyInput || checkParking ? spawn(join(__dirname, mac ? 'input' : 'input.exe')) : undefined
+    verifyInput || checkParking ? spawn(nativePath(mac ? 'input' : 'input.exe')) : undefined
   helper?.on('error', () => finish(1, 'Could not start input helper'))
   function checkMinimize() {
     if (!helper) return finish(1, 'Missing placement helper')

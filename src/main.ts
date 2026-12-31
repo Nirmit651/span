@@ -24,6 +24,7 @@ import {
 import { claimInstance, watchSelection, setShortcut } from './shortcut.ts'
 import { profile } from './profile.ts'
 import { isAbsolute, join } from 'node:path'
+import { nativePath } from './native-path.ts'
 import { existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { smoke, capturePolicy, permissions, panel, sources, mac, resources } from './media.ts'
@@ -226,7 +227,7 @@ async function workspace() {
     return windowSession(slot, input, host)
   })
   const helperFailed = () => control.failed || sessions.some((s) => s.control.failed)
-  const playbackBuild = existsSync(join(__dirname, mac ? 'playback-display' : 'input.exe'))
+  const playbackBuild = existsSync(nativePath(mac ? 'playback-display' : 'input.exe'))
   const playbackOnDrop = () => playbackBuild && (saved.playbackOnDrop ?? mac) === true
   const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
   const physical = (d: Electron.Display) => playback()?.physical(d) ?? true

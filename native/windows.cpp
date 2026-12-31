@@ -24,7 +24,7 @@ struct Parking : WindowIdentity {
     WINDOWPLACEMENT placement;
     LONG anchor;
     HWND pressed,cover;
-    bool promoted,onDisplay;
+    bool promoted,onDisplay,retried;
     POINT pressPoint;
     bool dragging;
 } parked={};
@@ -138,12 +138,17 @@ bool maintainPlacement(bool returning=false){
     HWND above=GetAncestor(WindowFromPoint(sample),GA_ROOT);
     if(above==w)parked.cover=nullptr;
     bool promote=!topmost(w);
-    if((promote||(above&&above!=w&&above!=parked.cover&&above==GetForegroundWindow()))&&
+    // A fullscreen transition can reorder the same foreground HWND after
+    // our asynchronous move. Retry once, without fighting it indefinitely.
+    bool covered=above&&above!=w&&above==GetForegroundWindow();
+    if((promote||(covered&&(above!=parked.cover||!parked.retried)))&&
        !std::strcmp(sourceState(),"visible")){
         // Chromium tracks location changes but can miss a pure Z-order change.
         // Alternate by one pixel, with no drift and no change to foreground focus.
         LONG x=parked.anchor-(r.left==parked.anchor?1:0);
-        if(SetWindowPos(w,HWND_TOPMOST,x,r.top,0,0,passiveMove)){
+        // HWND_TOPMOST assigns the band. HWND_TOP reorders within that band.
+        if(SetWindowPos(w,promote?HWND_TOPMOST:HWND_TOP,x,r.top,0,0,passiveMove)){
+            parked.retried=above==parked.cover;
             parked.cover=above;
             parked.promoted|=promote;
             OffsetRect(&parked.corner,x-r.left,0);

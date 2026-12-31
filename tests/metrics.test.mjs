@@ -1,7 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { playoutTimes } from '../src/playout.ts'
+import { playoutTimes, presentationTimes } from '../src/playout.ts'
+
+test('measure real frame gaps separately from skipped renderer callbacks', () => {
+  const { stats, observe } = presentationTimes()
+  observe({ presentationTime: 600, presentedFrames: 1 })
+  observe({ presentationTime: 1800, presentedFrames: 31 })
+  assert.deepEqual(stats, {
+    firstFrameMs: 600,
+    longestGapMs: 40,
+    callbackGapMs: 1200,
+    presented: 31,
+  })
+  observe({ presentationTime: 2950, presentedFrames: 32 })
+  assert.equal(stats.longestGapMs, 1150)
+  assert.equal(stats.callbackGapMs, 1200)
+})
 
 test('pointer replay distinguishes sender pauses, arrival bursts and excess over 20 ms', () => {
   const result = spawnSync(process.execPath, ['scripts/replay-pointer.mjs', '-'], {

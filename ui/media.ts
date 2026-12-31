@@ -1,5 +1,5 @@
 import { captureLimits, captureRate, captureRecovery } from './capture.ts'
-import { playoutTimes } from '../src/playout.ts'
+import { playoutTimes, presentationTimes } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
@@ -24,10 +24,7 @@ let capture: ReturnType<typeof captureRecovery> | undefined
 let verifyPattern = false
 let avTest = false
 let measurePulses = false
-let presented = 0
-let firstFrameMs = 0,
-  previousFrame = 0,
-  longestGapMs = 0
+const presentation = presentationTimes()
 let listenTest = false
 let generated = 0
 let controlEnabled = false
@@ -94,12 +91,7 @@ let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
 function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
-  if (avTest) {
-    if (!presented) firstFrameMs = Math.round(m.presentationTime)
-    else longestGapMs = Math.max(longestGapMs, Math.round(m.presentationTime - previousFrame))
-    previousFrame = m.presentationTime
-    presented = m.presentedFrames
-  }
+  if (avTest) presentation.observe(m)
   recovery.frame(m.receiveTime ?? m.presentationTime)
   if (!pictureReady && !recovery.waiting) {
     pictureReady = true
@@ -454,9 +446,7 @@ setInterval(async () => {
         metric[r.kind + 'JitterMs'] = Math.round(r.jitter * 10000) / 10
       if (r.kind === 'video') {
         if (avTest) {
-          metric.presented = presented
-          metric.firstFrameMs = firstFrameMs
-          metric.longestGapMs = longestGapMs
+          Object.assign(metric, presentation.stats)
           metric.videoLost = r.packetsLost
         }
         const { buffer, minimum, target, decode } = videoTimes(r)

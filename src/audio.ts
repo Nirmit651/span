@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { join } from 'node:path'
+import { nativePath } from './native-path.ts'
 import type { WebContents } from 'electron'
 
 export type AudioMode = 'local' | 'application' | 'system'
@@ -34,7 +34,7 @@ export class AudioPackets {
 // Only the locally selected window ID can reach the capture process. There
 // is no "try system audio instead" path on capture failure.
 export function appAudio(wc: WebContents, windowId: number, version: number) {
-  const child = spawn(join(__dirname, process.platform === 'darwin' ? 'input' : 'input.exe'), [
+  const child = spawn(nativePath(process.platform === 'darwin' ? 'input' : 'input.exe'), [
     '--app-audio',
     String(windowId),
   ])

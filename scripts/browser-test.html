@@ -133,21 +133,15 @@
       keys++
       toggle()
     }
-    const stream = canvas.captureStream(30)
     if (/^#Span-[a-f0-9-]{36}$/.test(location.hash)) {
-      // Play an encoded clip in the Windows browser test without requiring FFmpeg.
+      // A newly opened Chrome window can start occluded. A recorder driven
+      // by requestAnimationFrame then produces an empty WebM header.
       const title = location.hash.slice(1)
-      document.title = title + ' Recording'
-      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm' })
-      recorder.ondataavailable = ({ data }) => {
-        stream.getTracks().forEach((track) => track.stop())
-        video.loop = true
-        video.src = URL.createObjectURL(data)
-        video.onplaying = () => (document.title = title + ' Playing')
-        video.play().catch((error) => (document.title = title + ' ' + error.name))
-      }
-      recorder.start()
-      setTimeout(() => recorder.stop(), 2400)
-    } else video.srcObject = stream
+      document.title = title + ' Loading'
+      video.loop = true
+      video.onplaying = () => (document.title = title + ' Playing')
+      video.src = 'moving-bar.webm'
+      video.play().catch((error) => (document.title = title + ' ' + error.name))
+    } else video.srcObject = canvas.captureStream(30)
   </script>
 </html>

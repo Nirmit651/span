@@ -10,8 +10,16 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs'
-import { basename, join, resolve } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
 import { createReadStream } from 'node:fs'
+import { createPackage, extractFile, getRawHeader } from '@electron/asar'
+import {
+  flipFuses,
+  getCurrentFuseWire,
+  FuseState,
+  FuseVersion,
+  FuseV1Options,
+} from '@electron/fuses'
 
 const mac = process.platform === 'darwin'
 const env = process.env
@@ -19,6 +27,36 @@ const identity = env.SPAN_MAC_IDENTITY
 const profile = env.SPAN_NOTARY_PROFILE
 const thumb = env.SPAN_WIN_THUMBPRINT
 const run = (tool, ...args) => execFileSync(tool, args, { stdio: 'inherit' })
+
+// Electron checks the header against the executable, then each file against
+// the header. Keep native helpers outside the archive and sign them separately.
+export async function archiveApp(source, resources) {
+  const archive = join(resources, 'app.asar')
+  await createPackage(source, archive)
+  for (const file of readdirSync(source, { recursive: true, withFileTypes: true })) {
+    if (!file.isFile()) continue
+    const path = join(file.parentPath, file.name)
+    if (!extractFile(archive, relative(source, path)).equals(readFileSync(path)))
+      throw Error('Installer archive changed: ' + file.name)
+  }
+  return createHash('sha256').update(getRawHeader(archive).headerString).digest('hex')
+}
+
+export async function lockRuntime(binary) {
+  const settings = {
+    [FuseV1Options.RunAsNode]: false,
+    [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
+    [FuseV1Options.EnableNodeCliInspectArguments]: false,
+    [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
+    [FuseV1Options.OnlyLoadAppFromAsar]: true,
+  }
+  await flipFuses(binary, { version: FuseVersion.V1, ...settings })
+  const wire = await getCurrentFuseWire(binary)
+  for (const [key, enabled] of Object.entries(settings)) {
+    if (wire[key] !== (enabled ? FuseState.ENABLE : FuseState.DISABLE))
+      throw Error('Could not set Electron fuse ' + key)
+  }
+}
 function sdk(name) {
   const bin = join(env['ProgramFiles(x86)'], 'Windows Kits', '10', 'bin')
   const path = readdirSync(bin)
@@ -84,7 +122,8 @@ export function signMac(app, signed, developmentIdentity = '-') {
       target,
     )
   }
-  const dist = join(app, 'Contents/Resources/app/dist')
+  const resources = join(app, 'Contents/Resources')
+  const dist = join(resources, existsSync(join(resources, 'app.asar')) ? 'native' : 'app/dist')
   const playback = join(dist, 'playback-display')
   if (existsSync(playback)) sign(playback, false, 'dev.span.workspace.playback-display')
   sign(join(dist, 'input'), false, 'dev.span.workspace.input')
@@ -161,13 +200,13 @@ function msix(root, app, file, version, signed) {
     )
     run(tool, 'verify', '/pa', '/all', '/v', path)
   }
-  const executables = ['Span.exe', 'resources/app/dist/input.exe']
+  const executables = ['Span.exe', 'resources/native/input.exe']
   if (signed) for (const name of executables) signWindows(join(app, name))
   run(makeappx, 'pack', '/d', app, '/p', file, '/h', 'SHA256')
   if (signed) signWindows(file)
   const check = join(root, 'unpacked')
   run(makeappx, 'unpack', '/p', file, '/d', check)
-  for (const name of [...executables, 'resources/app/dist/main.cjs']) {
+  for (const name of [...executables, 'resources/app.asar']) {
     if (!readFileSync(join(app, name)).equals(readFileSync(join(check, name))))
       throw Error('Installer payload changed: ' + name)
   }

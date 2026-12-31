@@ -1,6 +1,7 @@
 import { app, shell } from 'electron'
 import { existsSync, lstatSync, mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, win32 } from 'node:path'
+import { nativePath } from './native-path.ts'
 import { explorerSelection, forwardedSelection } from './selection.ts'
 
 const args = '--send-with-span --'
@@ -85,7 +86,7 @@ export function watchExplorer(receive: (paths: string[]) => void) {
 export function watchSelection(receive: (paths: string[]) => void) {
   if (!app.isPackaged) return
   if (process.platform === 'darwin') {
-    const take = require('./service.node') as () => string[]
+    const take = require(nativePath('service.node')) as () => string[]
     setInterval(() => {
       const paths = take()
       if (paths.length) receive(paths)

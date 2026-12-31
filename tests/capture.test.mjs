@@ -15,6 +15,8 @@ test('large groups reduce capture work and returning windows restores full detai
     [full, full, compact, compact, full, full],
   )
   assert.deepEqual(limits(2, true), compact)
+  assert.deepEqual(limits(5, true), [1280, 720, 15])
+  assert.deepEqual(limits(3, true), [1280, 720, 20])
   assert.deepEqual(limits(1, true), full)
   assert.deepEqual(captureLimits(60, true).frameRate, { ideal: 60, max: 60 })
 })

@@ -10,6 +10,7 @@ import { claimInstance, watchExplorer, explorerShortcut } from '../src/shortcut.
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
+import { LoadGuard } from '../src/capacity.ts'
 import { browserPath, tabBridge } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
 import { lanTest } from '../src/lan-test.ts'
@@ -288,11 +289,14 @@ async function checkGrants(link: Link) {
 }
 function peer(link: Link, warning: (reason: string) => void = fail) {
   let generation = 0
+  let peerBusy = false
+  const load = new LoadGuard()
   const desktop = new Control(link)
   const host = {
     desktop,
+    load: () => load,
     state() {
-      balanceVideo(sessions, false)
+      balanceVideo(sessions, peerBusy || load.busy)
     },
     warning,
     clearInputWarning() {},
@@ -302,13 +306,29 @@ function peer(link: Link, warning: (reason: string) => void = fail) {
     requestSound: async () => 'local' as const,
     begin: () => ++generation,
     end() {
-      balanceVideo(sessions, false)
+      host.state()
     },
   }
   const sessions = Array.from({ length: link.windowLimit }, (_, i) =>
     windowSession(i, i ? new Control(link, desktop, i) : desktop, host),
   )
-  link.onData = ({ op, data }) => routeWindow(sessions, link, op, data)
+  link.onData = ({ op, data }) => {
+    if (op === 'windowBusy') {
+      peerBusy = data === true
+      return host.state()
+    }
+    routeWindow(sessions, link, op, data)
+  }
+  if (duplex || pairedLoad)
+    setInterval(() => {
+      if (
+        link.online &&
+        load.sample(undefined, mac ? powerMonitor.getCurrentThermalState() : 'unknown')
+      ) {
+        link.send('windowBusy', load.busy)
+        host.state()
+      }
+    }, 1500).unref()
   ipcMain.on('send', ({ sender }, op, data) => {
     for (const s of sessions) s.ipc(sender, op, data)
   })
@@ -400,7 +420,8 @@ async function checkLoad(
       )
       throw e
     })
-    let last = read()
+    const first = read()
+    let last = first
     const start = performance.now()
     for (let i = 1; i <= 60; i++) {
       if ((i === 3 || i === 5) && viewers.some((s) => s.slot === 2)) {
@@ -429,6 +450,12 @@ async function checkLoad(
           streams: remote?.tones && senders.map((s) => s.metrics),
           thermal,
           frames: now.map((m, j) => m.frames - last[j].frames),
+          presented: now.map((m, j) => m.presented - last[j].presented),
+          decodeMs: now.map((m) => m.decodeMs),
+          decoder: now.map((m) => m.engine),
+          bufferMs: now.map((m) => m.videoBufferMs),
+          jitterMs: now.map((m) => m.videoJitterMs),
+          videoLost: now.map((m) => m.videoLost),
           frozenMs: now.map((m) => m.frozenMs),
           latency: now.map((m) => m.captureToDisplay),
           size: now.map((m) => m.size),
@@ -444,12 +471,23 @@ async function checkLoad(
       assert.notEqual(thermal, 'critical')
       for (const [j, m] of now.entries()) {
         assert.ok(
-          m.frames > last[j].frames && m.audioPackets > last[j].audioPackets,
+          m.frames > last[j].frames &&
+            m.presented > last[j].presented &&
+            m.audioPackets > last[j].audioPackets,
           'Stream stalled ' + j,
         )
         assert.ok(outliers[j].length < 2, 'Wrong audio ' + j)
       }
       last = now
+    }
+    // Decoding can continue through repeated visible freezes. Check actual
+    // presentation and account for startup separately from the five minutes.
+    for (const [j, m] of last.entries()) {
+      const frozen = m.frozenMs - first[j].frozenMs
+      assert.ok(
+        frozen >= 0 && frozen <= 3000,
+        'Stream ' + j + ' frozen for ' + frozen + ' ms in five minutes',
+      )
     }
   } finally {
     local?.stop()

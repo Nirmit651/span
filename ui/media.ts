@@ -23,6 +23,8 @@ let minimized = false
 let capture: ReturnType<typeof captureRecovery> | undefined
 let verifyPattern = false
 let avTest = false
+let measurePulses = false
+let presented = 0
 let listenTest = false
 let generated = 0
 let controlEnabled = false
@@ -89,6 +91,7 @@ let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
 function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
+  if (avTest) presented = m.presentedFrames
   recovery.frame(m.receiveTime ?? m.presentationTime)
   if (!pictureReady && !recovery.waiting) {
     pictureReady = true
@@ -108,7 +111,7 @@ pc.onconnectionstatechange = () => {
   recovery.change(pc.connectionState, !sender)
 }
 pc.ontrack = (event) => {
-  if (avTest && event.track.kind === 'audio')
+  if (measurePulses && event.track.kind === 'audio')
     void observePulses(
       video,
       event.track,
@@ -163,9 +166,14 @@ async function updateRate() {
       }
       const track = stream?.getVideoTracks()[0]
       if (track && adjustCapture) {
-        const width = track.getConstraints().width
+        const { width, frameRate: fps } = track.getConstraints()
         const limits = captureLimits(desired)
-        if (typeof width !== 'object' || width.max !== limits.width.max)
+        if (
+          typeof width !== 'object' ||
+          width.max !== limits.width.max ||
+          typeof fps !== 'object' ||
+          fps.max !== limits.frameRate.max
+        )
           await track
             .applyConstraints(limits)
             .catch(() => console.warn('Capture kept its previous size'))
@@ -194,6 +202,9 @@ async function start(data: any) {
   sender = data.sender
   frameRate = data.frameRate ?? 60
   avTest = data.avTest === true
+  // Continuous-tone load tests have no flashes. Avoid a synchronous GPU
+  // readback on every decoded frame while measuring their playback.
+  measurePulses = avTest && !data.videoOnly
   if (avTest) video.muted = true
   listenTest = avTest && data.listenTest === true && !sender
   if (listenTest) {
@@ -419,6 +430,10 @@ setInterval(async () => {
       if ((r.kind === 'video' || r.kind === 'audio') && Number.isFinite(r.jitter))
         metric[r.kind + 'JitterMs'] = Math.round(r.jitter * 10000) / 10
       if (r.kind === 'video') {
+        if (avTest) {
+          metric.presented = presented
+          metric.videoLost = r.packetsLost
+        }
         const { buffer, minimum, target, decode } = videoTimes(r)
         if (buffer !== undefined) metric.videoBufferMs = buffer
         if (minimum !== undefined) metric.videoMinimumMs = minimum

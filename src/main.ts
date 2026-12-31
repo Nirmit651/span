@@ -178,6 +178,7 @@ async function workspace() {
   const busy = () => load.busy || peerBusy
   const host = {
     desktop: control,
+    load: () => load,
     state,
     warning,
     shortcut: () => shortcut,

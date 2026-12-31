@@ -39,6 +39,8 @@ To measure Windows sending five streams to a Mac, use the same revision on both.
 
 Repeat with `--duplex` on both commands for three Windows sources and two Mac sources. Each computer should report both sender timing and decoded frequencies from the other computer. Only the 500 Hz stream should go silent. To check this routing on a single computer, use `npm run check:windows -- --duplex` without `--paired-load`. Both logical peers then use the local OS and share its CPU and memory counters.
 
+Every five-second interval must advance both decoded and presented frames. For these continuously moving test patterns, each receiver must report no more than three seconds of [WebRTC freeze time](https://www.w3.org/TR/webrtc-stats/#dom-rtcinboundrtpstreamstats-totalfreezesduration) over the five measured minutes (1%). Inspect the decode, jitter, buffer, frame presentation and packet loss counters together. Overlapping freeze durations on two streams do not add up to elapsed time. Static documents can intentionally sit unchanged and are outside this test.
+
 For edge delivery, first confirm a drop waits for approval. Enable **Save incoming edge drops to Downloads until disconnect** on the receiver. Send two files with identical names from different folders and a nested folder. Verify their contents under separate new folders in Downloads. Check that ordinary file offers still wait for approval, cancellation leaves no partial file in Downloads, disconnect resets the switch and removing the history entry leaves delivered files intact.
 
 ## Windows temporary display

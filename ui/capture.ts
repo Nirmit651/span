@@ -48,6 +48,8 @@ export function captureRecovery(
 // A lower encoder rate alone can leave five 4K sources capturing at 60 fps.
 // Keep the source aspect ratio and allow high resolution again as shares end.
 export function captureLimits(rate: number, measured = false) {
+  if (rate <= 20 && !measured)
+    return { width: { max: 1280 }, height: { max: 720 }, frameRate: { ideal: rate, max: rate } }
   const compact = rate <= 30 || measured
   const fps = rate <= 30 ? 30 : 60
   return {

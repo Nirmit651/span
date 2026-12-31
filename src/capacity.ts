@@ -30,17 +30,36 @@ export function cpuTotals() {
   return { idle, total }
 }
 
+type VideoMetrics = { frames?: number; freezes?: number; frozenMs?: number }
+
 // Only gate new shares. Returning windows is always allowed. Use hysteresis
 // so a short burst while a browser opens cannot flap the sharing controls.
 export class LoadGuard {
   private previous?: ReturnType<typeof cpuTotals>
   private consecutive = 0
+  private cooling = 0
   busy = false
+  // Compare consecutive one-second reports from the same viewer. A static
+  // document or one late frame must not lower quality across the desktop.
+  observe(previous: VideoMetrics, next: VideoMetrics) {
+    if (
+      Number(next.frames) - Number(previous.frames) >= 8 &&
+      Number(next.freezes) - Number(previous.freezes) >= 2 &&
+      Number(next.frozenMs) - Number(previous.frozenMs) >= 300
+    )
+      this.cooling = 10
+  }
   sample(now = cpuTotals(), thermal = 'unknown', speed = 100) {
     const last = this.previous
     this.previous = now
     // An OS throttle can lower reported utilization even while it limits video.
-    if (thermal === 'serious' || thermal === 'critical' || (speed > 0 && speed <= 50)) {
+    if (
+      this.cooling ||
+      thermal === 'serious' ||
+      thermal === 'critical' ||
+      (speed > 0 && speed <= 50)
+    ) {
+      if (this.cooling) this.cooling--
       this.consecutive = 0
       const changed = !this.busy
       this.busy = true

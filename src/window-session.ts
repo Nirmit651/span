@@ -7,7 +7,7 @@ import { canForwardInput, directSDP, resizeCommand, usesMediaPort } from './inpu
 import { type Control } from './edge.ts'
 import { PORT, type Link } from './link.ts'
 import { mac, mediaPanel } from './media.ts'
-import { videoRate } from './capacity.ts'
+import { videoRate, type LoadGuard } from './capacity.ts'
 
 // Keep the window, native target, input grants, capture and timers together.
 // Window titles stay local. The peer only sees a random session token.
@@ -16,6 +16,7 @@ export function windowSession(
   control: Control,
   host: {
     desktop: Control
+    load?: () => LoadGuard
     state: () => void
     warning: (text: string) => void
     clearInputWarning: () => void
@@ -576,6 +577,8 @@ export function windowSession(
     }
     if (op === 'metrics') {
       if (data.frames > 0) clearTimeout(deadline)
+      if (!video.sender && !video.w.isMinimized() && !mediaInterrupted)
+        host.load?.().observe(metrics, data)
       metrics = data
     }
   }

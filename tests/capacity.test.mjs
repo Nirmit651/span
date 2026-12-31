@@ -56,3 +56,21 @@ test('thermal and severe clock limits reduce video budgets until sustained recov
     assert.equal(load.busy, false)
   }
 })
+test('repeated freezes in moving video lower load even when CPU is idle', () => {
+  const load = new LoadGuard()
+  let n = 0
+  const tick = () => load.sample({ idle: ++n * 80, total: n * 100 })
+  const start = { frames: 30, freezes: 4, frozenMs: 1000 }
+  const stalled = { frames: 51, freezes: 6, frozenMs: 1600 }
+  load.observe({}, stalled)
+  load.observe(start, { ...stalled, frames: 32 })
+  load.observe(start, { ...stalled, freezes: 5 })
+  assert.equal(tick(), false)
+  assert.equal(load.busy, false)
+  load.observe(start, stalled)
+  assert.ok(tick())
+  assert.ok(load.busy)
+  for (let i = 0; i < 11; i++) assert.equal(tick(), false)
+  assert.ok(tick())
+  assert.equal(load.busy, false)
+})

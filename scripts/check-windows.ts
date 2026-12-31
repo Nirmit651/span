@@ -904,7 +904,7 @@ async function checkWindowsPlacement(
           }
         }
         await Promise.all([
-          browser.minimize(id),
+          browser.minimize(id, Number(cover.getNativeWindowHandle().readBigUInt64LE())),
           until('browser minimize', () => sender.snapshot().sourceHidden),
         ])
         await until('browser restored', () => !sender.snapshot().sourceHidden)

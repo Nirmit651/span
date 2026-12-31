@@ -631,7 +631,9 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
       : s.playbackMonitor !== undefined && !s.parked
         ? 'New shares move to the selected display. Anyone viewing it can see the original. This choice lasts until disconnect or a display change.'
         : s.parked || (!sharing && s.moveAsideOnDrop !== false)
-          ? 'Span keeps a small corner visible and restores minimized windows. For a clear desktop, connect a virtual monitor in Extend mode and select it below.'
+          ? s.playbackBuild
+            ? 'Span restores minimized windows in the corner. To hide the corner, use the temporary display with the MikeTheTech driver or select an extended display below.'
+            : 'Span restores minimized windows in the corner. To hide the corner, select an extended display below.'
           : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
   if (!sharing || !s.parked) return ''
   return 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'

@@ -63,11 +63,11 @@ test('release preflight lists missing settings without signing or printing their
   if (process.platform === 'darwin') {
     assert.match(result.stderr, /SPAN_MAC_IDENTITY/)
     assert.match(result.stderr, /SPAN_NOTARY_PROFILE/)
-  } else {
+  } else if (process.platform === 'win32' && process.arch === 'x64') {
     assert.match(result.stderr, /SPAN_WIN_THUMBPRINT/)
     assert.match(result.stderr, /SPAN_WIN_PUBLISHER/)
     assert.match(result.stderr, /SPAN_TIMESTAMP_URL/)
-  }
+  } else assert.match(result.stderr, /requires Windows x64/)
 })
 
 test('signed packaging never falls back to an unsigned build', () => {

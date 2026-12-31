@@ -35,12 +35,17 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
       })
       panel.once('error', fail)
     },
-    minimize(id: number) {
-      if (!Number.isSafeInteger(id) || !child.pid || child.exitCode !== null)
+    async minimize(id: number, cover: number) {
+      if (
+        !Number.isSafeInteger(id) ||
+        !Number.isSafeInteger(cover) ||
+        !child.pid ||
+        child.exitCode !== null
+      )
         throw Error('Invalid test window')
       // PowerShell startup may be slow on a fresh Windows runner. Never
       // block the main process that must observe the minimize and recover.
-      return promisify(execFile)(
+      const { stdout } = await promisify(execFile)(
         'powershell.exe',
         [
           '-NoProfile',
@@ -49,7 +54,10 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
           `
         Add-Type -Name TestWindow -Namespace Span -MemberDefinition '
           [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int mode);
+          [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
           [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);'
+        # Electron can still report focus after the OS foreground has changed.
+        $hadFocus = [Span.TestWindow]::GetForegroundWindow().ToInt64() -eq ${cover}
         # ShowWindowAsync only queues the request. Verify the test window before
         # each attempt and wait for Windows to report it minimized.
         for ($attempt = 0; $attempt -lt 2; $attempt++) {
@@ -57,7 +65,19 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
           if ($p.MainWindowHandle.ToInt64() -ne ${id} -or !$p.MainWindowTitle.StartsWith('${title}')) { exit 1 }
           if (![Span.TestWindow]::ShowWindowAsync($p.MainWindowHandle, 7)) { exit 2 }
           for ($i = 0; $i -lt 25; $i++) {
-            if ([Span.TestWindow]::IsIconic($p.MainWindowHandle)) { exit 0 }
+            if ([Span.TestWindow]::IsIconic($p.MainWindowHandle)) {
+              for ($j = 0; $j -lt 150; $j++) {
+                Start-Sleep -Milliseconds 20
+                if (![Span.TestWindow]::IsIconic($p.MainWindowHandle)) {
+                  Start-Sleep -Milliseconds 200
+                  $after = [Span.TestWindow]::GetForegroundWindow().ToInt64()
+                  if ($hadFocus -and $after -ne ${cover}) { throw 'Native cover lost foreground on restore' }
+                  Write-Output "Native foreground: cover before=$hadFocus cover after=$($after -eq ${cover}) original after=$($after -eq ${id})"
+                  exit 0
+                }
+              }
+              throw 'The disposable Chrome window stayed minimized'
+            }
             Start-Sleep -Milliseconds 20
           }
         }
@@ -66,6 +86,7 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
         ],
         { windowsHide: true, timeout: 15000 },
       )
+      console.log(stdout.trim())
     },
     async stop() {
       child.kill()

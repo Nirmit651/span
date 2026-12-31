@@ -895,11 +895,20 @@ async function checkReceive() {
   await wc.executeJavaScript("document.querySelector('#picker').close()")
   assert.deepEqual(ops.splice(0), ['playbackMonitor 9', 'pick undefined'])
   console.log('Verified reverse-direction picker, per-source audio and extended display selection')
+  wc.send('update', 'state', { ...firstShare, mac: false, playbackOnDrop: false })
+  await painted()
+  assert.ok(
+    await wc.executeJavaScript(`
+      !document.querySelector('#playbackRow').hidden &&
+      document.querySelector('#placementHint').textContent.includes('MikeTheTech')
+    `),
+  )
   wc.send('update', 'state', { ...firstShare, mac: false, explorer: true, playbackBuild: false })
   await painted()
   assert.ok(
     await wc.executeJavaScript(`
     document.querySelector('#playbackRow').hidden && !document.querySelector('#moveAsideOnDropRow').hidden &&
+    !document.querySelector('#placementHint').textContent.includes('MikeTheTech') &&
     document.querySelector('#moveAsideLabel').textContent.includes('sharing or dragging') &&
     !document.querySelector('#explorerHint').hidden &&
     document.querySelector('#explorerHint').textContent.trim().includes('Show more options → Send to → Send with Span') &&

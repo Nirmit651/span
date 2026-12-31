@@ -141,8 +141,7 @@ bool maintainPlacement(bool returning=false){
     // A full-screen app can have a separate, nonactivating surface above it.
     // Bound retries by the focused window, even if the surface changes.
     bool covered=above&&above!=w&&foreground&&foreground!=w&&
-        (above==foreground||(topmost(foreground)&&GetWindowRect(foreground,&bounds)&&
-                             PtInRect(&bounds,sample)));
+        (above==foreground||(GetWindowRect(foreground,&bounds)&&PtInRect(&bounds,sample)));
     if(parked.cover!=foreground)parked.cover=nullptr;
     bool promote=!topmost(w);
     if((promote||(covered&&(!parked.cover||!parked.retried)))&&

@@ -42,17 +42,14 @@ test('large groups reduce capture work and returning windows restores full detai
   assert.deepEqual(limits(1, true), full)
   assert.deepEqual(captureLimits(60, true).frameRate, { ideal: 60, max: 60 })
 })
-test('a short cooldown cuts capture fps immediately without resizing HD twice', (t) => {
+test('a short cooldown cuts encoder fps without restarting the HD capture clock', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   let changes = 0
   const sizing = captureSizing(() => changes++)
   const limits = (rate) => captureLimits(rate, false, sizing.keepHD)
   sizing.change(24, 15)
-  assert.deepEqual(limits(15), {
-    width: { max: 1920 },
-    height: { max: 1080 },
-    frameRate: { ideal: 15, max: 15 },
-  })
+  assert.equal(captureRate(15, false), 15)
+  assert.deepEqual(limits(15), captureLimits(24))
   t.mock.timers.tick(23500)
   assert.equal(limits(15).width.max, 1920)
   sizing.change(15, 24)
@@ -61,9 +58,11 @@ test('a short cooldown cuts capture fps immediately without resizing HD twice', 
   sizing.change(30, 15)
   t.mock.timers.tick(20000)
   sizing.change(15, 20)
+  assert.deepEqual(limits(20), captureLimits(30))
   t.mock.timers.tick(5000)
   assert.equal(changes, 1)
   assert.equal(limits(20).width.max, 1280)
+  assert.equal(limits(20).frameRate.max, 20)
   sizing.change(60, 20)
   assert.equal(limits(20).width.max, 1280)
 })

@@ -445,8 +445,9 @@ setInterval(async () => {
   const metric: Record<string, number | string> = {}
   if (videoSender && avTest) {
     metric.encoderLimit = videoSender.getParameters().encodings[0]?.maxFramerate ?? 60
-    const width = videoSender.track?.getConstraints().width
+    const { width, frameRate } = videoSender.track?.getConstraints() ?? {}
     if (typeof width === 'object' && width.max) metric.captureWidth = width.max
+    if (typeof frameRate === 'object' && frameRate.max) metric.captureFps = frameRate.max
   }
   const appSound = capturedAudio?.diagnostics()
   if (appSound) {
@@ -527,7 +528,12 @@ setInterval(async () => {
     }
   })
   if (canBuffer())
-    metric.playoutTargetMs = reserve.sample(Number(metric.fps), Number(metric.videoJitterMs))
+    metric.playoutTargetMs = reserve.sample(
+      Number(metric.fps),
+      Number(metric.videoJitterMs),
+      Number(metric.audioConcealments),
+      Number(metric.frozenMs),
+    )
   send('metrics', metric)
 }, 1000)
 function input(a: Action) {

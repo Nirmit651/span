@@ -502,13 +502,14 @@ async function checkLoad(
       }
       const now = read()
       if (loadRecovery) {
-        const rates = senders.map((s) => (s.metrics as { encoderLimit?: number }).encoderLimit)
+        const rates = senders.map((s) => s.metrics as Record<string, number>)
         if (
-          rates.every((rate) => rate === 15) &&
-          senders.every((s) => (s.metrics as { captureWidth?: number }).captureWidth === 1920)
+          rates.every(
+            (m) => m.encoderLimit === 15 && m.captureWidth === 1920 && m.captureFps === 30,
+          )
         )
           reduced = true
-        if (reduced && rates.every((rate) => rate === 24)) recovered = true
+        if (reduced && rates.every((m) => m.encoderLimit === 24)) recovered = true
       }
       const audio = viewers.map((_, j) => probes.map((p) => p[j]).sort((a, b) => a - b)[2])
       const outliers = viewers.map(({ slot }, j) => {
@@ -560,7 +561,7 @@ async function checkLoad(
     }
     if (remote) remote.sampled = true
     if (loadRecovery)
-      assert.ok(recovered, 'Expected HD capture at 15 fps during cooldown and recovery to 24 fps')
+      assert.ok(recovered, 'Expected unchanged HD capture and encoder recovery from 15 to 24 fps')
     // Decoding can continue through repeated visible freezes. Check actual
     // presentation and account for startup separately from the five minutes.
     for (const [j, m] of last.entries()) {

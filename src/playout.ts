@@ -77,7 +77,9 @@ export function playoutTimes() {
 export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
   let target = 0,
     noisy = 0,
-    quiet = 0
+    remaining = 0,
+    previousGaps = NaN,
+    previousFrozen = NaN
   function apply(ms: number) {
     if (target === ms) return
     target = ms
@@ -86,21 +88,26 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
     }
   }
   function reset() {
-    noisy = quiet = 0
+    noisy = remaining = 0
+    previousGaps = previousFrozen = NaN
     apply(0)
   }
   return {
     reset,
-    sample(fps: number, jitter: number) {
-      if (fps >= 8 && jitter >= 12) {
-        noisy++
-        quiet = 0
-      } else {
-        noisy = 0
-        if (++quiet >= 15) reset()
-      }
+    sample(fps: number, jitter: number, gaps = NaN, frozen = NaN) {
+      const moving = fps >= 8
+      const interrupted = gaps > previousGaps || frozen - previousFrozen >= 250
+      previousGaps = gaps
+      previousFrozen = frozen
+      noisy = moving && jitter >= 12 ? noisy + 1 : 0
+      // Bursts can be 90 seconds apart. Only extend an active reserve on
+      // evidence of interrupted media, never on a static document.
+      if (moving && interrupted && (target || noisy >= 2)) remaining = 120
+      else if (noisy >= 2 || (noisy && target)) remaining = Math.max(remaining, 15)
+      else remaining = Math.max(0, Math.min(remaining, moving ? 120 : 15) - 1)
       // Ramp the audio and picture together instead of pausing to fill at once.
-      if (noisy >= 2 || target) apply(Math.min(500, target + 50))
+      if (!remaining) apply(0)
+      else if (moving) apply(Math.min(500, target + 50))
       return target
     },
   }

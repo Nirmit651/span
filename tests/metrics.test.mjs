@@ -28,6 +28,28 @@ test('only sustained jitter during motion builds a bounded, reversible audio and
   assert.equal(reserve.sample(24, 15), 0)
 })
 
+test('a real interruption keeps a moving viewer buffered across quiet stretches only', () => {
+  const track = { jitterBufferTarget: null }
+  const reserve = playoutReserve({ getReceivers: () => [track] })
+  for (const [gaps, frozen] of [
+    [2, 100],
+    [1, 500],
+  ]) {
+    reserve.reset()
+    assert.equal(reserve.sample(24, 16, 1, 100), 0)
+    assert.equal(reserve.sample(24, 15, 1, 100), 50)
+    reserve.sample(24, 3, gaps, frozen)
+    for (let i = 0; i < 90; i++) reserve.sample(24, 3, gaps, frozen)
+    assert.equal(track.jitterBufferTarget, 500)
+    for (let i = 0; i < 30; i++) reserve.sample(24, 3, gaps, frozen)
+    assert.equal(track.jitterBufferTarget, null)
+  }
+  reserve.sample(24, 15, 1, 100)
+  reserve.sample(24, 15, 2, 400)
+  for (let i = 0; i < 15; i++) reserve.sample(0, 0, 2, 400)
+  assert.equal(track.jitterBufferTarget, null)
+})
+
 test('stripe motion survives clipped 10-bit colors and ignores solid frames and noise', () => {
   const row = (x, width, background, stripe) => {
     const pixels = new Uint8ClampedArray(400)

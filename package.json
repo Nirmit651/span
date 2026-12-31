@@ -27,6 +27,7 @@
     "lan": "node scripts/build.mjs --media-only && electron . --span-test --lan-test",
     "build:media": "tsc --noEmit && node scripts/build.mjs --media-only",
     "check:playback": "npm run check:windows -- --playback-display",
+    "check:sync": "esbuild scripts/check-windows.ts --external:./service.node --define:SPAN_LOOPBACK_PORT=47721 --platform=node --bundle --external:electron --outfile=dist/check-sync.cjs && electron dist/check-sync.cjs --span-test --lan-test --av-test --background --pcm-test --measure --paired-sync",
     "check:windows": "esbuild scripts/check-windows.ts --external:./service.node --define:SPAN_LOOPBACK_PORT=47721 --platform=node --bundle --external:electron --outfile=dist/check-windows.cjs && electron dist/check-windows.cjs --span-test --av-test --video-only --background",
     "check:audio": "esbuild scripts/check-audio.ts --platform=node --bundle --external:electron --outfile=dist/check-audio.cjs && electron dist/check-audio.cjs --user-data-dir=dist/pcm-test-profile"
   },

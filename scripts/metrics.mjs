@@ -37,6 +37,7 @@ for (const field of [
   'videoJitterMs',
   'audioJitterMs',
   'videoBufferMs',
+  'playoutTargetMs',
   'videoMinimumMs',
   'videoTargetMs',
   'decodeMs',

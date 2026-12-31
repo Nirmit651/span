@@ -129,6 +129,11 @@ export async function lanTest(connected?: (link: Link) => Promise<void>) {
     if (avTest) {
       tx = mediaPanel(undefined, false, true)
       rx = mediaPanel()
+      // Exercise the multi-window playback policy with measurable, matched flashes and tones.
+      if (process.argv.includes('--paired-sync')) {
+        tx.setFrameRate(30)
+        rx.setFrameRate(30)
+      }
       for (const w of [tx.w, rx.w]) w.on('closed', () => finish(1, 'Test window closed'))
       return
     }

@@ -79,6 +79,7 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
     noisy = 0,
     unbalanced = 0,
     remaining = 0,
+    recovery = 0,
     previousGaps = NaN,
     previousFrozen = NaN
   function apply(ms: number) {
@@ -89,7 +90,7 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
     }
   }
   function reset() {
-    noisy = unbalanced = remaining = 0
+    noisy = unbalanced = remaining = recovery = 0
     previousGaps = previousFrozen = NaN
     apply(0)
   }
@@ -103,12 +104,19 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
       noisy = moving && jitter >= 12 ? noisy + 1 : 0
       // After a burst, one track can stay hundreds of ms behind even at low jitter.
       unbalanced = moving && Math.abs(bufferDelta) >= 120 ? unbalanced + 1 : 0
-      if (unbalanced >= 2 || (moving && interrupted && (target || noisy >= 2))) remaining = 120
-      else if (noisy >= 2 || (noisy && target)) remaining = Math.max(remaining, 15)
-      else remaining = Math.max(0, Math.min(remaining, moving ? 120 : 15) - 1)
-      // Ramp the audio and picture together instead of pausing to fill at once.
-      if (!remaining) apply(0)
-      else if (moving) apply(Math.min(500, target + 50))
+      // Protect against repeat bursts without keeping the peak delay for two minutes.
+      if (moving && interrupted && (target || noisy >= 2 || unbalanced >= 2)) {
+        recovery = 30
+        remaining = 120
+      } else {
+        recovery = moving ? Math.max(0, recovery - 1) : 0
+        if (unbalanced >= 2 || noisy >= 2 || (noisy && target)) remaining = Math.max(remaining, 15)
+        else remaining = Math.max(0, Math.min(remaining, moving ? 120 : 15) - 1)
+      }
+      // WebRTC can use the larger track target for both. Step down gradually
+      // so the picture doesn't jump ahead while the sound catches up.
+      const goal = !moving || remaining <= 6 ? 0 : recovery ? 350 : 150
+      apply(Math.max(target - 25, Math.min(goal, target + 50)))
       return target
     },
   }

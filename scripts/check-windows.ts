@@ -1076,6 +1076,12 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
+    if (process.argv.includes('--paired-sync')) {
+      assert.ok(
+        PORT === 47721 && process.argv.includes('--measure') && process.argv.includes('--pcm-test'),
+      )
+      return lanTest()
+    }
     if (pairedLoad || duplex) {
       assert.ok(
         PORT === 47721 &&

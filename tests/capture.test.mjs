@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { captureLimits, captureRate, captureRecovery, startupScale } from '../ui/capture.ts'
+import {
+  captureLimits,
+  captureRate,
+  captureRecovery,
+  captureSizing,
+  startupScale,
+} from '../ui/capture.ts'
 import { videoRate } from '../src/capacity.ts'
 
 test('startup caps both capture and encoding, then restores the current budget', () => {
@@ -35,6 +41,31 @@ test('large groups reduce capture work and returning windows restores full detai
   assert.deepEqual(limits(3, true), [1280, 720, 20])
   assert.deepEqual(limits(1, true), full)
   assert.deepEqual(captureLimits(60, true).frameRate, { ideal: 60, max: 60 })
+})
+test('a short cooldown cuts capture fps immediately without resizing HD twice', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let changes = 0
+  const sizing = captureSizing(() => changes++)
+  const limits = (rate) => captureLimits(rate, false, sizing.keepHD)
+  sizing.change(24, 15)
+  assert.deepEqual(limits(15), {
+    width: { max: 1920 },
+    height: { max: 1080 },
+    frameRate: { ideal: 15, max: 15 },
+  })
+  t.mock.timers.tick(23500)
+  assert.equal(limits(15).width.max, 1920)
+  sizing.change(15, 24)
+  t.mock.timers.tick(2500)
+  assert.equal(changes, 0)
+  sizing.change(30, 15)
+  t.mock.timers.tick(20000)
+  sizing.change(15, 20)
+  t.mock.timers.tick(5000)
+  assert.equal(changes, 1)
+  assert.equal(limits(20).width.max, 1280)
+  sizing.change(60, 20)
+  assert.equal(limits(20).width.max, 1280)
 })
 function setup() {
   function track() {

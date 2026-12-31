@@ -55,11 +55,36 @@ export function captureRate(target: number, starting: boolean) {
 export function startupScale({ width = 0, height = 0 }: MediaTrackSettings) {
   return width * height > 1280 * 720 ? Math.sqrt((width * height) / (960 * 540)) : 1
 }
+// A single cooldown lasts about 19 seconds plus up to four seconds of stagger.
+// Keep existing HD captures at their size through it to avoid two extra keyframes.
+export function captureSizing(refresh: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  return {
+    change(before: number, after: number) {
+      if (after > 20) {
+        clearTimeout(timer)
+        timer = undefined
+      } else if (before > 20 && before <= 30) {
+        timer = setTimeout(() => {
+          timer = undefined
+          refresh()
+        }, 25000)
+      }
+    },
+    get keepHD() {
+      return timer !== undefined
+    },
+  }
+}
 // A lower encoder rate alone can leave five 4K sources capturing at 60 fps.
 // Keep the source aspect ratio and allow high resolution again as shares end.
-export function captureLimits(rate: number, measured = false) {
+export function captureLimits(rate: number, measured = false, keepHD = false) {
   if (rate <= 20 && !measured)
-    return { width: { max: 1280 }, height: { max: 720 }, frameRate: { ideal: rate, max: rate } }
+    return {
+      width: { max: keepHD ? 1920 : 1280 },
+      height: { max: keepHD ? 1080 : 720 },
+      frameRate: { ideal: rate, max: rate },
+    }
   const compact = rate <= 30 || measured
   const fps = rate <= 30 ? 30 : 60
   return {

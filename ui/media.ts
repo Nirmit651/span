@@ -1,4 +1,10 @@
-import { captureLimits, captureRate, captureRecovery, startupScale } from './capture.ts'
+import {
+  captureLimits,
+  captureRate,
+  captureRecovery,
+  captureSizing,
+  startupScale,
+} from './capture.ts'
 import { playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
@@ -163,6 +169,7 @@ let frameRate = 60,
   warmup = 0,
   applying = false
 const currentRate = () => captureRate(frameRate, startingCapture)
+const sizing = captureSizing(() => void updateRate())
 async function updateRate() {
   if (!videoSender || applying || !pc.remoteDescription || pc.signalingState !== 'stable') return
   applying = true
@@ -171,6 +178,7 @@ async function updateRate() {
       const params = videoSender.getParameters()
       if (!params.encodings.length) break
       const desired = currentRate()
+      const keepHD = sizing.keepHD
       const encoding = params.encodings[0]
       const desiredScale = scale
       if (
@@ -184,7 +192,7 @@ async function updateRate() {
       const track = stream?.getVideoTracks()[0]
       if (track && adjustCapture) {
         const { width, frameRate: fps } = track.getConstraints()
-        const limits = captureLimits(desired)
+        const limits = captureLimits(desired, false, keepHD)
         if (
           typeof width !== 'object' ||
           width.max !== limits.width.max ||
@@ -197,6 +205,7 @@ async function updateRate() {
       }
       if (
         desired === currentRate() &&
+        keepHD === sizing.keepHD &&
         desiredScale === scale &&
         track === stream?.getVideoTracks()[0]
       )
@@ -301,7 +310,7 @@ async function start(data: any) {
         videoSender = tx.sender
         capture = captureRecovery(tx.sender, stream, () =>
           navigator.mediaDevices.getDisplayMedia({
-            video: captureLimits(currentRate(), data.measure),
+            video: captureLimits(currentRate(), data.measure, sizing.keepHD),
             audio: false,
           }),
         )
@@ -396,6 +405,7 @@ listen(async (op, data) => {
       })
     if (op === 'start') await start(data)
     if (op === 'videoRate') {
+      sizing.change(frameRate, data)
       frameRate = data
       void updateRate()
     }

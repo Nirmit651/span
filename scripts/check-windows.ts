@@ -431,7 +431,7 @@ function testTones(senders: ReturnType<typeof peer>) {
 async function checkLoad(
   senders: ReturnType<typeof peer>,
   viewers: ReturnType<typeof peer>,
-  remote?: { link: Link; tones?: ReturnType<typeof testTones> },
+  remote?: { link: Link; tones?: ReturnType<typeof testTones>; sampled: boolean },
 ) {
   await Promise.all(
     viewers.map(({ video }) =>
@@ -503,7 +503,11 @@ async function checkLoad(
       const now = read()
       if (loadRecovery) {
         const rates = senders.map((s) => (s.metrics as { encoderLimit?: number }).encoderLimit)
-        if (rates.every((rate) => rate === 15)) reduced = true
+        if (
+          rates.every((rate) => rate === 15) &&
+          senders.every((s) => (s.metrics as { captureWidth?: number }).captureWidth === 1920)
+        )
+          reduced = true
         if (reduced && rates.every((rate) => rate === 24)) recovered = true
       }
       const audio = viewers.map((_, j) => probes.map((p) => p[j]).sort((a, b) => a - b)[2])
@@ -552,7 +556,9 @@ async function checkLoad(
       }
       last = now
     }
-    if (loadRecovery) assert.ok(recovered, 'Expected all senders to reduce to 15 fps and regain 24')
+    if (remote) remote.sampled = true
+    if (loadRecovery)
+      assert.ok(recovered, 'Expected HD capture at 15 fps during cooldown and recovery to 24 fps')
     // Decoding can continue through repeated visible freezes. Check actual
     // presentation and account for startup separately from the five minutes.
     for (const [j, m] of last.entries()) {
@@ -639,11 +645,13 @@ async function checkPairedLoad(link: Link) {
   const viewers = sessions.filter((s) => !senders.includes(s))
   const route = link.onData
   let end = false
+  let peerFailed = false
   let tones: ReturnType<typeof testTones> | undefined
   link.onData = (p) => {
     if (p.op === 'testTone' && !link.mac && typeof p.data === 'boolean')
       return tones?.toggle(2, p.data)
     if (p.op === 'testEnd') {
+      peerFailed = p.data === true
       end = true
       return
     }
@@ -697,7 +705,17 @@ async function checkPairedLoad(link: Link) {
         )
       }, 30000).unref()
     }
-    if (viewers.length) await checkLoad(senders, viewers, { link, tones })
+    // A final assertion must not disconnect the other receiver during its last sample.
+    const trial = { link, tones, sampled: false }
+    let failure: unknown
+    if (viewers.length) {
+      try {
+        await checkLoad(senders, viewers, trial)
+      } catch (error) {
+        if (!trial.sampled) throw error
+        failure = error
+      }
+    }
     while (!viewers.length && !end) {
       await wait(5000)
       console.log(
@@ -709,10 +727,12 @@ async function checkPairedLoad(link: Link) {
       )
       assert.ok(sessions.every((s) => s.video?.sender))
     }
-    assert.ok(link.send('testEnd'))
+    assert.ok(link.send('testEnd', !!failure))
     await until('peer shutdown acknowledgement', () => end)
     link.onState = () => {}
     await wait(300)
+    if (failure) throw failure
+    assert.ok(!peerFailed, 'Peer reported a playback failure. Check its final measurements.')
   } finally {
     tones?.stop()
   }

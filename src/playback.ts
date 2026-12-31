@@ -204,6 +204,7 @@ export class Playback {
       () => s.child.kill('SIGKILL'),
       process.platform === 'win32' ? 15000 : 2000,
     )
-    s.child.stdin.end()
+    if (s.virtual) s.child.stdin.end('release\n')
+    else s.child.stdin.end()
   }
 }

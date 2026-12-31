@@ -73,9 +73,9 @@ class PCM extends AudioWorkletProcessor {
       this.position += this.rate
       if (this.position >= this.end) {
         this.port.postMessage('drained')
-        // The delay that drained the queue already added buffering. Leave just
-        // enough margin for a little jitter when packets resume.
-        this.reset(48 * 8)
+        // A tab can resume with one packet followed by another late batch.
+        // Rebuild its reserve. Native app capture can restart on a short tail.
+        this.reset(this.tab ? tabReserve : 48 * 8)
         break
       }
     }

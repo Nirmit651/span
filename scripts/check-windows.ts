@@ -210,15 +210,13 @@ async function checkGrants(link: Link) {
     }
     const drop = { id: 123, origin: { x: 50, y: 60 }, along: 0.5 }
     writes.length = 0
-    if (mac) {
-      s.share(source, {}, drop, 'playback')
-      assert.equal(starts, 1)
-      assert.ok(writes.includes('restore 50 60'))
-      for (let i = 0; i < 2; i++) s.receive('presented', { token: s.token })
-      assert.equal(starts, 1)
-      assert.ok(!writes.includes('park'))
-      s.finish(false)
-    }
+    s.share(source, {}, drop, 'playback')
+    assert.equal(starts, 1)
+    assert.ok(writes.includes('restore 50 60'))
+    for (let i = 0; i < 2; i++) s.receive('presented', { token: s.token })
+    assert.equal(starts, 1)
+    assert.ok(!writes.includes('park'))
+    s.finish(false)
     s.share(source, {}, drop, 'aside')
     s.receive('presented', { token: s.token })
     assert.ok(writes.includes('park'))
@@ -226,7 +224,7 @@ async function checkGrants(link: Link) {
     s.share(source, {}, drop, 'visible')
     s.receive('presented', { token: s.token })
     assert.equal(writes.filter((w) => w === 'park').length, 1)
-    assert.equal(starts, mac ? 1 : 0)
+    assert.equal(starts, 1)
     control.sourceStatus(1, 'hidden')
     assert.ok(s.video && s.snapshot().sourceHidden)
     const previousPrompts = prompts
@@ -257,6 +255,16 @@ async function checkGrants(link: Link) {
       s.finish(false)
     }
     if (!mac) {
+      writes.length = 0
+      control.parked = false
+      s.share(source, {}, undefined, 'playback')
+      assert.equal(starts, 2)
+      control.playback.unavailable()
+      assert.equal(writes.at(-1), 'park')
+      s.finish(false)
+      s.share(source, { resize: true }, undefined, 'playback')
+      assert.equal(starts, 2)
+      s.finish(false)
       destination = { x: -960, y: 540 }
       writes.length = 0
       s.share(source, {}, undefined, 'aside')
@@ -323,8 +331,16 @@ function testTones(senders: ReturnType<typeof peer>) {
   }
   inputs.forEach((_, i) => toggle(i, true))
   let next = performance.now()
+  const started = next
+  let previous = next
+  const timing = { sent: 0, maxGapMs: 0, elapsedMs: 0 }
   let timer: NodeJS.Timeout
   function feed() {
+    const now = performance.now()
+    timing.sent++
+    timing.maxGapMs = Math.max(timing.maxGapMs, Math.round(now - previous))
+    timing.elapsedMs = Math.round(now - started)
+    previous = now
     for (const { wc, bytes, version, enabled } of inputs)
       if (enabled && !wc.isDestroyed())
         wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
@@ -332,7 +348,7 @@ function testTones(senders: ReturnType<typeof peer>) {
     timer = setTimeout(feed, Math.max(0, next - performance.now()))
   }
   feed()
-  return { toggle, stop: () => clearTimeout(timer) }
+  return { toggle, timing, stop: () => clearTimeout(timer) }
 }
 async function checkLoad(
   senders: ReturnType<typeof peer>,
@@ -347,15 +363,15 @@ async function checkLoad(
     const context=new AudioContext({sinkId:{type:'none'},sampleRate:48000})
     await context.resume()
     const analyser=context.createAnalyser()
-    analyser.fftSize=2048
+    analyser.fftSize=8192
     analyser.smoothingTimeConstant=0
     context.createMediaStreamSource(new MediaStream([track])).connect(analyser)
     analyser.connect(context.destination)
-    const data=new Float32Array(1024)
+    const data=new Float32Array(analyser.frequencyBinCount)
     window.toneHz=()=>{
       analyser.getFloatFrequencyData(data)
       const max=Math.max(...data)
-      return max > -36 ? Math.round(data.indexOf(max)*48000/2048) : 0
+      return max > -36 ? Math.round(data.indexOf(max)*context.sampleRate/analyser.fftSize) : 0
     }
   })()`,
         true,
@@ -378,14 +394,28 @@ async function checkLoad(
       throw e
     })
     let last = read()
+    const start = performance.now()
     for (let i = 1; i <= 60; i++) {
       if (i === 3 || i === 5) {
         if (remote) assert.ok(remote.send('testTone', i === 5))
         else local!.toggle(2, i === 5)
       }
-      await wait(5000)
+      // A single 43 ms FFT can mistake a playout timing adjustment for a
+      // different channel. Keep every outlier and verify each five-second block.
+      const probes: number[][] = []
+      for (let tick = 1; tick <= 5; tick++) {
+        await wait(Math.max(0, start + ((i - 1) * 5 + tick) * 1000 - performance.now()))
+        probes.push(await tones())
+      }
       const now = read()
-      const audio = await tones()
+      const audio = viewers.map((_, j) => probes.map((p) => p[j]).sort((a, b) => a - b)[2])
+      const outliers = viewers.map((_, j) =>
+        probes
+          .map((p) => p[j])
+          .filter(
+            (hz) => Math.abs(hz - (j === 2 && (i === 3 || i === 4) ? 0 : 400 + j * 50)) >= 15,
+          ),
+      )
       const thermal = mac ? powerMonitor.getCurrentThermalState() : 'unknown'
       console.log(
         JSON.stringify({
@@ -397,6 +427,7 @@ async function checkLoad(
           latency: now.map((m) => m.captureToDisplay),
           size: now.map((m) => m.size),
           audio,
+          outliers,
           drops: now.map((m) => m.dropped),
           freezes: now.map((m) => m.freezes),
           lost: now.map((m) => m.audioLost),
@@ -410,10 +441,7 @@ async function checkLoad(
           m.frames > last[j].frames && m.audioPackets > last[j].audioPackets,
           'Stream stalled ' + j,
         )
-        assert.ok(
-          Math.abs(audio[j] - (j === 2 && (i === 3 || i === 4) ? 0 : 400 + j * 50)) < 15,
-          'Wrong audio ' + j,
-        )
+        assert.ok(outliers[j].length < 2, 'Wrong audio ' + j)
       }
       last = now
     }
@@ -463,7 +491,13 @@ async function checkPairedLoad(link: Link) {
   try {
     while (!end) {
       await wait(5000)
-      console.log(JSON.stringify({ ...resources(), streams: sessions.map((s) => s.metrics) }))
+      console.log(
+        JSON.stringify({
+          ...resources(),
+          timing: tones.timing,
+          streams: sessions.map((s) => s.metrics),
+        }),
+      )
       assert.ok(sessions.every((s) => s.video?.sender))
     }
     // The receiver closes as soon as it sees the acknowledgement.
@@ -528,6 +562,29 @@ async function checkWindowsPlacement(
   viewer: ReturnType<typeof windowSession>,
   closing: () => void,
 ) {
+  const virtual = process.argv.includes('--playback-display')
+  const ids = screen.getAllDisplays().map((d) => d.id)
+  const primary = screen.getPrimaryDisplay().id
+  async function placement() {
+    await until('automatic placement', () => sender.control.parked && !!viewer.video)
+    if (!virtual) return
+    await until('temporary display', () => screen.getAllDisplays().length === ids.length + 1)
+    assert.ok(sender.control.onDisplay && sender.control.playback.phase === 'playing')
+    assert.equal(screen.getPrimaryDisplay().id, primary)
+    if (original) assert.ok(!ids.includes(screen.getDisplayMatching(original.getBounds()).id))
+  }
+  async function release() {
+    if (!virtual) return sender.settings('park', false)
+    sender.restore()
+    await until(
+      'only original displays remain',
+      () =>
+        !sender.control.playback.phase &&
+        screen.getAllDisplays().length === ids.length &&
+        screen.getAllDisplays().every((d) => ids.includes(d.id)),
+    )
+    assert.equal(screen.getPrimaryDisplay().id, primary)
+  }
   const area = screen
     .getAllDisplays()
     .sort((a, b) => b.bounds.x + b.bounds.width - a.bounds.x - a.bounds.width)[0].workArea
@@ -595,9 +652,9 @@ async function checkWindowsPlacement(
       source,
       {},
       original ? { id, along: 0.5, origin: original.getBounds() } : undefined,
-      'aside',
+      virtual ? 'playback' : 'aside',
     )
-    await until('automatic corner placement', () => sender.control.parked && !!viewer.video)
+    await placement()
     const initial = viewer.video
     initial!.wc.send('update', 'verifyPattern')
     await motion(browser ? name + ' after picker share' : 'after drop')
@@ -662,14 +719,15 @@ async function checkWindowsPlacement(
     if (!original) {
       viewer.finish()
       await until('browser returned', () => !sender.video && !sender.control.parked)
+      if (virtual) await release()
       return
     }
-    assert.ok(original.isAlwaysOnTop())
+    assert.equal(original.isAlwaysOnTop(), !virtual)
     original.minimize()
     await until('minimize noticed', () => sender.snapshot().sourceHidden)
     await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
     await motion('after automatic restore')
-    sender.settings('park', false)
+    await release()
     await until('back in place', () => !sender.control.parked && !original.isAlwaysOnTop())
     original.minimize()
     await until('manual minimize', () => sender.snapshot().sourceHidden)
@@ -684,11 +742,11 @@ async function checkWindowsPlacement(
     const normal = original.getBounds()
     original.maximize()
     await until('maximized', () => original.isMaximized())
-    sender.share(source, {}, undefined, 'aside')
-    await until('picker placement', () => sender.control.parked && !!viewer.video)
+    sender.share(source, {}, undefined, virtual ? 'playback' : 'aside')
+    await placement()
     viewer.video!.wc.send('update', 'verifyPattern')
     await motion('after sharing a maximized window from the picker')
-    sender.settings('park', false)
+    await release()
     await until('maximized again', () => !sender.control.parked && original.isMaximized())
     assert.ok(!original.isAlwaysOnTop())
     original.unmaximize()

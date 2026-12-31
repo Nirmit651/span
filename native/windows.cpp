@@ -161,6 +161,20 @@ void unpark(){
     if(ok&&(parked.onDisplay||parked.placement.showCmd==SW_SHOWMAXIMIZED)){
         parked.placement.flags|=WPF_ASYNCWINDOWPLACEMENT;
         ok=SetWindowPlacement(parked.window,&parked.placement)!=FALSE;
+        // A successful asynchronous request is only queued. Do not release
+        // the last virtual display until the original actually leaves it.
+        if(ok&&parked.onDisplay){
+            const auto home=MonitorFromRect(&parked.home,MONITOR_DEFAULTTONEAREST);
+            ok=false;
+            for(int i=0;i<100&&parked.valid();i++){
+                if(home&&MonitorFromWindow(parked.window,MONITOR_DEFAULTTONULL)==home&&
+                   (parked.placement.showCmd!=SW_SHOWMAXIMIZED||IsZoomed(parked.window))){
+                    ok=true;
+                    break;
+                }
+                Sleep(5);
+            }
+        }
     }else if(ok)ok=moveTo(parked.window,parked.home.left,parked.home.top);
     parked={};
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;

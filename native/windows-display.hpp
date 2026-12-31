@@ -47,7 +47,7 @@ bool center(const Output& d,POINT& point){
 }
 BOOL CALLBACK rightEdge(HMONITOR,HDC,LPRECT r,LPARAM data){
     auto& edge=*reinterpret_cast<POINT*>(data);
-    if(r->right>edge.x)edge={r->right,r->bottom-1};
+    if(r->right>edge.x||(r->right==edge.x&&r->bottom-1>edge.y))edge={r->right,r->bottom-1};
     return TRUE;
 }
 bool change(const Output& d,bool attach){
@@ -56,7 +56,16 @@ bool change(const Output& d,bool attach){
     if(attach){
         if(!EnumDisplaySettingsW(d.name.c_str(),ENUM_REGISTRY_SETTINGS,&mode)||
            !mode.dmPelsWidth||!mode.dmPelsHeight){
-            if(!EnumDisplaySettingsW(d.name.c_str(),0,&mode))return false;
+            // Mode zero is often the lowest resolution. Prefer a standard
+            // desktop mode when Windows has no saved size for this output.
+            bool found=false;
+            for(DWORD i=0;EnumDisplaySettingsW(d.name.c_str(),i,&mode);i++){
+                if(mode.dmPelsWidth==1920&&mode.dmPelsHeight==1080&&mode.dmDisplayFrequency==60){
+                    found=true;
+                    break;
+                }
+            }
+            if(!found)return false;
         }
         // Leave a one-pixel seam so the pointer stays on the real desktop.
         mode.dmPosition={d.position.x,d.position.y};
@@ -88,12 +97,18 @@ int run(bool status){
     }
     if(ready){
         std::cout<<"ready virtual"<<std::endl;
-        // EOF also covers an unexpected exit of the parent.
+        // On parent failure the window helpers also received EOF. Allow
+        // time for them to finish restoring before detaching the output.
         std::string line;
-        std::getline(std::cin,line);
+        if(!std::getline(std::cin,line))Sleep(1000);
     }
     // Do not disconnect a screen the user moved or made primary during a share.
     if(!matches(d,current)||!center(current,point)||!change(current,false))return 2;
-    return ready?0:1;
+    for(int i=0;i<40;i++){
+        if(identify(current)&&current.name==d.name&&current.monitor==d.monitor&&!current.attached)
+            return ready?0:1;
+        Sleep(50);
+    }
+    return 2;
 }
 }

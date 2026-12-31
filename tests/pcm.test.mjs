@@ -102,3 +102,22 @@ test('overflow preserves the playable tail instead of discarding the queue', () 
   const wave = Array.from({ length: 60 }, () => [...render()[0]]).flat()
   for (let i = 0; i < 8; i++) assert.equal(wave[i * 960 + 480] * 32768, (i + 2) * 1000)
 })
+test('resumed tab capture withstands batches after a single interruption', () => {
+  const { send, render, events } = graph()
+  send('tab')
+  send(tones[0])
+  for (let i = 0; i < 90; i++) render()
+  assert.deepEqual(events, ['drained'])
+  let packet = 0
+  for (let frame = 0; frame < 48000 * 6; frame += 128) {
+    // The browser delivers a single block and then the other four at once.
+    while ((packet + (packet % 5 ? 4 - (packet % 5) : 0)) * 960 <= frame) send(tones[packet++ % 2])
+    const [l, r] = render()
+    if (frame >= 48 * 135)
+      assert.ok(
+        l.every((v, i) => v * v + r[i] * r[i] > 0.23),
+        'resumed tab has another gap at ' + frame,
+      )
+  }
+  assert.deepEqual(events, ['drained'])
+})

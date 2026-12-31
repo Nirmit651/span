@@ -125,11 +125,13 @@ app
     const uneven = process.argv.includes('--capture-burst')
     const source = uneven ? undefined : hidden('source')
     if (!source) {
+      const rate = process.argv.includes('--44100') ? 44100 : 48000
       await panel.executeJavaScript(
         `(async()=>{
+          const rate=${rate},frames=rate/100
           const audio=new MediaStreamTrackGenerator({kind:'audio'})
           const video=document.createElement('canvas').captureStream(1).getVideoTracks()[0]
-          audio.getSettings=()=>({suppressLocalAudioPlayback:true,sampleRate:48000,channelCount:2})
+          audio.getSettings=()=>({suppressLocalAudioPlayback:true,sampleRate:rate,channelCount:2})
           video.getSettings=()=>({displaySurface:'browser'})
           navigator.mediaDevices.getDisplayMedia=async()=>new MediaStream([audio,video])
           document.querySelector('button').click()
@@ -137,14 +139,14 @@ app
           let n=0
           window.deliver=async end=>{
             while (n<end) {
-              const data=new Int16Array(960)
-              for (let i=0;i<480;i++) {
-                const sample=n*480+i
-                const gain=Math.min(1,Math.max(0,(sample-24000)/960))
-                data[2*i]=data[2*i+1]=Math.round(8000*gain*Math.sin(2*Math.PI*443*sample/48000))
+              const data=new Int16Array(2*frames)
+              for (let i=0;i<frames;i++) {
+                const sample=n*frames+i
+                const gain=Math.min(1,Math.max(0,(sample-rate/2)/(2*frames)))
+                data[2*i]=data[2*i+1]=Math.round(8000*gain*Math.sin(2*Math.PI*443*sample/rate))
               }
-              await writer.write(new AudioData({format:'s16',sampleRate:48000,
-                numberOfChannels:2,numberOfFrames:480,timestamp:n*10000,data}))
+              await writer.write(new AudioData({format:'s16',sampleRate:rate,
+                numberOfChannels:2,numberOfFrames:frames,timestamp:n*10000,data}))
               n++
             }
           }

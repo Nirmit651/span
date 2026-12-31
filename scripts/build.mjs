@@ -15,10 +15,10 @@ try {
 }
 mkdirSync('dist', { recursive: true })
 cpSync('assets/span-256.png', 'dist/span.png')
-for (const file of ['main', 'preload', 'desk', 'media', 'portal', 'drop']) {
-  const browser = file === 'desk' || file === 'media' || file === 'portal' || file === 'drop'
+for (const file of ['main', 'preload', 'desk', 'media', 'portal', 'drop', 'tab']) {
+  const browser = file !== 'main' && file !== 'preload'
   await build({
-    entryPoints: [(browser ? 'ui/' : 'src/') + file + '.ts'],
+    entryPoints: [file === 'tab' ? 'ui/tab.js' : (browser ? 'ui/' : 'src/') + file + '.ts'],
     bundle: true,
     define: { SPAN_BUILD: JSON.stringify(revision) },
     platform: browser ? 'browser' : 'node',
@@ -35,7 +35,6 @@ for (const file of [
   'portal.html',
   'drop.html',
   'tab.html',
-  'tab.js',
   'stereo.js',
   'pcm.js',
   'ridge.svg',

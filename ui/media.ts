@@ -1,5 +1,5 @@
 import { captureLimits, captureRate, captureRecovery, startupScale } from './capture.ts'
-import { playoutTimes, presentationTimes } from '../src/playout.ts'
+import { playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
@@ -449,13 +449,7 @@ setInterval(async () => {
     ctx.drawImage(video, 0, video.videoHeight / 2, video.videoWidth, 1, 0, 0, 100, 1)
     const pixels = ctx.getImageData(0, 0, 100, 1).data
     metric.response = Number(pixels[16] > 145 && pixels[18] > 125 && pixels[17] < 120)
-    metric.pattern = -1
-    for (let i = 0; i < pixels.length; i += 4) {
-      if (pixels[i + 1] > 180 && pixels[i + 1] - pixels[i + 2] > 50) {
-        metric.pattern = i / 4
-        break
-      }
-    }
+    metric.pattern = stripePosition(pixels)
   }
   if (latency !== undefined) metric.captureToDisplay = latency
   report.forEach((r) => {

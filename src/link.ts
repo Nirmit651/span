@@ -313,7 +313,8 @@ export class Link {
   private attach(s: tls.TLSSocket, expected?: string, port = PORT) {
     s.on('error', () => {})
     // Self-signed peers prove possession during TLS. Verify their pin before accepting data.
-    const id = s.getPeerCertificate()?.fingerprint256
+    const certificate = s.getPeerCertificate()
+    const id = certificate?.fingerprint256
     if (!this.enabled || this.sock || id === this.id) return s.destroy()
     if (
       !id ||
@@ -321,11 +322,17 @@ export class Link {
       (this.requested && id !== this.requested.id) ||
       (this.trusted && id !== this.trusted)
     ) {
-      this.onError(
-        !id
-          ? 'TLS peer did not present a certificate.'
-          : 'Certificate mismatch. Connection refused. Verify the peer identity on both computers.',
-      )
+      // Issuer names are untrusted. Use them only to explain a rejected pin.
+      const issuer = certificate?.issuer?.CN
+      if (!id) this.onError('TLS peer did not present a certificate.')
+      else if (certificate.subject?.CN === 'Span' && issuer && issuer !== 'Span')
+        this.onError(
+          'Certificate mismatch. Connection refused. A different issuer signed the Span certificate. Check for TLS inspection on this network or computer.',
+        )
+      else
+        this.onError(
+          'Certificate mismatch. Connection refused. Verify the peer identity on both computers.',
+        )
       return s.destroy()
     }
     clearTimeout(this.fallback)

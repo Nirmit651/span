@@ -2,6 +2,42 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { tab44100 } from '../ui/tab-44100.ts'
+
+test('44.1 kHz tab conversion preserves both channels and phase across 20 ms boundaries', () => {
+  const samples = new Int16Array(1920)
+  const tab = tab44100(samples)
+  const left = (t) => 18000 * Math.sin(2 * Math.PI * 443 * t)
+  const right = (t) => 9000 * Math.sin(2 * Math.PI * 7031 * t)
+  let error = 0
+  for (let block = 0; block < 50; block++) {
+    for (let i = 0; i < 882; i++) {
+      const t = (block * 882 + i) / 44100
+      tab.input[2 * i] = Math.round(left(t))
+      tab.input[2 * i + 1] = Math.round(right(t))
+    }
+    tab.convert()
+    for (let i = block ? 0 : 35; i < 960; i++) {
+      const t = (block * 960 + i) / 48000 - 16 / 44100
+      error = Math.max(
+        error,
+        Math.abs(samples[2 * i] - left(t)),
+        Math.abs(samples[2 * i + 1] - right(t)),
+      )
+    }
+  }
+  assert.ok(error < 4, 'Peak error in PCM16 units: ' + error)
+  const next = tab44100(samples)
+  next.convert()
+  assert.ok(
+    samples.every((v) => !v),
+    'filter history leaked into another tab',
+  )
+  next.input.fill(32767)
+  next.convert()
+  assert.equal(Math.max(...samples), 32767)
+  assert.equal(Math.min(...samples.slice(70)), 32767)
+})
 
 // Drive the actual worklet with an independent packet clock, without speakers.
 function graph() {

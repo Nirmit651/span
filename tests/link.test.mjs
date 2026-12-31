@@ -254,6 +254,30 @@ test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonatio
   await until(() => a.online && b.online, [a, b])
 })
 
+test('a reissued Span certificate is rejected without disclosing its issuer or replacing trust', async () => {
+  const [a, b] = await Promise.all([1, 2].map(async () => new Link(await identity(), true)))
+  a.trusted = b.id
+  let message,
+    destroyed = false
+  a.onError = (error) => (message = error)
+  const socket = {
+    on() {},
+    getPeerCertificate: () => ({
+      fingerprint256: 'unexpected',
+      subject: { CN: 'Span' },
+      issuer: { CN: 'Untrusted name' },
+    }),
+    destroy() {
+      destroyed = true
+    },
+  }
+  a.attach(socket, b.id)
+  assert.ok(destroyed && !a.online && !a.code)
+  assert.equal(a.trusted, b.id)
+  assert.match(message, /Certificate mismatch.*TLS inspection/)
+  assert.doesNotMatch(message, /Untrusted name/)
+})
+
 test('a silent peer times out even when this side is sending heartbeats', async (t) => {
   const [a, b] = await Promise.all([1, 2].map(async () => new Link(await identity(), true)))
   t.after(() => {

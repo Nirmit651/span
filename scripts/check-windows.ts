@@ -763,7 +763,7 @@ async function checkWindowsPlacement(
       await until(stage, () => {
         const position = (viewer.metrics as { pattern?: number }).pattern
         if (position !== undefined && position >= 0) values.add(position)
-        return values.size >= 3
+        return values.size >= 3 && Math.max(...values) - Math.min(...values) >= 8
       })
     } catch (error) {
       console.error(
@@ -790,21 +790,18 @@ async function checkWindowsPlacement(
     }
     const fixtureId = original?.getMediaSourceId().split(':')[1]
     let source
-    // An occluded Chrome tab can defer playback until it reaches the new display.
+    // An occluded Chrome tab can defer playback until the helper exposes it.
     const deadline = Date.now() + (browser ? 30000 : 12000)
     while (!source && Date.now() < deadline) {
       await wait(200)
       source = (await sources()).find((s) =>
         browser
           ? s.name.startsWith(browser.title + ' Playing') ||
-            (virtual && s.name.startsWith(browser.title + ' Loading'))
+            s.name.startsWith(browser.title + ' Loading')
           : s.id.split(':')[1] === fixtureId,
       )
     }
-    assert.ok(
-      source,
-      'Disposable test window unavailable' + (browser && !virtual ? ' or not playing' : ''),
-    )
+    assert.ok(source, 'Disposable test window unavailable')
     const id = Number(source.id.split(':')[1])
     sender.control.warn = console.warn
     sender.control.start()
@@ -819,12 +816,12 @@ async function checkWindowsPlacement(
     const initial = viewer.video
     initial!.wc.send('update', 'verifyPattern')
     await motion(browser ? name + ' after picker share' : 'after drop')
-    if (browser && virtual)
+    if (browser)
       assert.ok(
         (await sources()).some(
           (s) => s.id === source.id && s.name.startsWith(browser.title + ' Playing'),
         ),
-        'The selected Chrome tab did not start playback on the temporary display',
+        'The selected browser tab did not start playback after placement',
       )
     const corner = original?.getBounds()
     cover.show()

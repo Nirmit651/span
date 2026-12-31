@@ -1,3 +1,23 @@
+// Disposable fixtures only. On some 10-bit Windows displays the decoded
+// background and stripe both saturate green and blue. Red still separates them.
+export function stripePosition(pixels: Uint8ClampedArray) {
+  const cyan = (i: number) => pixels[i] < 50 && pixels[i + 1] > 210 && pixels[i + 2] > 210
+  const clipped = cyan(16) && cyan(pixels.length - 20)
+  let width = 0
+  for (let i = 0; i <= pixels.length; i += 4) {
+    const r = pixels[i],
+      g = pixels[i + 1],
+      b = pixels[i + 2]
+    if (clipped ? r > 80 && g > 210 && b > 210 : g > 180 && g - b > 50) {
+      width++
+      continue
+    }
+    if (width >= (clipped ? 7 : 3) && width <= 16) return i / 4 - width
+    width = 0
+  }
+  return -1
+}
+
 // A busy renderer can skip JS callbacks while the compositor keeps presenting.
 // Keep the raw interval as well as the minimum provable frame gap.
 export function presentationTimes() {

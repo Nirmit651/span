@@ -1,7 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { playoutTimes, presentationTimes } from '../src/playout.ts'
+import { playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
+
+test('stripe motion survives clipped 10-bit colors and ignores solid frames and noise', () => {
+  const row = (x, width, background, stripe) => {
+    const pixels = new Uint8ClampedArray(400)
+    for (let i = 0; i < 100; i++) pixels.set(i >= x && i < x + width ? stripe : background, 4 * i)
+    return stripePosition(pixels)
+  }
+  const cyan = [0, 255, 253],
+    pale = [146, 255, 255]
+  for (const x of [37, 15, 13, 34, 59, 74]) {
+    assert.equal(row(x, 11, cyan, pale), x)
+    assert.equal(row(x, 11, [11, 131, 118], [68, 226, 133]), x)
+  }
+  assert.equal(row(45, 1, cyan, pale), -1)
+  assert.equal(row(0, 100, cyan, pale), -1)
+  assert.equal(row(0, 0, cyan, pale), -1)
+  assert.equal(row(10, 11, [0, 0, 0], pale), -1)
+  assert.equal(row(95, 5, [23, 55, 46], [142, 255, 129]), 95)
+})
 
 test('measure real frame gaps separately from skipped renderer callbacks', () => {
   const { stats, observe } = presentationTimes()

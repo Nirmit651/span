@@ -1,3 +1,5 @@
+import { tab44100 } from './tab-44100.ts'
+
 const token = location.hash.slice(1)
 history.replaceState(null, '', '/')
 const statusLine = document.querySelector('p')
@@ -71,21 +73,26 @@ function addRoute(id, label) {
   }
   // Keep the tab's samples in order. A second audio clock can insert silence
   // before the sender's jitter buffer when the browser delivers a batch late.
-  async function forwardPCM(audio) {
+  async function forwardPCM(audio, rate) {
+    const output = new Int16Array(frame.buffer, 4)
+    const converter = rate === 44100 ? tab44100(output) : undefined
+    const samples = converter?.input ?? output
+    const frames = samples.length / 2
     let filled = 0
     try {
       reader = new MediaStreamTrackProcessor({
         track: audio,
-        maxBufferSize: 12,
+        // The 44.1 kHz source can deliver 128 frames at a time instead of 10 ms.
+        maxBufferSize: rate === 44100 ? 48 : 12,
       }).readable.getReader()
       while (routes.has(id)) {
         const { value, done } = await reader.read()
         if (done) return stop()
         try {
-          if (value.sampleRate !== 48000 || value.numberOfChannels !== 2) break
+          if (value.sampleRate !== rate || value.numberOfChannels !== 2) break
           for (let offset = 0; offset < value.numberOfFrames;) {
-            const count = Math.min(960 - filled, value.numberOfFrames - offset)
-            value.copyTo(frame.subarray(4 + 4 * filled), {
+            const count = Math.min(frames - filled, value.numberOfFrames - offset)
+            value.copyTo(samples.subarray(2 * filled), {
               format: 's16',
               planeIndex: 0,
               frameOffset: offset,
@@ -93,7 +100,8 @@ function addRoute(id, label) {
             })
             offset += count
             filled += count
-            if (filled === 960) {
+            if (filled === frames) {
+              converter?.convert()
               sendFrame()
               filled = 0
             }
@@ -146,8 +154,9 @@ function addRoute(id, label) {
       button.className = 'local'
       button.onclick = () => stop()
       button.disabled = false
-      if (window.MediaStreamTrackProcessor && audio.getSettings().sampleRate === 48000)
-        await forwardPCM(audio)
+      const rate = audio.getSettings().sampleRate
+      if (window.MediaStreamTrackProcessor && (rate === 48000 || rate === 44100))
+        await forwardPCM(audio, rate)
       if (!routes.has(id)) return
       if (audio.readyState !== 'live') return stop()
       context = new AudioContext({ sampleRate: 48000, latencyHint: 'interactive' })

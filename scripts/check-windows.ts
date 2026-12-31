@@ -117,7 +117,7 @@ async function checkGrants(link: Link) {
     writes.push(command)
   }
   control.available = true
-  let destination: Electron.Point | undefined
+  let destination: Electron.Point | { display: number } | undefined
   let prompts = 0
   let resolve: (allow: boolean) => void = () => {}
   const host = {
@@ -254,6 +254,21 @@ async function checkGrants(link: Link) {
     resolve(false)
     await wait(10)
     s.finish(false)
+    if (mac) {
+      destination = { display: 7 }
+      writes.length = 0
+      s.share(source, {}, undefined, 'aside')
+      assert.ok(!writes.some((line) => line.startsWith('displaypark ')))
+      for (let i = 0; i < 2; i++) s.receive('presented', { token: s.token })
+      assert.deepEqual(
+        writes.filter((line) => line.startsWith('displaypark ')),
+        ['displaypark 0 7'],
+      )
+      s.restore()
+      assert.equal(writes.at(-1), 'unpark')
+      s.finish(false)
+      destination = undefined
+    }
     for (const resize of [false, true]) {
       writes.length = 0
       s.share(source, { resize }, undefined, 'aside')
@@ -1338,4 +1353,6 @@ app
     app.exit(0)
   })
   .catch(fail)
-setTimeout(() => fail('Multi-window test timed out'), pairedLoad ? 670000 : soak ? 420000 : 90000)
+// The paired marker test has separate connection and measurement deadlines.
+if (!process.argv.includes('--paired-sync'))
+  setTimeout(() => fail('Multi-window test timed out'), pairedLoad ? 670000 : soak ? 420000 : 90000)

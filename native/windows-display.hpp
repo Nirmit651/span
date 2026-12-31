@@ -56,10 +56,17 @@ bool change(const Output& d,bool attach){
     // Indirect display drivers can reject ChangeDisplaySettingsEx even for
     // their own advertised mode. Keep every active physical path verbatim.
     UINT32 n=0,m=0;
-    if(GetDisplayConfigBufferSizes(QDC_ALL_PATHS,&n,&m)!=ERROR_SUCCESS)return false;
-    std::vector<DISPLAYCONFIG_PATH_INFO> paths(n),active;
-    std::vector<DISPLAYCONFIG_MODE_INFO> modes(m);
-    if(QueryDisplayConfig(QDC_ALL_PATHS,&n,paths.data(),&m,modes.data(),nullptr)!=ERROR_SUCCESS)return false;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths,active;
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes;
+    // A hotplug can change the path count after the size query.
+    for(int attempt=0;;attempt++){
+        if(GetDisplayConfigBufferSizes(QDC_ALL_PATHS,&n,&m)!=ERROR_SUCCESS)return false;
+        paths.resize(n);
+        modes.resize(m);
+        LONG result=QueryDisplayConfig(QDC_ALL_PATHS,&n,paths.data(),&m,modes.data(),nullptr);
+        if(result==ERROR_SUCCESS)break;
+        if(result!=ERROR_INSUFFICIENT_BUFFER||attempt>=2)return false;
+    }
     modes.resize(m);
     DISPLAYCONFIG_PATH_INFO* selected=nullptr;
     for(UINT32 i=0;i<n;++i){
@@ -130,10 +137,14 @@ bool matches(const Output& d,Output& current){
     return identify(current)&&d.name==current.name&&d.monitor==current.monitor&&current.attached&&
         d.position.x==current.position.x&&d.position.y==current.position.y;
 }
-int run(bool status){
+const char* status(){
     Output d;
-    if(status){
-        std::cout<<(!identify(d)?"unavailable":d.attached?"in-use":"disconnected")<<std::endl;
+    return !identify(d)?"unavailable":d.attached?"in-use":"disconnected";
+}
+int run(bool probe){
+    Output d;
+    if(probe){
+        std::cout<<status()<<std::endl;
         return 0;
     }
     HANDLE lock=CreateMutexW(nullptr,FALSE,L"Local\\Span.Playback.MTT1337");

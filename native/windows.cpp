@@ -477,6 +477,10 @@ int main(int argc,char** argv){
     while(std::getline(std::cin,line)){
         if(buttons.empty())clientGesture=false;
         if(line=="idle"){std::cout<<"idle"<<std::endl;continue;}
+        if(line=="displaystatus"){
+            std::cout<<"displaystatus "<<playbackDisplay::status()<<std::endl;
+            continue;
+        }
         if(line=="pulse"){
             // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, absent in older SDK headers.
             if(!timer)timer=CreateWaitableTimerExW(nullptr,nullptr,0x2,TIMER_MODIFY_STATE|SYNCHRONIZE);

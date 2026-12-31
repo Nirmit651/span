@@ -353,14 +353,19 @@ function render(s: any) {
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
   pickerPlacementHint =
-    !s.mac && !access && (automatic || s.moveAsideOnDrop !== false)
+    (!s.mac || s.playbackMonitor !== undefined) &&
+    !access &&
+    (automatic || s.moveAsideOnDrop !== false)
       ? automatic
         ? 'Span uses a temporary virtual monitor unless you allow resizing. If unavailable, Span tries the corner.'
         : s.playbackMonitor !== undefined
           ? 'Span moves the original to the selected extended display unless you allow resizing.'
           : 'Span moves the original to a corner unless you allow resizing. You can change this in Settings → Window placement.'
       : 'Keep the original open. Click in the viewer to focus it.'
-  label('moveAsideLabel', s.mac ? 'After a window drop' : 'When sharing or dragging a window')
+  label(
+    'moveAsideLabel',
+    s.mac && !s.extraDisplays?.length ? 'After a window drop' : 'When sharing or dragging a window',
+  )
   hide('moveAsideOnDropRow', automatic)
   const placement = $('moveAsideOnDrop') as HTMLSelectElement
   const monitors = s.extraDisplays ?? []
@@ -403,6 +408,19 @@ function render(s: any) {
     !automatic || !sharing || !!s.playback || !!access || s.resize || s.sourceHidden,
   )
   label('placementHint', placementHint(s, sharing, windows.length, access))
+  hide('displaySetup', s.mac || !online || !s.playbackBuild || !!s.playback)
+  field('checkDisplay').disabled = !s.access
+  hide('driverGuide', s.displayStatus !== 'unavailable')
+  label(
+    'displayStatus',
+    s.displayStatus === 'disconnected'
+      ? 'One MikeTheTech monitor is disconnected and ready for temporary use.'
+      : s.displayStatus === 'in-use'
+        ? 'Already extended. Use it as an extended display or disconnect just the virtual monitor in Display settings for temporary use.'
+        : s.displayStatus === 'unavailable'
+          ? 'Span needs one enabled, non-primary MikeTheTech monitor. You can keep using the corner without a driver.'
+          : '',
+  )
   if (!online) return
   const key = JSON.stringify(s.displays)
   if (displayKey !== key) {
@@ -625,17 +643,20 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
     if (s.sourceHidden) return 'Ready for the next drop. The current window is hidden on the Mac.'
     return 'Ready for the next drop. This window is still on your Mac desktop.'
   }
+  if (s.onDisplay)
+    return 'The original is on the extended display. Turn off Move the original aside to return it.'
+  if (s.playbackMonitor !== undefined && !s.parked)
+    return 'New shares move to the selected display. Anyone viewing it can see the original. This choice lasts until disconnect or a display change.'
   if (!s.mac)
-    return s.onDisplay
-      ? 'The original is on the extended display. Turn off Move the original aside to return it.'
-      : s.playbackMonitor !== undefined && !s.parked
-        ? 'New shares move to the selected display. Anyone viewing it can see the original. This choice lasts until disconnect or a display change.'
-        : s.parked || (!sharing && s.moveAsideOnDrop !== false)
-          ? s.playbackBuild
-            ? 'Span restores minimized windows in the corner. To hide the corner, use the temporary display with the MikeTheTech driver or select an extended display below.'
-            : 'Span restores minimized windows in the corner. To hide the corner, select an extended display below.'
-          : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
-  if (!sharing || !s.parked) return ''
+    return s.parked || (!sharing && s.moveAsideOnDrop !== false)
+      ? s.playbackBuild
+        ? 'Span restores minimized windows in the corner. To hide the corner, use the temporary display with the MikeTheTech driver or select an extended display below.'
+        : 'Span restores minimized windows in the corner. To hide the corner, select an extended display below.'
+      : 'Keep the window open and its video tab selected. Restore a minimized window to resume.'
+  if (!sharing || !s.parked)
+    return s.extraDisplays?.length
+      ? 'Choose an extended display below to move new shares there. Anyone viewing that display can see the original.'
+      : 'Keep the video tab selected. To move it off the main screen, connect an extended display in System Settings → Displays.'
   return 'The original may appear briefly for clicks. To show the app on all desktops, use Dock → Options → Assign To → All Desktops.'
 }
 listen((op, s) => {
@@ -718,6 +739,7 @@ $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip', 'fileDrag', 'saveDrops'])
   $(id).onchange = () => call(id, field(id).checked)
 $('explorer').onchange = () => call('explorer', field('explorer').checked)
+for (const op of ['checkDisplay', 'displaySettings', 'driverGuide']) $(op).onclick = () => call(op)
 $('moveAsideOnDrop').onchange = () => {
   const value = field('moveAsideOnDrop').value
   return value.startsWith('display:')

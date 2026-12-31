@@ -77,7 +77,9 @@ export function playoutTimes() {
 export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
   let target = 0,
     noisy = 0,
-    unbalanced = 0,
+    direction = 0,
+    alignment = 0,
+    alignFor = 0,
     remaining = 0,
     recovery = 0,
     previousGaps = NaN,
@@ -90,32 +92,39 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
     }
   }
   function reset() {
-    noisy = unbalanced = remaining = recovery = 0
+    noisy = direction = alignment = alignFor = remaining = recovery = 0
     previousGaps = previousFrozen = NaN
     apply(0)
   }
   return {
     reset,
-    sample(fps: number, jitter: number, gaps = NaN, frozen = NaN, bufferDelta = NaN) {
+    sample(fps: number, jitter: number, gaps = NaN, frozen = NaN, videoMs = NaN, audioMs = NaN) {
       const moving = fps >= 8
       const interrupted = gaps > previousGaps || frozen - previousFrozen >= 250
       previousGaps = gaps
       previousFrozen = frozen
       noisy = moving && jitter >= 12 ? noisy + 1 : 0
-      // After a burst, one track can stay hundreds of ms behind even at low jitter.
-      unbalanced = moving && Math.abs(bufferDelta) >= 120 ? unbalanced + 1 : 0
+      // Only match the slower track if it stayed behind for two consecutive reports.
+      const delta = videoMs - audioMs
+      const skew = moving && Number.isFinite(delta) && Math.abs(delta) >= 120 ? Math.sign(delta) : 0
+      if (skew && skew === direction) {
+        alignment = Math.min(400, Math.ceil(Math.max(videoMs, audioMs) / 50) * 50)
+        alignFor = 15
+      } else alignFor = moving && Number.isFinite(delta) ? Math.max(0, alignFor - 1) : 0
+      direction = skew
       // Protect against repeat bursts without keeping the peak delay for two minutes.
-      if (moving && interrupted && (target || noisy >= 2 || unbalanced >= 2)) {
+      if (moving && interrupted && (target || noisy >= 2 || alignFor)) {
         recovery = 30
         remaining = 120
       } else {
         recovery = moving ? Math.max(0, recovery - 1) : 0
-        if (unbalanced >= 2 || noisy >= 2 || (noisy && target)) remaining = Math.max(remaining, 15)
+        if (alignFor || noisy >= 2 || (noisy && target)) remaining = Math.max(remaining, 15)
         else remaining = Math.max(0, Math.min(remaining, moving ? 120 : 15) - 1)
       }
       // WebRTC can use the larger track target for both. Step down gradually
       // so the picture doesn't jump ahead while the sound catches up.
-      const goal = !moving || remaining <= 6 ? 0 : recovery ? 350 : 150
+      const goal =
+        !moving || remaining <= 6 ? 0 : Math.max(alignFor ? alignment : 0, recovery ? 350 : 150)
       apply(Math.max(target - 25, Math.min(goal, target + 50)))
       return target
     },

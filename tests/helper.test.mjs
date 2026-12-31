@@ -4,6 +4,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { existsSync } from 'node:fs'
 const executable = process.platform === 'win32' ? 'dist/input.exe' : 'dist/input'
+test('display checks leave the desktop unchanged', { skip: !existsSync(executable) }, () => {
+  const windows = process.platform === 'win32'
+  const result = spawnSync(executable, [], {
+    input: windows
+      ? 'displaystatus\n'
+      : 'target 0 0 0 800 600\ndisplaypark 0 0\ndisplaypark 5 1\ndisplaypark 1 7 trailing\nreset\n',
+    encoding: 'utf8',
+    timeout: 3000,
+  })
+  assert.equal(result.status, 0)
+  const lines = result.stdout.trim().split(/\r?\n/).slice(1)
+  if (windows) {
+    const probe = spawnSync(executable, ['--display-status'], { encoding: 'utf8', timeout: 3000 })
+    assert.equal(probe.status, 0)
+    assert.match(probe.stdout.trim(), /^(unavailable|in-use|disconnected)$/)
+    assert.deepEqual(lines, ['displaystatus ' + probe.stdout.trim()])
+  } else assert.deepEqual(lines, ['parkfailed', 'parkfailed', 'parkfailed'])
+})
 test('native session acknowledges shutdown after reset', { skip: !existsSync(executable) }, () => {
   const result = spawnSync(executable, [], {
     input: 'reset\nidle\n',

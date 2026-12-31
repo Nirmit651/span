@@ -533,7 +533,8 @@ setInterval(async () => {
       Number(metric.videoJitterMs),
       Number(metric.audioConcealments),
       Number(metric.frozenMs),
-      soundActive ? Number(metric.videoBufferMs) - Number(metric.audioBufferMs) : NaN,
+      Number(metric.videoBufferMs),
+      soundActive ? Number(metric.audioBufferMs) : NaN,
     )
   send('metrics', metric)
 }, 1000)

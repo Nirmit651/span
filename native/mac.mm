@@ -8,6 +8,11 @@ static pid_t sourcePid;
 // Retain the exact AX window so a reused Quartz ID cannot redirect a return.
 static id parked;
 static CGDirectDisplayID playback;
+static bool extended;
+static bool usableDisplay(CGDirectDisplayID display,bool existing){
+    if(!display||!CGDisplayIsActive(display)||CGDisplayIsMain(display)||CGDisplayIsInMirrorSet(display))return false;
+    return existing?!spanPlaybackScreen(display):spanPlaybackScreen(display);
+}
 static CGPoint pointerHome;
 static bool borrowedPointer;
 static void returnPointer(bool hover=false){
@@ -165,7 +170,8 @@ bool allowed(Pixel p,bool key){
     // Only permit the PID-scoped path when the original AX window is still
     // focused in that app, entirely inside our verified temporary screen.
     if(playback){
-        if(!spanPlaybackScreen(playback)||!CGRectContainsRect(CGDisplayBounds(playback),
+        if(!usableDisplay(playback,extended)||(extended&&!focusedOwner())||
+           !CGRectContainsRect(CGDisplayBounds(playback),
             CGRectMake(b.x,b.y,b.w,b.h)))return false;
     }else if(!focusedOwner())return false;
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
@@ -203,9 +209,8 @@ bool prepareClick(Box box,Pixel point){
     if(!parked)return focusWindow(box,revealed,point);
     if(owner!=parkedPid||!matches(parked,box))return false;
     if(playback){
-        // Require both the original AX window and an unobstructed hit on
-        // the playback display. Never replay a click on the physical screen.
-        return focusWindow(box,parked,point)&&spanPlaybackScreen(playback)&&bounds(box)&&matches(parked,box)&&
+        // Require the original AX window and an unobstructed hit on the selected display.
+        return focusWindow(box,parked,point)&&usableDisplay(playback,extended)&&bounds(box)&&matches(parked,box)&&
             CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(point.x,point.y))&&allowed(point,false);
     }
     // Keep native controls tucked away. Web content and custom surfaces need
@@ -364,6 +369,7 @@ static bool unpark(const Pixel* click){
         returnPointer();
     }
     playback=0;
+    extended=false;
     if(revealed){
         AXUIElementRef item=(__bridge AXUIElementRef)revealed;
         if([attribute(item,kAXMinimizedAttribute) boolValue])
@@ -473,26 +479,32 @@ static bool park(){
     }
     return true;
 }
-static bool moveToPlayback(CGDirectDisplayID display,unsigned slot){
+static bool moveToPlayback(CGDirectDisplayID display,unsigned slot,bool existing=false){
     Box b;
     if(!target||!sourcePid||playback||pendingReturn||!buttons.empty()||!keys.empty()||
-       !AXIsProcessTrusted()||!spanPlaybackScreen(display)||!CGDisplayIsActive(display)||
-       CGDisplayIsMain(display)||CGDisplayIsInMirrorSet(display)||!bounds(b)||owner!=sourcePid)return false;
+       !AXIsProcessTrusted()||!usableDisplay(display,existing)||!bounds(b)||owner!=sourcePid)return false;
     id app=CFBridgingRelease(AXUIElementCreateApplication(owner));
     id item=selectedWindow((__bridge AXUIElementRef)app,b);
     id prior=parked?:revealed;
     if(!item||(prior&&!CFEqual((__bridge CFTypeRef)prior,(__bridge CFTypeRef)item))||
        [attribute((__bridge AXUIElementRef)item,CFSTR("AXFullScreen")) boolValue])return false;
     CGRect area=CGDisplayBounds(display);
+    if(existing&&CGRectContainsPoint(area,CGPointMake(b.x+b.w/2,b.y+b.h/2)))return false;
     // Opposite offsets leave every top-left corner exposed in any z-order.
     CGPoint pos=CGPointMake(area.origin.x+16+32*slot,area.origin.y+40+32*(4-slot));
+    if(existing){
+        pos.x=MIN(pos.x,CGRectGetMaxX(area)-8-b.w);
+        pos.y=MIN(pos.y,CGRectGetMaxY(area)-8-b.h);
+        if(pos.x<area.origin.x||pos.y<area.origin.y+32)return false;
+    }
     if(pos.x+b.w>CGRectGetMaxX(area)-8||pos.y+b.h>CGRectGetMaxY(area)-8)return false;
     if(!parked)home=CGPointMake(b.x,b.y);
     parkedPid=sourcePid;
     parked=item;
     revealed=nil;
     playback=display;
-    if(moveBack(item,pos)&&bounds(parkedBox)&&owner==sourcePid&&
+    extended=existing;
+    if(moveBack(item,pos)&&usableDisplay(display,existing)&&bounds(parkedBox)&&owner==sourcePid&&
        matches(item,parkedBox)&&CGRectContainsRect(area,CGRectMake(parkedBox.x,parkedBox.y,
        parkedBox.w,parkedBox.h)))return true;
     unpark();
@@ -544,7 +556,7 @@ bool post(CGEventRef e){
        CGEventGetType(e)!=kCGEventFlagsChanged){
         CGPoint point=CGEventGetLocation(e);
         Box b;
-        if(!spanPlaybackScreen(playback)||CGDisplayIsInMirrorSet(playback)||
+        if(!usableDisplay(playback,extended)||
            !CGRectContainsPoint(CGDisplayBounds(playback),point)||
            !bounds(b)||!matches(parked,b)||!allowed({int(point.x),int(point.y)},false)){
             // Display loss can race a drag. Release only in the original
@@ -562,7 +574,7 @@ bool post(CGEventRef e){
             return false;
         }
         Position now;
-        if(cursor(now)&&!CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(now.x,now.y))){
+        if(!extended&&cursor(now)&&!CGRectContainsPoint(CGDisplayBounds(playback),CGPointMake(now.x,now.y))){
             borrowedPointer=true;
             pointerHome=CGPointMake(now.x,now.y);
         }
@@ -745,6 +757,14 @@ int main(int argc,char** argv){@autoreleasepool {
         }
         if(line.starts_with("chooser ")){
             std::cout<<(showChooser(line.substr(8))?"chooserready":"chooserfailed")<<std::endl;
+            continue;
+        }
+        if(line.starts_with("displaypark ")){
+            std::istringstream request(line.substr(12));
+            unsigned slot=0;
+            CGDirectDisplayID display=0;
+            bool ok=(request>>slot>>display)&&request.eof()&&slot<5&&moveToPlayback(display,slot,true);
+            std::cout<<(ok?"displayparked":"parkfailed")<<std::endl;
             continue;
         }
         if(line.starts_with("playback ")){

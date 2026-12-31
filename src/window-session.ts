@@ -23,7 +23,7 @@ export function windowSession(
     clearInputWarning: () => void
     shortcut: () => boolean
     canUsePlayback: () => boolean
-    parkingPoint?: () => Electron.Point | undefined
+    parkingPoint?: () => Electron.Point | { display: number } | undefined
     begin: (slot: number) => number
     end: () => void
     requestSound: (title: string, signal: AbortSignal) => Promise<'application' | 'local'>
@@ -60,6 +60,7 @@ export function windowSession(
   let consent: AbortController | undefined
   function parkCommand() {
     const point = host.parkingPoint?.()
+    if (point && 'display' in point) return 'displaypark ' + slot + ' ' + point.display
     if (point) return 'displaypark ' + slot + ' ' + point.x + ' ' + point.y
     return slot ? 'park' + (slot + 1) : 'park'
   }
@@ -73,9 +74,8 @@ export function windowSession(
   function moveAside() {
     if (!parkOnDisplay) return
     parkOnDisplay = false
-    // A second Windows helper may still be starting. Queue behind its target command.
-    if ((mac ? control.available : !control.failed) && !resizeWindow && !control.playback.phase)
-      control.write(parkCommand())
+    // A second helper may still be starting. The native move verifies permissions.
+    if (!control.failed && !resizeWindow && !control.playback.phase) control.write(parkCommand())
   }
   let token = '',
     status = '',
@@ -368,7 +368,11 @@ export function windowSession(
           : 'Sharing in place. Check the emergency shortcut and window placement settings.',
       )
     parkOnDisplay =
-      placement === 'aside' && (!!drop || !mac) && desktop.available && shortcut && !resizeWindow
+      placement === 'aside' &&
+      (!!drop || !mac || !!host.parkingPoint?.()) &&
+      desktop.available &&
+      shortcut &&
+      !resizeWindow
     state()
   }
   function receive(op: string, data: any, existing?: Electron.Rectangle[]) {

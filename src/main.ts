@@ -175,12 +175,24 @@ async function workspace() {
   let peerBusy = false
   // Monitor IDs can be recycled after a display or connection change.
   let playbackMonitor: number | undefined
+  let displayStatus = ''
+  control.displayStatus = (status) => {
+    if (mac || !link.online) return
+    displayStatus = status
+    state()
+  }
   function extraDisplays(): Electron.Display[] {
-    if (mac) return []
     const primary = screen.getPrimaryDisplay().id
     return screen
       .getAllDisplays()
-      .filter((d) => physical(d) && d.id !== primary && d.id !== control.monitor.id && d.id !== -1)
+      .filter(
+        (d) =>
+          physical(d) &&
+          d.id !== primary &&
+          d.id !== control.monitor.id &&
+          d.id !== -1 &&
+          (!mac || d.id > 0),
+      )
   }
   const busy = () => load.busy || peerBusy
   const host = {
@@ -194,6 +206,7 @@ async function workspace() {
       if (playbackMonitor === undefined) return
       const d = extraDisplays().find((d) => d.id === playbackMonitor)
       if (!d) return
+      if (mac) return { display: d.id }
       const { x, y, width, height } = d.bounds
       return screen.dipToScreenPoint({
         x: x + Math.floor(width / 2),
@@ -275,6 +288,7 @@ async function workspace() {
       local: interfaces().map((i) => i.ip),
       mac,
       playbackBuild,
+      displayStatus,
       playbackOnDrop: playbackOnDrop(),
       moveAsideOnDrop: playbackMonitor !== undefined || saved.moveAsideOnDrop !== false,
       playbackMonitor,
@@ -450,6 +464,7 @@ async function workspace() {
   }
   function reset() {
     playbackMonitor = undefined
+    displayStatus = ''
     clipboardPeer = undefined
     selection = []
     selectionId++
@@ -725,6 +740,7 @@ async function workspace() {
     if (
       op === 'playbackMonitor' &&
       link.online &&
+      !playbackOnDrop() &&
       desk.isFocused() &&
       !control.receiving &&
       !control.portal &&
@@ -788,6 +804,16 @@ async function workspace() {
     }
     if (op === 'fixture') panel('fixture', { width: 800, height: 540 })
     if (link.online) {
+      if (!mac && desk.isFocused() && !control.receiving && !control.portal) {
+        if (op === 'checkDisplay' && control.available) control.write('displaystatus')
+        if (op === 'displaySettings' || op === 'driverGuide') {
+          const url =
+            op === 'displaySettings'
+              ? 'ms-settings:display'
+              : 'https://github.com/VirtualDrivers/Virtual-Display-Driver'
+          await shell.openExternal(url).catch(() => warning('Could not open display setup.'))
+        }
+      }
       if (op === 'saveDrops' && typeof data === 'boolean') {
         if (!data) files.saveDrops()
         else if (desk.isFocused() && !control.receiving && !control.portal && !files.savingDrops)
@@ -944,6 +970,7 @@ async function workspace() {
     })
   }, 1500)
   const changed = (restore = true) => {
+    displayStatus = ''
     if (playback()?.expected(screen.getAllDisplays())) return state()
     if (restore) playbackMonitor = undefined
     if (restore) for (const s of sessions) s.restore()

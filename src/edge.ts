@@ -42,6 +42,7 @@ export class Control {
   alignment: Alignment = 'full'
   revision = 0
   layoutChanged = () => {}
+  displayStatus = (_status: string) => {}
   peerDisplay?: Layout
   display = screen.getPrimaryDisplay().id
   allow = false
@@ -168,6 +169,7 @@ export class Control {
         return
       }
       if (line === 'idle' && this.idle) return this.stop()
+      if (line.startsWith('displaystatus ')) return this.displayStatus(line.slice(14))
       if (line === 'releasefailed') {
         this.fail()
         this.warn('The system could not release all input. Check held keys and buttons locally.')

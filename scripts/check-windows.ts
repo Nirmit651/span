@@ -421,6 +421,17 @@ async function checkLoad(
       throw e
     })
     const first = read()
+    console.log(
+      'Startup',
+      JSON.stringify(
+        first.map(({ firstFrameMs, longestGapMs, frozenMs, dropped }) => ({
+          firstFrameMs,
+          longestGapMs,
+          frozenMs,
+          dropped,
+        })),
+      ),
+    )
     let last = first
     const start = performance.now()
     for (let i = 1; i <= 60; i++) {
@@ -451,6 +462,7 @@ async function checkLoad(
           thermal,
           frames: now.map((m, j) => m.frames - last[j].frames),
           presented: now.map((m, j) => m.presented - last[j].presented),
+          longestGapMs: now.map((m) => m.longestGapMs),
           decodeMs: now.map((m) => m.decodeMs),
           decoder: now.map((m) => m.engine),
           bufferMs: now.map((m) => m.videoBufferMs),
@@ -483,6 +495,19 @@ async function checkLoad(
     // Decoding can continue through repeated visible freezes. Check actual
     // presentation and account for startup separately from the five minutes.
     for (const [j, m] of last.entries()) {
+      const startup = first[j]
+      assert.ok(
+        startup.firstFrameMs > 0 && startup.firstFrameMs < 5000,
+        'Stream ' + j + ' first picture after ' + startup.firstFrameMs + ' ms',
+      )
+      assert.ok(
+        startup.frozenMs < 1000,
+        'Stream ' + j + ' frozen for ' + startup.frozenMs + ' ms during startup',
+      )
+      assert.ok(
+        m.longestGapMs < 1000,
+        'Stream ' + j + ' presentation paused for ' + m.longestGapMs + ' ms',
+      )
       const frozen = m.frozenMs - first[j].frozenMs
       assert.ok(
         frozen >= 0 && frozen <= 3000,

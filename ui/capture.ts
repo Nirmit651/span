@@ -45,6 +45,11 @@ export function captureRecovery(
     },
   }
 }
+// Several windows can negotiate before either peer knows the final count.
+// Don't start every capturer at 4K/60 or override an existing lower limit.
+export function captureRate(target: number, starting: boolean) {
+  return starting ? Math.min(30, target) : target
+}
 // A lower encoder rate alone can leave five 4K sources capturing at 60 fps.
 // Keep the source aspect ratio and allow high resolution again as shares end.
 export function captureLimits(rate: number, measured = false) {

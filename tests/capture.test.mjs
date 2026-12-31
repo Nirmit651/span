@@ -1,8 +1,20 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { captureLimits, captureRecovery } from '../ui/capture.ts'
+import { captureLimits, captureRate, captureRecovery } from '../ui/capture.ts'
 import { videoRate } from '../src/capacity.ts'
 
+test('startup caps both capture and encoding, then restores the current budget', () => {
+  for (const [target, initial] of [
+    [60, 30],
+    [40, 30],
+    [24, 24],
+    [15, 15],
+  ]) {
+    assert.equal(captureRate(target, true), initial)
+    assert.ok(captureLimits(initial).width.max <= 1920)
+    assert.equal(captureRate(target, false), target)
+  }
+})
 test('large groups reduce capture work and returning windows restores full detail', () => {
   const limits = (n, busy = false) => {
     const c = captureLimits(videoRate(n, busy))

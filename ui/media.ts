@@ -1,4 +1,4 @@
-import { captureLimits, captureRecovery } from './capture.ts'
+import { captureLimits, captureRate, captureRecovery } from './capture.ts'
 import { playoutTimes } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
@@ -25,6 +25,9 @@ let verifyPattern = false
 let avTest = false
 let measurePulses = false
 let presented = 0
+let firstFrameMs = 0,
+  previousFrame = 0,
+  longestGapMs = 0
 let listenTest = false
 let generated = 0
 let controlEnabled = false
@@ -91,7 +94,12 @@ let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
 function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
-  if (avTest) presented = m.presentedFrames
+  if (avTest) {
+    if (!presented) firstFrameMs = Math.round(m.presentationTime)
+    else longestGapMs = Math.max(longestGapMs, Math.round(m.presentationTime - previousFrame))
+    previousFrame = m.presentationTime
+    presented = m.presentedFrames
+  }
   recovery.frame(m.receiveTime ?? m.presentationTime)
   if (!pictureReady && !recovery.waiting) {
     pictureReady = true
@@ -109,6 +117,12 @@ const stop = (reason = '') => send('stop', reason)
 document.getElementById('stop')!.onclick = () => stop()
 pc.onconnectionstatechange = () => {
   recovery.change(pc.connectionState, !sender)
+  if (pc.connectionState === 'connected' && startingCapture && !warmup) {
+    warmup = window.setTimeout(() => {
+      startingCapture = false
+      void updateRate()
+    }, 3000)
+  }
 }
 pc.ontrack = (event) => {
   if (measurePulses && event.track.kind === 'audio')
@@ -151,7 +165,10 @@ window.onpagehide = () => {
 let videoSender: RTCRtpSender | undefined
 let frameRate = 60,
   adjustCapture = false,
+  startingCapture = false,
+  warmup = 0,
   applying = false
+const currentRate = () => captureRate(frameRate, startingCapture)
 async function updateRate() {
   if (!videoSender || applying || !pc.remoteDescription || pc.signalingState !== 'stable') return
   applying = true
@@ -159,7 +176,7 @@ async function updateRate() {
     while (pc.signalingState === 'stable') {
       const params = videoSender.getParameters()
       if (!params.encodings.length) break
-      const desired = frameRate
+      const desired = currentRate()
       if ((params.encodings[0].maxFramerate ?? 60) !== desired) {
         params.encodings[0].maxFramerate = desired
         await videoSender.setParameters(params)
@@ -178,7 +195,7 @@ async function updateRate() {
             .applyConstraints(limits)
             .catch(() => console.warn('Capture kept its previous size'))
       }
-      if (desired === frameRate && track === stream?.getVideoTracks()[0]) break
+      if (desired === currentRate() && track === stream?.getVideoTracks()[0]) break
     }
   } catch {
     // A codec may reject a live change. Keep the stream and its audio running.
@@ -250,8 +267,9 @@ async function start(data: any) {
       draw()
     } else {
       adjustCapture = !data.measure
+      startingCapture = adjustCapture
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: captureLimits(frameRate, data.measure),
+        video: captureLimits(currentRate(), data.measure),
         audio: data.audio,
       })
     }
@@ -263,12 +281,17 @@ async function start(data: any) {
         else stop('Capture ended')
       }
       if (track.kind === 'video') track.contentHint = 'detail'
-      const tx = pc.addTransceiver(track, { direction: 'sendonly', streams: [stream] })
+      const tx = pc.addTransceiver(track, {
+        direction: 'sendonly',
+        streams: [stream],
+        sendEncodings:
+          track.kind === 'video' && adjustCapture ? [{ maxFramerate: currentRate() }] : undefined,
+      })
       if (track.kind === 'video') {
         videoSender = tx.sender
         capture = captureRecovery(tx.sender, stream, () =>
           navigator.mediaDevices.getDisplayMedia({
-            video: captureLimits(frameRate, data.measure),
+            video: captureLimits(currentRate(), data.measure),
             audio: false,
           }),
         )
@@ -432,6 +455,8 @@ setInterval(async () => {
       if (r.kind === 'video') {
         if (avTest) {
           metric.presented = presented
+          metric.firstFrameMs = firstFrameMs
+          metric.longestGapMs = longestGapMs
           metric.videoLost = r.packetsLost
         }
         const { buffer, minimum, target, decode } = videoTimes(r)

@@ -1,6 +1,19 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { LoadGuard, hardwareLimit, validLimit, videoRate } from '../src/capacity.ts'
+import { LoadGuard, hardwareLimit, recoveryDelay, validLimit, videoRate } from '../src/capacity.ts'
+test('only a group recovering from reduced resolution staggers its keyframes', () => {
+  for (const n of [3, 4, 5]) {
+    const reduced = videoRate(n, true)
+    const full = videoRate(n, false)
+    const steps = Array.from({ length: n }, (_, slot) => recoveryDelay(slot, reduced, full))
+    assert.equal(steps[0], 0)
+    assert.equal(new Set(steps).size, n)
+    assert.ok(Math.max(...steps) <= 4000)
+    assert.equal(recoveryDelay(4, full, reduced), 0)
+    assert.equal(recoveryDelay(4, reduced, 60), 0)
+  }
+  assert.equal(recoveryDelay(3, 24, 30), 0)
+})
 test('video budgets follow live windows and recover as load drops', () => {
   assert.deepEqual(
     [1, 2, 3, 4, 5].map((n) => videoRate(n, false)),

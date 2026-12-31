@@ -34,6 +34,7 @@ import {
 } from '../src/window-session.ts'
 
 const duplex = process.argv.includes('--duplex')
+const loadRecovery = duplex && process.argv.includes('--load-recovery')
 const soak = duplex || process.argv.includes('--soak')
 const pairedLoad = process.argv.includes('--paired-load')
 const checkDrops = process.argv.includes('--edge-files')
@@ -338,10 +339,9 @@ async function checkGrants(link: Link) {
     )
   }
 }
-function peer(link: Link, warning: (reason: string) => void = fail) {
+function peer(link: Link, warning: (reason: string) => void = fail, load = new LoadGuard()) {
   let generation = 0
   let peerBusy = false
-  const load = new LoadGuard()
   const desktop = new Control(link)
   const host = {
     desktop,
@@ -485,6 +485,8 @@ async function checkLoad(
       ),
     )
     let last = first
+    let reduced = false,
+      recovered = false
     const start = performance.now()
     for (let i = 1; i <= 60; i++) {
       if ((i === 3 || i === 5) && viewers.some((s) => s.slot === 2)) {
@@ -499,6 +501,11 @@ async function checkLoad(
         probes.push(await tones())
       }
       const now = read()
+      if (loadRecovery) {
+        const rates = senders.map((s) => (s.metrics as { encoderLimit?: number }).encoderLimit)
+        if (rates.every((rate) => rate === 15)) reduced = true
+        if (reduced && rates.every((rate) => rate === 24)) recovered = true
+      }
       const audio = viewers.map((_, j) => probes.map((p) => p[j]).sort((a, b) => a - b)[2])
       const outliers = viewers.map(({ slot }, j) => {
         const expected = slot === 2 && (i === 3 || i === 4) ? 0 : 400 + slot * 50
@@ -545,6 +552,7 @@ async function checkLoad(
       }
       last = now
     }
+    if (loadRecovery) assert.ok(recovered, 'Expected all senders to reduce to 15 fps and regain 24')
     // Decoding can continue through repeated visible freezes. Check actual
     // presentation and account for startup separately from the five minutes.
     for (const [j, m] of last.entries()) {
@@ -624,7 +632,8 @@ async function checkEdgeFiles(link: Link) {
 async function checkPairedLoad(link: Link) {
   assert.equal(link.windowLimit, 5, 'Both machines need capacity for five streams')
   assert.equal(link.peer?.mac, !link.mac)
-  const sessions = peer(link)
+  const load = new LoadGuard()
+  const sessions = peer(link, fail, load)
   const split = duplex ? 3 : 5
   const senders = link.mac ? sessions.slice(split) : sessions.slice(0, split)
   const viewers = sessions.filter((s) => !senders.includes(s))
@@ -678,6 +687,16 @@ async function checkPairedLoad(link: Link) {
         return positions[i].size > 1
       }),
     )
+    if (loadRecovery && link.mac) {
+      // Trigger the real two-peer cooldown once. Leave the measured frames untouched.
+      setTimeout(() => {
+        console.log('Simulating receiver load for one cooldown')
+        load.observe(
+          { frames: 0, freezes: 0, frozenMs: 0 },
+          { frames: 20, freezes: 2, frozenMs: 400 },
+        )
+      }, 30000).unref()
+    }
     if (viewers.length) await checkLoad(senders, viewers, { link, tones })
     while (!viewers.length && !end) {
       await wait(5000)

@@ -10,6 +10,7 @@ import {
   usesMediaPort,
 } from './input.ts'
 import { networkInterfaces } from 'node:os'
+import { recoveryDelay } from './capacity.ts'
 import {
   app,
   BrowserWindow,
@@ -147,10 +148,18 @@ export function mediaPanel(
   if (source) captures.set(wc, { source, audio })
   let ready = false
   let frameRate = 60
+  let pendingRate: NodeJS.Timeout | undefined
   const setFrameRate = (rate: number) => {
     if (!sender || rate === frameRate || wc.isDestroyed()) return
+    const delay = recoveryDelay(slot, frameRate, rate)
     frameRate = rate
-    if (ready) wc.send('update', 'videoRate', rate)
+    if (!ready) return
+    clearTimeout(pendingRate)
+    const apply = () => {
+      if (!wc.isDestroyed()) wc.send('update', 'videoRate', rate)
+    }
+    if (delay) pendingRate = setTimeout(apply, delay)
+    else apply()
   }
   let queued: unknown
   const signal = (data: unknown) => {
@@ -177,7 +186,10 @@ export function mediaPanel(
     })
     if (queued) signal(queued)
   }
-  w.on('closed', () => captures.delete(wc))
+  w.on('closed', () => {
+    clearTimeout(pendingRate)
+    captures.delete(wc)
+  })
   return { w, wc, start, signal, sender, port, setFrameRate }
 }
 

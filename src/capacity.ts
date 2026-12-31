@@ -7,6 +7,11 @@ export function videoRate(count: number, busy: boolean) {
   if (count <= 1) return 60
   return Math.max(15, Math.min(60, Math.floor((busy ? 60 : 120) / count)))
 }
+// Leaving the 720p tier forces a large keyframe on every encoder. Space
+// those bursts across the link. Reductions and a lone survivor take effect now.
+export function recoveryDelay(slot: number, before: number, after: number) {
+  return before <= 20 && after > 20 && after < 60 ? slot * 1000 : 0
+}
 // Starting budgets, not GPU benchmarks. Leave headroom for native work and
 // round RAM to a whole GiB because Windows reserves part of installed memory.
 export function hardwareLimit(threads = availableParallelism(), bytes = totalmem()) {

@@ -1,4 +1,4 @@
-import { captureRecovery } from './capture.ts'
+import { captureLimits, captureRecovery } from './capture.ts'
 import { playoutTimes } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
@@ -147,6 +147,7 @@ window.onpagehide = () => {
 }
 let videoSender: RTCRtpSender | undefined
 let frameRate = 60,
+  adjustCapture = false,
   applying = false
 async function updateRate() {
   if (!videoSender || applying || !pc.remoteDescription || pc.signalingState !== 'stable') return
@@ -154,11 +155,22 @@ async function updateRate() {
   try {
     while (pc.signalingState === 'stable') {
       const params = videoSender.getParameters()
-      if (!params.encodings.length || (params.encodings[0].maxFramerate ?? 60) === frameRate) break
+      if (!params.encodings.length) break
       const desired = frameRate
-      params.encodings[0].maxFramerate = desired
-      await videoSender.setParameters(params)
-      if (desired === frameRate) break
+      if ((params.encodings[0].maxFramerate ?? 60) !== desired) {
+        params.encodings[0].maxFramerate = desired
+        await videoSender.setParameters(params)
+      }
+      const track = stream?.getVideoTracks()[0]
+      if (track && adjustCapture) {
+        const width = track.getConstraints().width
+        const limits = captureLimits(desired)
+        if (typeof width !== 'object' || width.max !== limits.width.max)
+          await track
+            .applyConstraints(limits)
+            .catch(() => console.warn('Capture kept its previous size'))
+      }
+      if (desired === frameRate && track === stream?.getVideoTracks()[0]) break
     }
   } catch {
     // A codec may reject a live change. Keep the stream and its audio running.
@@ -226,12 +238,9 @@ async function start(data: any) {
       }
       draw()
     } else {
+      adjustCapture = !data.measure
       stream = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          width: { max: data.measure ? 1920 : 4096 },
-          height: { max: data.measure ? 1080 : 2160 },
-          frameRate: { ideal: 60, max: 60 },
-        },
+        video: captureLimits(frameRate, data.measure),
         audio: data.audio,
       })
     }
@@ -248,11 +257,7 @@ async function start(data: any) {
         videoSender = tx.sender
         capture = captureRecovery(tx.sender, stream, () =>
           navigator.mediaDevices.getDisplayMedia({
-            video: {
-              width: { max: 4096 },
-              height: { max: 2160 },
-              frameRate: { ideal: 60, max: 60 },
-            },
+            video: captureLimits(frameRate, data.measure),
             audio: false,
           }),
         )
@@ -358,8 +363,9 @@ listen(async (op, data) => {
     // Detach video only. Disabling a track would transmit black frames during the pause.
     if (op === 'pause') await capture?.pause(data)
     if (op === 'refreshCapture' && capture) {
-      if (data) await capture.refresh().catch(() => send('refreshFailed'))
-      else capture.cancel()
+      if (data) {
+        if (await capture.refresh().catch(() => send('refreshFailed'))) void updateRate()
+      } else capture.cancel()
     }
     if (op === 'end') {
       capture?.cancel()
@@ -378,8 +384,11 @@ setInterval(async () => {
   if (pc.connectionState !== 'connected') return
   const report = await pc.getStats()
   const metric: Record<string, number | string> = {}
-  if (videoSender && avTest)
+  if (videoSender && avTest) {
     metric.encoderLimit = videoSender.getParameters().encodings[0]?.maxFramerate ?? 60
+    const width = videoSender.track?.getConstraints().width
+    if (typeof width === 'object' && width.max) metric.captureWidth = width.max
+  }
   const appSound = capturedAudio?.diagnostics()
   if (appSound) {
     metric.appSound = appSound.sound

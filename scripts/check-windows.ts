@@ -21,7 +21,8 @@ import {
   balanceVideo,
 } from '../src/window-session.ts'
 
-const soak = process.argv.includes('--soak')
+const duplex = process.argv.includes('--duplex')
+const soak = duplex || process.argv.includes('--soak')
 const pairedLoad = process.argv.includes('--paired-load')
 // The fixture uses its own single-instance lock, separate from a running Span.
 if (process.platform === 'win32') {
@@ -458,16 +459,17 @@ async function checkLoad(
 // generated frames and muted audio are accessible to these disposable peers.
 async function checkPairedLoad(link: Link) {
   assert.equal(link.windowLimit, 5, 'Both machines need capacity for five streams')
-  assert.notEqual(link.peer?.mac, mac)
+  assert.equal(link.peer?.mac, !link.mac)
   const sessions = peer(link)
-  const split = process.argv.includes('--duplex') ? 3 : 5
-  const senders = sessions.filter((s) => s.slot >= split === mac)
+  const split = duplex ? 3 : 5
+  const senders = link.mac ? sessions.slice(split) : sessions.slice(0, split)
   const viewers = sessions.filter((s) => !senders.includes(s))
   const route = link.onData
   let end = false
   let tones: ReturnType<typeof testTones> | undefined
   link.onData = (p) => {
-    if (p.op === 'testTone' && !mac && typeof p.data === 'boolean') return tones?.toggle(2, p.data)
+    if (p.op === 'testTone' && !link.mac && typeof p.data === 'boolean')
+      return tones?.toggle(2, p.data)
     if (p.op === 'testEnd') {
       end = true
       return
@@ -794,13 +796,15 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
-    if (pairedLoad) {
+    if (pairedLoad || duplex) {
       assert.ok(
         PORT === 47721 &&
           process.argv.includes('--video-only') &&
-          !process.argv.includes('--listen-test'),
+          !process.argv.includes('--listen-test') &&
+          !process.argv.includes('--playback-display') &&
+          !process.argv.includes('--windows-playback'),
       )
-      return lanTest(checkPairedLoad)
+      if (pairedLoad) return lanTest(checkPairedLoad)
     }
     // Starting a second app from Explorer can change focus during the playback fixture.
     if (!soak && process.platform === 'win32' && !process.argv.includes('--windows-playback'))
@@ -810,6 +814,7 @@ app
       process.argv.includes('--playback-display') && !process.argv.includes('--five') ? 2 : 5
     const a = new Link(await identity(), true, count),
       b = new Link(await identity(), true, count)
+    if (duplex) b.mac = !a.mac
     a.onError = b.onError = fail
     if (
       (process.platform === 'win32' || process.argv.includes('--in-process')) &&
@@ -832,6 +837,13 @@ app
     assert.ok(ip)
     // ICE candidates can omit loopback. Both UDP endpoints use this host's own IP.
     a.peer!.ip = b.peer!.ip = ip
+    if (duplex) {
+      await Promise.all([checkPairedLoad(a), checkPairedLoad(b)])
+      a.close()
+      b.close()
+      console.log('Five bidirectional loopback streams passed')
+      return app.exit(0)
+    }
     await checkGrants(a)
     let closingOriginal = false
     const senders = peer(a, (message) => {
@@ -907,9 +919,13 @@ app
     }
     const baseline = viewers.map((_, i) => frames(i))
     await until('all moving', () => baseline.every((f, i) => frames(i) > f + 5))
-    const encoderLimit = (i: number) =>
-      (senders[i].metrics as { encoderLimit?: number }).encoderLimit
-    await until('five live encoder limits', () => senders.every((_, i) => encoderLimit(i) === 24))
+    const limits = (i: number, fps: number, width: number) => {
+      const m = senders[i].metrics as { encoderLimit?: number; captureWidth?: number }
+      return m.encoderLimit === fps && m.captureWidth === width
+    }
+    await until('five live encoder and capture limits', () =>
+      senders.every((_, i) => limits(i, 24, 1920)),
+    )
     assert.equal(new Set(viewers.map((v) => v.token)).size, count)
     assert.equal(availableSession(senders), undefined)
     if (soak) await checkLoad(senders, viewers)
@@ -947,7 +963,10 @@ app
     }
     for (const s of viewers.slice(2)) s.finish()
     await until('return extras', () => senders.slice(2).every((s) => !s.video))
-    await until('full frame rates restored', () => encoderLimit(0) === 60 && encoderLimit(1) === 60)
+    await until(
+      'full frame rates and detail restored',
+      () => limits(0, 60, 4096) && limits(1, 60, 4096),
+    )
     console.log('Verified five concurrent streams and independent returns')
     const token = senders[0].token
     // Mock the Mac visibility signal. Count actual WebRTC track replacements

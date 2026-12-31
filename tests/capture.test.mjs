@@ -1,6 +1,23 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { captureRecovery } from '../ui/capture.ts'
+import { captureLimits, captureRecovery } from '../ui/capture.ts'
+import { videoRate } from '../src/capacity.ts'
+
+test('large groups reduce capture work and returning windows restores full detail', () => {
+  const limits = (n, busy = false) => {
+    const c = captureLimits(videoRate(n, busy))
+    return [c.width.max, c.height.max, c.frameRate.max]
+  }
+  const full = [4096, 2160, 60]
+  const compact = [1920, 1080, 30]
+  assert.deepEqual(
+    [1, 3, 4, 5, 3, 2].map((n) => limits(n)),
+    [full, full, compact, compact, full, full],
+  )
+  assert.deepEqual(limits(2, true), compact)
+  assert.deepEqual(limits(1, true), full)
+  assert.deepEqual(captureLimits(60, true).frameRate, { ideal: 60, max: 60 })
+})
 function setup() {
   function track() {
     return {

@@ -5,6 +5,7 @@ import { browserPath, tabAudio } from './tab-audio.ts'
 import { viewerBounds, type Drop } from './drag.ts'
 import { canForwardInput, directSDP, resizeCommand, usesMediaPort } from './input.ts'
 import { type Control } from './edge.ts'
+import type { FileQueue } from './files.ts'
 import { PORT, type Link } from './link.ts'
 import { mac, mediaPanel } from './media.ts'
 import { videoRate, type LoadGuard } from './capacity.ts'
@@ -667,6 +668,20 @@ export function windowSession(
       }
     },
   }
+}
+
+// Emergency release and loss of the authenticated connection revoke the same grants.
+export function revokeSharing(
+  desktop: Control,
+  sessions: ReturnType<typeof windowSession>[],
+  files: FileQueue,
+) {
+  files.saveDrops()
+  desktop.allow = desktop.shareDrag = desktop.directDrag = desktop.fileDrag = false
+  desktop.release()
+  desktop.write('reset')
+  desktop.advertise()
+  for (const session of sessions) session.finish()
 }
 
 export function balanceVideo(sessions: ReturnType<typeof windowSession>[], busy: boolean) {

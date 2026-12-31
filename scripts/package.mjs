@@ -228,15 +228,12 @@ if (mac) {
 if (existsSync(out)) renameSync(out, out + '.previous-' + Date.now())
 renameSync(staging, out)
 if (installer) {
-  // Exercise the actual installer runtime and sandboxed preload before packaging.
+  // Check the runtime before signing or sending a build for notarization.
   const exe = join(out, mac ? 'Contents/MacOS/Span' : 'Span.exe')
-  const probe = (...flags) =>
-    execFileSync(exe, ['--user-data-dir=' + join(root, 'probe'), '--span-test', ...flags], {
-      stdio: 'inherit',
-      timeout: 90000,
-    })
-  probe('--permissions')
-  if (process.env.GITHUB_ACTIONS === 'true') probe('--av-test', '--switch-test', '--background')
+  execFileSync(exe, ['--user-data-dir=' + join(root, 'probe'), '--span-test', '--permissions'], {
+    stdio: 'inherit',
+    timeout: 90000,
+  })
   await makeInstaller(root, out, version, signed, notarize)
   rmSync(root, { recursive: true })
 } else {

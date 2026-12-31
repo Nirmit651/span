@@ -28,6 +28,7 @@ import { capturePolicy, mac, panel, resources, sources } from '../src/media.ts'
 import {
   availableSession,
   routeWindow,
+  revokeSharing,
   windowSession,
   balanceVideo,
 } from '../src/window-session.ts'
@@ -297,6 +298,45 @@ async function checkGrants(link: Link) {
     }
   }
   console.log('Verified restore permission and per-window audio consent expiry')
+  if (process.argv.includes('--lock-test')) {
+    const files = new FileQueue(() => assert.fail('Unexpected file message'))
+    files.saveDrops(app.getPath('temp'))
+    desktop.allow = desktop.shareDrag = desktop.directDrag = desktop.fileDrag = true
+    s.share(source, { input: true, resize: true })
+    const old = s.token
+    const before = prompts
+    s.receive('presented', { token: old })
+    s.receive('requestSound', { token: old })
+    assert.equal(prompts, before + 1)
+    assert.ok(s.snapshot().input && s.snapshot().resize && link.online)
+    desktop.receive('enter', { x: 0, y: 0.5 })
+    assert.ok(desktop.receiving)
+    link.onState = () => {
+      if (!link.online) revokeSharing(desktop, simultaneous, files)
+    }
+    link.lock()
+    assert.ok(link.pausedByLock && !link.online && !link.enabled)
+    assert.ok(
+      !desktop.receiving &&
+        !desktop.allow &&
+        !desktop.shareDrag &&
+        !desktop.directDrag &&
+        !desktop.fileDrag,
+    )
+    assert.equal(desktopWrites.at(-1), 'reset')
+    assert.ok(!files.savingDrops && !s.video && !s.snapshot().input && !s.snapshot().resize)
+    link.onState = () => {}
+    link.unlock()
+    const count = writes.length
+    resolve(true)
+    await wait(20)
+    s.receive('input', { ...press, token: old })
+    assert.ok(!s.snapshot().soundEnabled && !desktop.allow && !files.savingDrops)
+    assert.equal(writes.length, count)
+    console.log(
+      'Verified lock revokes window, input, drag, sound and file grants without reviving stale input',
+    )
+  }
 }
 function peer(link: Link, warning: (reason: string) => void = fail) {
   let generation = 0
@@ -983,7 +1023,12 @@ app
       if (pairedLoad) return lanTest(checkPairedLoad)
     }
     // Starting a second app from Explorer can change focus during the playback fixture.
-    if (!soak && process.platform === 'win32' && !process.argv.includes('--windows-playback'))
+    if (
+      !soak &&
+      process.platform === 'win32' &&
+      !process.argv.includes('--windows-playback') &&
+      !process.argv.includes('--lock-test')
+    )
       await checkShortcut()
     if (process.argv.includes('--shortcut-only')) return app.exit(0)
     const count =
@@ -1029,6 +1074,11 @@ app
       return app.exit(0)
     }
     await checkGrants(a)
+    if (process.argv.includes('--lock-test')) {
+      a.close()
+      b.close()
+      return app.exit(0)
+    }
     let closingOriginal = false
     const senders = peer(a, (message) => {
         if (

@@ -25,7 +25,11 @@ Run `npm ci`, `npm run build`, `npm test`, then `npm run installer`. This builds
 
 Both installer formats use [Electron ASAR integrity](https://www.electronjs.org/docs/latest/tutorial/asar-integrity) for the application code and UI. Packaging compares each archived file with its source and embeds the header hash in the Mac bundle or Windows executable before signing. The [runtime fuses](https://www.electronjs.org/docs/latest/tutorial/fuses) restrict loading to the archive and disable RunAsNode, NODE_OPTIONS and Node inspector arguments. Helpers live in the separate `native` resources directory so launching them needs no temporary extraction. Keep publisher signature checks for the runtime and helpers. Unpackaged development copies still support the separate refresh workflow.
 
-The desktop CI workflow builds both development formats and checks the payloads. It has read-only repository permissions and does not upload installers. A checksum identifies the file tested. Use the publisher signature to authenticate a download.
+The desktop CI workflow extracts each installer, launches the extracted app with an empty profile and restarts it with the same profile to check audio. For the same checks locally, set `SPAN_CHECK_INSTALLER=1` when running `npm run installer`. The test neither registers the MSIX nor replaces the installed app. CI has read-only repository permissions and does not upload installers. A checksum identifies the file tested. Use the publisher signature to authenticate a download.
+
+## Check a signing machine
+
+After configuring the variables for your platform below, run `npm run release:check`. It lists missing prerequisites without building, signing or sending anything. macOS checks the local Developer ID identity, the presence of a notarization profile name and the Apple tools. Windows checks the current user's code signing certificate, validity dates, private key, exact publisher, timestamp URL format and SDK tools. The check cannot verify the notarization account, the timestamp service or publisher trust. Test those on the authorized signed build.
 
 ## Apple Developer ID
 

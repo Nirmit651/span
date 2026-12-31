@@ -1,4 +1,10 @@
-import { windowSession, routeWindow, availableSession, balanceVideo } from './window-session.ts'
+import {
+  windowSession,
+  routeWindow,
+  availableSession,
+  balanceVideo,
+  revokeSharing,
+} from './window-session.ts'
 import { MAX_WINDOWS, LoadGuard } from './capacity.ts'
 import type { AudioMode } from './audio.ts'
 import type { Drop } from './drag.ts'
@@ -436,15 +442,10 @@ async function workspace() {
     dragCue = undefined
   }
   function panic() {
-    files.saveDrops()
     disableEdgeFiles()
     closeCue()
     shareGeneration++
-    control.allow = control.shareDrag = control.directDrag = false
-    control.release()
-    control.write('reset')
-    control.advertise()
-    for (const s of sessions) s.finish()
+    revokeSharing(control, sessions, files)
     state()
   }
   function reset() {

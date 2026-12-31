@@ -64,6 +64,9 @@ jobs:
       - name: Verify edge delivery with duplicate names and nested files over TLS
         run: npm run check:windows -- --edge-files
         timeout-minutes: 2
+      - name: Revoke sharing permissions on a simulated screen lock
+        run: npm run check:windows -- --lock-test
+        timeout-minutes: 2
       - name: Stream five test windows, crash one viewer and verify independent recovery
         run: npm run check:windows -- --crash-viewer
         timeout-minutes: 2
@@ -96,6 +99,9 @@ jobs:
         timeout-minutes: 1
       - name: Verify PCM timing markers across quiet intervals
         run: npm run av -- --pcm-test --background
+        timeout-minutes: 2
+      - name: Check 44.1 kHz tab audio when the browser delivers samples in bursts
+        run: npm run check:audio -- --capture-burst --44100
         timeout-minutes: 2
       - name: Verify video pause and fresh-frame recovery without an audio track
         run: npm run av -- --video-only --background --resume-test

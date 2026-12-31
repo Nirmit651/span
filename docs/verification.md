@@ -96,6 +96,8 @@ On the physical pair, use matching builds and disposable windows.
 
 ## Recovery checks
 
+After `npm run build`, run `npm run check:windows -- --lock-test` on either OS. The test locks a disposable Span connection while a window has control and resize grants, a sound request is pending and file delivery is enabled. It checks input release, grant revocation and rejection of the old window token after unlock. It leaves the desktop unlocked. Test the actual OS event separately on the pair.
+
 Run `node --test tests/link.test.mjs` for a silent peer, a two-way traffic interruption with a failed retry, and simulated resume while locked. The tests use fresh identities and local sockets. They do not sleep the OS or modify network interfaces.
 
 For a physical run, pair both apps and leave clipboard and desktop control off. Open **Settings → Open test pattern** and share only that window with sound local and control off. Check for a live stream and frame statistics. With the device owner present, sleep one machine for at least 20 seconds and unlock it. Confirm a real sleep and wake in the OS power history. Check that Span reconnects without a pairing prompt and reports zero live windows. Verify that input and clipboard toggles remain off, the original is usable, and the same pattern can be shared again. Repeat with the other computer. Record screen lock separately if sleep is prevented. In a separate run repeat with a network outage longer than the heartbeat timeout on a disposable test network. Never change a firewall or antivirus rule to perform this check.

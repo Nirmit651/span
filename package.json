@@ -15,6 +15,7 @@
     "av": "electron . --span-test --av-test",
     "site:test": "electron scripts/check-site.cjs",
     "installer": "npm run build && node scripts/package.mjs --installer",
+    "release:check": "node scripts/check-release.mjs",
     "package": "npm run build && node scripts/package.mjs",
     "frame": "electron . --span-test --frame-test",
     "native": "electron . --span-test --native-test",

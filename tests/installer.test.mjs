@@ -45,6 +45,31 @@ test('a configured development fingerprint is exact and cannot request ad hoc si
   }
 })
 
+test('release preflight lists missing settings without signing or printing their values', () => {
+  const env = {
+    ...process.env,
+    SPAN_MAC_IDENTITY: 'invalid-value',
+    SPAN_NOTARY_PROFILE: '',
+    SPAN_WIN_THUMBPRINT: 'invalid-value',
+    SPAN_WIN_PUBLISHER: '',
+    SPAN_TIMESTAMP_URL: 'invalid-value',
+  }
+  const result = spawnSync(process.execPath, ['scripts/check-release.mjs'], {
+    env,
+    encoding: 'utf8',
+  })
+  assert.equal(result.status, 1)
+  assert.doesNotMatch(result.stderr, /invalid-value/)
+  if (process.platform === 'darwin') {
+    assert.match(result.stderr, /SPAN_MAC_IDENTITY/)
+    assert.match(result.stderr, /SPAN_NOTARY_PROFILE/)
+  } else {
+    assert.match(result.stderr, /SPAN_WIN_THUMBPRINT/)
+    assert.match(result.stderr, /SPAN_WIN_PUBLISHER/)
+    assert.match(result.stderr, /SPAN_TIMESTAMP_URL/)
+  }
+})
+
 test('signed packaging never falls back to an unsigned build', () => {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith('SPAN_')),

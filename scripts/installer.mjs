@@ -58,12 +58,16 @@ export async function lockRuntime(binary) {
   }
 }
 function sdk(name) {
-  const bin = join(env['ProgramFiles(x86)'], 'Windows Kits', '10', 'bin')
-  const path = readdirSync(bin)
-    .filter((v) => /^10\.0\.\d+\.0$/.test(v))
-    .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
-    .map((v) => join(bin, v, 'x64', name + '.exe'))
-    .find((p) => existsSync(p))
+  const base = env['ProgramFiles(x86)']
+  const bin = base && join(base, 'Windows Kits', '10', 'bin')
+  const path =
+    bin &&
+    existsSync(bin) &&
+    readdirSync(bin)
+      .filter((v) => /^10\.0\.\d+\.0$/.test(v))
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+      .map((v) => join(bin, v, 'x64', name + '.exe'))
+      .find((p) => existsSync(p))
   if (!path) throw Error('Install the Windows SDK for ' + name)
   return path
 }
@@ -72,6 +76,7 @@ export function validate(signed, notarize) {
   if (!mac && (process.platform !== 'win32' || process.arch !== 'x64'))
     throw Error('Windows installer requires Windows x64')
   if (!signed) return
+  const problems = []
   if (mac) {
     if (
       !/^Developer ID Application: .+ \([A-Z0-9]{10}\)$/.test(identity ?? '') ||
@@ -79,17 +84,55 @@ export function validate(signed, notarize) {
         encoding: 'utf8',
       }).includes('"' + identity + '"')
     )
-      throw Error(
+      problems.push(
         'SPAN_MAC_IDENTITY must match a valid Developer ID Application identity in Keychain',
       )
-    if (notarize && !profile)
-      throw Error('Set SPAN_NOTARY_PROFILE to a notarytool Keychain profile')
-  } else if (
-    !/^[a-f0-9]{40}$/i.test(thumb ?? '') ||
-    !env.SPAN_WIN_PUBLISHER ||
-    !/^https?:\/\//.test(env.SPAN_TIMESTAMP_URL ?? '')
-  )
-    throw Error('Set SPAN_WIN_THUMBPRINT, SPAN_WIN_PUBLISHER and SPAN_TIMESTAMP_URL for signing')
+    if (notarize) {
+      if (!profile?.trim())
+        problems.push('Set SPAN_NOTARY_PROFILE to a notarytool Keychain profile')
+      for (const command of ['notarytool', 'stapler'])
+        if (spawnSync('xcrun', ['--find', command]).status !== 0)
+          problems.push('Install the Apple developer tools for ' + command)
+    }
+  } else {
+    if (!/^[a-f0-9]{40}$/i.test(thumb ?? '') || !env.SPAN_WIN_PUBLISHER?.trim())
+      problems.push('Set SPAN_WIN_THUMBPRINT and SPAN_WIN_PUBLISHER for signing')
+    else {
+      // Check the same user store SignTool uses. Never interpolate a publisher in shell code.
+      const check = spawnSync(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `
+          $ErrorActionPreference = 'Stop'
+          $now = Get-Date
+          $cert = Get-ChildItem Cert:\\CurrentUser\\My -CodeSigningCert |
+            Where-Object { $_.Thumbprint -eq $env:SPAN_WIN_THUMBPRINT }
+          if (!$cert -or !$cert.HasPrivateKey -or $cert.NotBefore -gt $now -or $cert.NotAfter -le $now) { exit 1 }
+          if ($cert.Subject -cne $env:SPAN_WIN_PUBLISHER) { exit 2 }
+        `,
+        ],
+        { windowsHide: true, timeout: 15000 },
+      )
+      if (check.status === 2)
+        problems.push('SPAN_WIN_PUBLISHER must exactly match the certificate subject')
+      else if (check.status !== 0)
+        problems.push('Check the current user’s code-signing certificate, dates and private key')
+    }
+    const url = env.SPAN_TIMESTAMP_URL
+    if (!url || !URL.canParse(url) || !/^https?:\/\//.test(url))
+      problems.push('Set SPAN_TIMESTAMP_URL to the publisher’s RFC 3161 endpoint')
+    for (const name of ['signtool', 'makeappx']) {
+      try {
+        sdk(name)
+      } catch (error) {
+        problems.push(error.message)
+      }
+    }
+  }
+  if (problems.length) throw Error(problems.join('\n'))
 }
 
 // Pin the certificate, not its display name. A missing configured key must
@@ -212,6 +255,28 @@ function msix(root, app, file, version, signed) {
   }
 }
 
+// Exercise the files a user receives. Never register the test MSIX, write to
+// Applications or touch the real profile. The second launch reuses the first.
+function checkPayload(root, file) {
+  const folder = join(root, 'unpacked')
+  if (mac) {
+    const mount = join(root, 'mounted')
+    mkdirSync(mount)
+    run('hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen', '-mountpoint', mount, file)
+    try {
+      run('ditto', join(mount, 'Span.app'), join(folder, 'Span.app'))
+    } finally {
+      run('hdiutil', 'detach', mount)
+    }
+    run('codesign', '--verify', '--deep', '--strict', join(folder, 'Span.app'))
+  }
+  const exe = join(folder, mac ? 'Span.app/Contents/MacOS/Span' : 'Span.exe')
+  const args = ['--user-data-dir=' + join(root, 'clean-profile'), '--span-test']
+  for (const flags of [['--permissions'], ['--av-test', '--switch-test', '--background']])
+    execFileSync(exe, [...args, ...flags], { stdio: 'inherit', timeout: 90000 })
+  console.log('Verified clean launch and sound restart from the extracted package')
+}
+
 export async function makeInstaller(root, app, version, signed, notarize) {
   const status = !signed ? 'development' : mac && !notarize ? 'unnotarized' : 'signed'
   const name =
@@ -220,6 +285,7 @@ export async function makeInstaller(root, app, version, signed, notarize) {
   const file = join(root, name)
   if (mac) dmg(root, file, signed, notarize)
   else msix(root, app, file, version, signed)
+  if (env.GITHUB_ACTIONS === 'true' || env.SPAN_CHECK_INSTALLER === '1') checkPayload(root, file)
   const hash = createHash('sha256')
   for await (const data of createReadStream(file)) hash.update(data)
   const dest = resolve('out/installers', basename(file))

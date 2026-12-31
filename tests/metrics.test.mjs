@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { playoutReserve, playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
 
-test('only sustained jitter during motion builds a bounded, reversible audio and video reserve', () => {
+test('sustained jitter during motion builds a bounded, reversible audio and video reserve', () => {
   const audio = { jitterBufferTarget: null }
   const video = { jitterBufferTarget: null }
   const older = {}
@@ -26,6 +26,30 @@ test('only sustained jitter during motion builds a bounded, reversible audio and
   assert.equal(audio.jitterBufferTarget, null)
   assert.equal(video.jitterBufferTarget, null)
   assert.equal(reserve.sample(24, 15), 0)
+})
+
+test('persistent buffer imbalance in either direction can precede jitter or loss', () => {
+  const audio = { jitterBufferTarget: null }
+  const video = { jitterBufferTarget: null }
+  const reserve = playoutReserve({ getReceivers: () => [audio, video] })
+  for (const delta of [-180, 210]) {
+    const sample = (difference, fps = 30) => reserve.sample(fps, 4, 0, 0, difference)
+    assert.equal(sample(delta, 1), 0)
+    assert.equal(sample(delta), 0)
+    assert.equal(sample(undefined), 0)
+    assert.equal(sample(delta), 0)
+    assert.equal(sample(119), 0)
+    assert.equal(sample(delta), 0)
+    reserve.reset()
+    assert.equal(sample(delta), 0)
+    assert.equal(sample(delta), 50)
+    for (let i = 0; i < 30; i++) sample(15)
+    assert.equal(video.jitterBufferTarget, 500)
+    assert.equal(audio.jitterBufferTarget, 500)
+    reserve.reset()
+    assert.equal(audio.jitterBufferTarget, null)
+    assert.equal(video.jitterBufferTarget, null)
+  }
 })
 
 test('a real interruption keeps a moving viewer buffered across quiet stretches only', () => {

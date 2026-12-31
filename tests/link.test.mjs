@@ -139,6 +139,21 @@ test('framing handles unicode split over TCP, multiple packets, bad and oversize
   assert.throws(() => f.receive(Buffer.alloc(51), 50, () => {}))
   assert.equal(parseBeacon(Buffer.from('SPAN1 win abc'), '10.0.0.1'), undefined)
 })
+test('a confirmation and the first large message can share a read', () => {
+  const frames = new Frames()
+  let approved = false
+  const cap = () => (approved ? 2048 : 512)
+  const payload = JSON.stringify({ op: 'data', data: 'a'.repeat(1024) }) + '\n'
+  const ops = []
+  frames.receive(Buffer.from('{"op":"confirm"}\n' + payload), cap, ({ op }) => {
+    if (op === 'confirm') approved = true
+    ops.push(op)
+  })
+  assert.deepEqual(ops, ['confirm', 'data'])
+  approved = false
+  for (const data of [payload, payload.slice(0, -1)])
+    assert.throws(() => new Frames().receive(Buffer.from(data), cap, assert.fail), /too large/)
+})
 test('Windows can request a Mac connection only for a matching beacon and target', () => {
   const win = { mac: false, id: Array(32).fill('11').join(':'), ip: '10.0.0.1' }
   const mac = { mac: true, id: Array(32).fill('FF').join(':'), ip: '10.0.0.2' }
@@ -276,6 +291,26 @@ test('a reissued Span certificate is rejected without disclosing its issuer or r
   assert.equal(a.trusted, b.id)
   assert.match(message, /Certificate mismatch.*TLS inspection/)
   assert.doesNotMatch(message, /Untrusted name/)
+})
+
+test('an in-progress transfer survives slow delivery but a byte trickle still times out', async (t) => {
+  const [[a, b], [c, d]] = await Promise.all([pairedPeers(t), pairedPeers(t)])
+  b.enabled = d.enabled = false
+  let received
+  a.onData = (p) => (received = p.data)
+  const message = 'a'.repeat(4 * 16384)
+  b.sock.write('{"op":"file","data":"')
+  for (let offset = 0; offset < message.length; offset += 16384) {
+    assert.ok(a.online, 'active transfer disconnected mid-message')
+    b.sock.write(message.slice(offset, offset + 16384))
+    d.sock?.write(' ')
+    await sleep(2000)
+  }
+  assert.ok(a.online)
+  assert.equal(c.online, false)
+  assert.equal(received, undefined)
+  b.sock.write('"}\n')
+  await until(() => received === message)
 })
 
 test('a silent peer times out even when this side is sending heartbeats', async (t) => {

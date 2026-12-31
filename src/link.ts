@@ -76,19 +76,21 @@ export function invitedPeer(bytes: Buffer, ip: string, target: string, peers: Ma
 }
 export class Frames {
   pending = ''
-  receive(chunk: Buffer, limit: number, deliver: (p: Packet) => void) {
+  receive(chunk: Buffer, limit: number | (() => number), deliver: (p: Packet) => void) {
+    // A confirmation and the first authenticated frame can arrive together.
+    const max = typeof limit === 'number' ? () => limit : limit
     // JSON on the wire is UTF-8. Keep incomplete characters until a whole line is available.
     this.pending += chunk.toString('latin1')
     let n
     while ((n = this.pending.indexOf('\n')) !== -1) {
-      if (n > limit) throw Error('Frame too large')
+      if (n > max()) throw Error('Frame too large')
       const packet = JSON.parse(Buffer.from(this.pending.slice(0, n), 'latin1').toString())
       this.pending = this.pending.slice(n + 1)
       if (!packet || typeof packet.op !== 'string' || packet.op.length > 24)
         throw Error('Invalid frame')
       deliver(packet)
     }
-    if (this.pending.length > limit) throw Error('Partial frame too large')
+    if (this.pending.length > max()) throw Error('Partial frame too large')
   }
 }
 declare const SPAN_BUILD: string
@@ -359,6 +361,8 @@ export class Link {
       .match(/.{4}/g)!
       .join(' ')
     const frames = new Frames()
+    const frameLimit = () => (this.online ? MAX : 512)
+    let progress = 0
     let hello = false,
       rate = 0,
       stamp = Date.now(),
@@ -370,8 +374,9 @@ export class Link {
           rate = volume = 0
         }
         if ((volume += bytes.length) > 64 * 1024 * 1024) throw Error()
-        frames.receive(bytes, this.online ? MAX : 512, (p) => {
+        frames.receive(bytes, frameLimit, (p) => {
           if (this.sock !== s || ++rate > 3000) throw Error()
+          progress = 0
           this.receivedAt = Date.now()
           if (p.op === 'ping') return
           if (!hello) {
@@ -393,6 +398,12 @@ export class Link {
           }
           this.onData(p)
         })
+        // Heartbeats queue behind file data on the same stream. Require real
+        // progress on a bounded, authenticated frame before renewing the timer.
+        if (this.online && this.sock === s && frames.pending.length - progress >= 16 * 1024) {
+          progress = frames.pending.length
+          this.receivedAt = Date.now()
+        }
       } catch {
         s.destroy()
       }

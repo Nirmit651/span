@@ -57,6 +57,18 @@ test('persistent buffer imbalance in either direction can precede jitter or loss
   }
 })
 
+test('a brief audio backlog cannot hold the picture indefinitely and a late picture has an independent audio target', () => {
+  const reserve = playoutReserve({ getReceivers: () => [] })
+  for (let n = 0; n < 15; n++) reserve.sample(30, 5, 0, 0, 100, 690)
+  assert.equal(reserve.videoTarget, 250)
+  assert.equal(reserve.audioTarget, 150)
+  for (let n = 0; n < 15; n++) reserve.sample(30, 5, 0, 0, 925, 395)
+  assert.equal(reserve.videoTarget, 150)
+  assert.equal(reserve.audioTarget, 600)
+  reserve.reset()
+  assert.equal(reserve.videoTarget + reserve.audioTarget, 0)
+})
+
 test('a real interruption keeps a moving viewer buffered across quiet stretches only', () => {
   const track = { jitterBufferTarget: null }
   const reserve = playoutReserve({ getReceivers: () => [track] })

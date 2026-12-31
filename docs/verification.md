@@ -54,9 +54,13 @@ Every five-second interval must advance both decoded and presented frames. For t
 
 For edge delivery, first confirm a drop waits for approval. Enable **Save incoming edge drops to Downloads until disconnect** on the receiver. Send two files with identical names from different folders and a nested folder. Verify their contents under separate new folders in Downloads. Check that ordinary file offers still wait for approval, cancellation leaves no partial file in Downloads, disconnect resets the switch and removing the history entry leaves delivered files intact.
 
+## Existing extended display
+
+With temporary placement turned off on either system, choose a dedicated secondary display under **Settings → Window placement**. Share a restored window from the picker. Verify that it moves only after a picture appears. Use the per-share checkbox to bring it back. Repeat with a drag, return the viewer, then disconnect and confirm the secondary display is no longer selected. On Mac, repeat with the installer and a mirrored or undersized target. Placement must fail safely.
+
 ## Windows temporary display
 
-Leave the desktop idle. Use a single enabled MikeTheTech monitor disconnected in Windows Display settings. Run `dist\input.exe --display-status` to check detection without changing the layout. Expect `disconnected` before the test. An active output reports `in-use`. An absent, ambiguous, mirrored or primary output cannot be used.
+Leave the desktop idle. Use a single enabled MikeTheTech monitor disconnected in Windows Display settings. Use **Settings → Window placement → Check virtual display** while paired. Compare the result with `dist\input.exe --display-status` without changing the layout. Expect `disconnected` before the test. An active output reports `in-use`. An absent, ambiguous, mirrored or primary output cannot be used.
 
 Run `npm run check:windows -- --windows-playback --playback-display`, then repeat with `--browser=chrome`. The check requires one additional display, an unchanged primary, placement off the physical screen, motion under coverage, recovery after minimize and matching original display IDs after return. The Electron run also places a second window on the same monitor, returns it independently and checks that the first keeps moving.
 

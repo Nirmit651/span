@@ -501,8 +501,9 @@ setInterval(async () => {
         lastAudioPackets = r.packetsReceived
         if (Number.isFinite(r.concealmentEvents)) metric.audioConcealments = r.concealmentEvents
         if (Number.isFinite(r.packetsLost)) metric.audioLost = r.packetsLost
-        const { buffer } = audioTimes(r)
+        const { buffer, target } = audioTimes(r)
         if (buffer !== undefined) metric.audioBufferMs = buffer
+        if (target !== undefined) metric.audioTargetMs = target
       }
     }
     if (r.kind === 'audio' && r.type === (sender ? 'outbound-rtp' : 'inbound-rtp'))
@@ -528,7 +529,7 @@ setInterval(async () => {
         metric.frozenMs = Math.round(1000 * r.totalFreezesDuration)
     }
   })
-  if (canBuffer())
+  if (canBuffer()) {
     metric.playoutTargetMs = reserve.sample(
       Number(metric.fps),
       Number(metric.videoJitterMs),
@@ -537,6 +538,9 @@ setInterval(async () => {
       Number(metric.videoBufferMs),
       soundActive ? Number(metric.audioBufferMs) : NaN,
     )
+    metric.requestedAudioMs = reserve.audioTarget
+    metric.requestedVideoMs = reserve.videoTarget
+  }
   send('metrics', metric)
 }, 1000)
 function input(a: Action) {

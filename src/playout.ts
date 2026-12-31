@@ -103,6 +103,12 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
   }
   return {
     reset,
+    get audioTarget() {
+      return audioTarget
+    },
+    get videoTarget() {
+      return videoTarget
+    },
     sample(fps: number, jitter: number, gaps = NaN, frozen = NaN, videoMs = NaN, audioMs = NaN) {
       const moving = fps >= 8
       const interrupted = gaps > previousGaps || frozen - previousFrozen >= 250
@@ -113,7 +119,12 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
       const delta = videoMs - audioMs
       const skew = moving && Number.isFinite(delta) && Math.abs(delta) >= 120 ? Math.sign(delta) : 0
       if (skew && skew === direction) {
-        alignment = skew * Math.min(400, Math.round(Math.max(videoMs, audioMs) / 50) * 50)
+        // A brief audio backlog can unwind while the decoder is still adding
+        // video delay. Avoid pushing the picture further back during that burst.
+        alignment =
+          skew > 0
+            ? Math.min(600, Math.floor(videoMs / 50) * 50)
+            : -Math.min(250, Math.round(audioMs / 50) * 50)
         alignFor = 15
       } else alignFor = moving && Number.isFinite(delta) ? Math.max(0, alignFor - 1) : 0
       direction = skew

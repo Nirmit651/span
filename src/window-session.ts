@@ -191,7 +191,8 @@ export function windowSession(
     audioPipe = undefined
     video = undefined
     mediaSlot = slot
-    if (viewerId && desktop.drag.windowId === viewerId) {
+    const dragged = desktop.drag.windowId
+    if (dragged && (dragged === viewerId || dragged === Number(sourceId.split(':')[1]))) {
       if (desktop.drag.ready) desktop.dragHint(false)
       desktop.drag.cancel()
     }

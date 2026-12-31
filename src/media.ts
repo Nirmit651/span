@@ -15,6 +15,7 @@ import {
   BrowserWindow,
   desktopCapturer,
   ipcMain,
+  screen,
   session,
   systemPreferences,
   type WebContents,
@@ -450,6 +451,14 @@ export async function smoke(native: boolean) {
     fixture.once('resize', () => {
       if (fixture.getBounds().width >= width) return finish(1, 'Fixture did not shrink')
       console.log('Verified native fixture resize over TLS')
+      if (mac && frame && screen.getAllDisplays().length === 1) {
+        // Reproduce a shared original with the test field beyond the left display edge.
+        const { x } = screen.getPrimaryDisplay().bounds
+        const box = fixture.getBounds()
+        fixture.setPosition(x - Math.floor(box.width / 2), box.y)
+        if (fixture.getBounds().x >= x - box.width / 3) return finish(1, 'Fixture did not clip')
+        console.log('Testing a click in the clipped half of the Mac fixture')
+      }
       if (frame) client.w.focus()
       setTimeout(() => fixture.webContents.send('update', 'test-input'), 150)
     })

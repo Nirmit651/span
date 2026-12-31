@@ -309,6 +309,48 @@ async function until(label: string, ok: () => boolean) {
     await wait(60)
   }
 }
+// Exercise the renderer only. The session stays view-only, so no helper receives input.
+async function checkViewerRelease(wc: Electron.WebContents) {
+  const events: string[] = []
+  const record = (e: Electron.IpcMainEvent, op: string, data: { type: string }) => {
+    if (e.sender === wc && op === 'input') events.push(data.type)
+  }
+  ipcMain.on('send', record)
+  try {
+    wc.send('update', 'access', true)
+    await wc.executeJavaScript(`(() => {
+      const v = document.querySelector('video')
+      const r = v.getBoundingClientRect()
+      const fire = (type, buttons) => v.dispatchEvent(new PointerEvent(type, {
+        pointerId: 1, isPrimary: true, buttons, button: 0,
+        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2
+      }))
+      v.setPointerCapture = () => {}
+      v.hasPointerCapture = () => true
+      try {
+        fire('pointerdown', 1)
+        fire('lostpointercapture', 0)
+        fire('pointerdown', 1)
+        fire('pointermove', 0)
+        fire('pointerdown', 1)
+        v.dispatchEvent(new WheelEvent('wheel', { buttons: 0 }))
+        fire('pointerdown', 1)
+        fire('pointerdown', 1)
+        fire('pointerup', 0)
+        fire('lostpointercapture', 0)
+      } finally {
+        delete v.setPointerCapture
+        delete v.hasPointerCapture
+      }
+    })()`)
+    await until('post-drag click', () => events.includes('up'))
+    assert.equal(events.join(' '), 'down reset down reset move down reset down reset down up')
+    console.log('Verified interrupted drags release before a new hover, scroll or click')
+  } finally {
+    wc.send('update', 'access', false)
+    ipcMain.off('send', record)
+  }
+}
 async function checkWindowsPlacement(
   sender: ReturnType<typeof windowSession>,
   viewer: ReturnType<typeof windowSession>,
@@ -592,6 +634,7 @@ app
       assert.equal(senders[i].snapshot().input, false)
     }
     console.log('Concurrent decoded frames', frames(0), frames(1))
+    await checkViewerRelease(viewers[0].video!.wc)
     assert.equal(availableSession(senders, 2), undefined)
     for (const slot of [-1, 2.5, '2', 5, 100, null]) {
       routeWindow(viewers, b, 'signal', { token: 'b'.repeat(36), slot, value: { type: 'offer' } })

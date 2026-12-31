@@ -26,6 +26,7 @@ let avTest = false
 let listenTest = false
 let generated = 0
 let controlEnabled = false
+let pressedPointer: number | undefined
 let granted = false,
   desktopControl = false,
   hiddenSource = false,
@@ -35,7 +36,10 @@ const access = document.getElementById('access')!
 function updateViewer() {
   const waiting = recovery.waiting
   controlEnabled = pictureReady && granted && !waiting && !hiddenSource && !desktopControl
-  if (!controlEnabled) keyboard.reset()
+  if (!controlEnabled) {
+    pressedPointer = undefined
+    keyboard.reset()
+  }
   access.textContent = controlEnabled
     ? blocked
       ? 'Click to refocus or return window'
@@ -465,20 +469,31 @@ for (const type of ['down', 'move', 'up'] as const)
   video.addEventListener('pointer' + type, (e) => {
     const event = e as PointerEvent
     if (!controlEnabled || !event.isPrimary) return
+    // A lost release must not turn the next hover into a drag or consume the next click.
+    if (pressedPointer !== undefined && (type === 'down' || (type === 'move' && !event.buttons)))
+      resetInput()
+    const captured = pressedPointer === event.pointerId && video.hasPointerCapture(event.pointerId)
     const p = viewerPointer(
       type,
       event,
-      video.hasPointerCapture(event.pointerId),
+      captured,
       video.getBoundingClientRect(),
       video.videoWidth,
       video.videoHeight,
     )
+    if (type === 'up' && pressedPointer === event.pointerId && (!p || event.button < 0))
+      return resetInput()
     if (!p) return
-    if (type === 'down') video.setPointerCapture(event.pointerId)
+    if (type === 'down') {
+      video.setPointerCapture(event.pointerId)
+      pressedPointer = event.pointerId
+    }
+    if (type === 'up') pressedPointer = undefined
     input({ ...p, type, button: type === 'move' ? 0 : event.button })
   })
 video.onwheel = (e) => {
   e.preventDefault()
+  if (pressedPointer !== undefined && !e.buttons) resetInput()
   const p = locate(
     { x: e.clientX, y: e.clientY },
     video.getBoundingClientRect(),
@@ -490,13 +505,13 @@ video.onwheel = (e) => {
 video.oncontextmenu = (e) => e.preventDefault()
 const keyboard = new KeyState()
 function resetInput() {
+  pressedPointer = undefined
   keyboard.reset()
   input({ type: 'reset' })
 }
 window.onblur = video.onpointercancel = resetInput
 video.onlostpointercapture = (event) => {
-  // When capture is interrupted before pointerup, the source still holds a button.
-  if (event.buttons) resetInput()
+  if (pressedPointer === event.pointerId) resetInput()
 }
 window.onkeydown = window.onkeyup = (e) => {
   if (e.code === 'F12' && e.shiftKey && e.ctrlKey) {

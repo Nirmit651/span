@@ -177,11 +177,13 @@ bool allowed(Pixel p,bool key){
 }
 static bool unpark(const Pixel* click=nullptr);
 static id controlAt(Pixel);
+static bool exposeClick(id item,Box box,Pixel& point);
 static bool focusWindow(Box box,id expected,Pixel point){
     __attribute__((objc_precise_lifetime)) id application=CFBridgingRelease(AXUIElementCreateApplication(owner));
     AXUIElementRef app=(__bridge AXUIElementRef)application;
     __attribute__((objc_precise_lifetime)) id item=selectedWindow(app,box);
     if(!item||(expected&&!CFEqual((__bridge CFTypeRef)item,(__bridge CFTypeRef)expected)))return false;
+    if(!parked&&!expected&&!exposeClick(item,box,point))return false;
     // AX can report focus before WindowServer has uncovered the click point.
     auto ready=[&](){return allowed(point,true)&&((parked&&!playback)||allowed(point,false));};
     if(ready()&&(!playback||focusedOwner()))return true;
@@ -252,6 +254,35 @@ static bool moveBack(id item,CGPoint pos,bool returning=false){
     if(settled(item,pos,false,returning))return true;
     position(item,pos);
     return settled(item,pos,false,returning);
+}
+// Only a primary click can recover a clipped original. A hover must never move a window.
+static bool exposeClick(id item,Box box,Pixel& point){
+    CGDirectDisplayID display;
+    uint32_t count=0;
+    if(CGGetDisplaysWithPoint(CGPointMake(point.x,point.y),1,&display,&count)!=kCGErrorSuccess)return false;
+    if(count)return true;
+    if([attribute((__bridge AXUIElementRef)item,CFSTR("AXFullScreen")) boolValue])return false;
+    CGRect frame=CGRectMake(box.x,box.y,box.w,box.h),best=CGRectZero;
+    CGFloat overlap=0;
+    NSArray<NSScreen*>* screens=NSScreen.screens;
+    CGFloat top=NSMaxY(screens.firstObject.frame);
+    for(NSScreen* screen in screens){
+        if(spanPlaybackScreen([screen.deviceDescription[@"NSScreenNumber"] unsignedIntValue]))continue;
+        NSRect r=screen.visibleFrame;
+        CGRect area=CGRectMake(r.origin.x,top-NSMaxY(r),r.size.width,r.size.height);
+        CGRect part=CGRectIntersection(area,frame);
+        if(part.size.width*part.size.height<=overlap)continue;
+        overlap=part.size.width*part.size.height;
+        best=area;
+    }
+    if(!overlap||box.w>best.size.width||box.h>best.size.height)return false;
+    CGPoint origin=CGPointMake(std::clamp(box.x,CGRectGetMinX(best),CGRectGetMaxX(best)-box.w),
+                               std::clamp(box.y,CGRectGetMinY(best),CGRectGetMaxY(best)-box.h));
+    Box moved;
+    if(!matches(item,box)||!moveBack(item,origin)||!bounds(moved)||!matches(item,moved)||
+       moved.w!=box.w||moved.h!=box.h)return false;
+    point=Position{moved.x+point.x-box.x,moved.y+point.y-box.y}.rounded();
+    return true;
 }
 // Keep enough of the title bar reachable even if a display disappeared or
 // macOS left the window at the edge after a drop.

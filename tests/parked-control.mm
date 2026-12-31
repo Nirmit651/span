@@ -20,9 +20,20 @@ static AXError readAttribute(AXUIElementRef item,CFStringRef key,CFTypeRef* valu
     return AXUIElementCopyAttributeValue(item,key,value);
 }
 #define AXUIElementCopyAttributeValue readAttribute
+// The helper normally controls a different process. Keep this test window's
+// AppKit mutation on its own main thread while the helper waits for Quartz.
+static AXError setAttribute(AXUIElementRef item,CFStringRef key,CFTypeRef value){
+    if([NSThread isMainThread]||!CFEqual(key,kAXPositionAttribute))
+        return AXUIElementSetAttributeValue(item,key,value);
+    __block AXError result;
+    dispatch_sync(dispatch_get_main_queue(),^{result=AXUIElementSetAttributeValue(item,key,value);});
+    return result;
+}
+#define AXUIElementSetAttributeValue setAttribute
 #define main spanHelperMain
 #include "../native/mac.mm"
 #undef main
+#undef AXUIElementSetAttributeValue
 #undef AXUIElementCopyAttributeValue
 
 int main(){@autoreleasepool {
@@ -87,6 +98,17 @@ int main(){@autoreleasepool {
         assert(reachable({100,100,500,320}));
         parkedPid=owner;
         id app=CFBridgingRelease(AXUIElementCreateApplication(owner));
+        // The captured picture includes controls beyond the desktop edge.
+        id original=selectedWindow((__bridge AXUIElementRef)app,box);
+        assert(original&&moveBack(original,CGPointMake(right-240,box.y)));
+        Box clipped,after;
+        assert(bounds(clipped));
+        Pixel inside={int(clipped.x+90),int(clipped.y+120)};
+        assert(exposeClick(original,clipped,inside)&&bounds(after)&&after.x==clipped.x);
+        Pixel outside={int(clipped.x+340),int(clipped.y+120)};
+        assert(outside.x>right&&exposeClick(original,clipped,outside)&&bounds(after));
+        assert(after.x+after.w<=right+1&&outside.x==int(after.x+340)&&outside.y==int(after.y+120));
+        assert(moveBack(original,CGPointMake(box.x,box.y))&&bounds(box));
         parked=selectedWindow((__bridge AXUIElementRef)app,box);
         assert(parked);
         Position point={box.x+250,box.y+box.h-155};

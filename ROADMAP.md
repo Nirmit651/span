@@ -5,7 +5,12 @@ A check records only the stated verification. Physical acceptance requires both 
 ## Two-way sharing and daily use
 
 - [x] Exercise simultaneous offers, independent returns, desktop control during streaming and encoder budgets with local WebRTC sessions. Cover clipboard contention, delayed pointer ticks and Windows drag cancellation in regression checks.
-- [ ] Run the [paired checks](docs/verification.md#shared-windows-in-both-directions) on the Mac and PC, including physical mouse movement, clipboard contention and Windows placement on an extended display. Span can use an existing Windows display. Automatic Windows virtual monitor creation remains open.
+- [x] On `17331a8e9`, the paired Mac and PC decoded moving 960 × 540 test patterns in both directions. Across 60 one-second samples after warmup the Mac received a median 59 fps with no reported drops or freezes. Estimated capture-to-display time was 53 ms at the median and 61 ms at p95. A separate input step failed when a different window covered the unparked Windows test field.
+- [x] The Mac retained both permissions across a second build with the same signing identity. The Windows refresh reused both executables. On the PC the parked WinForms test passed click, drag, cancellation and restore checks. Two standalone Windows loopback tests stopped on a certificate mismatch before input. The paired connection passed fingerprint verification.
+- [x] In Workspace both devices sent and received one pattern at once on `17331a8e9`. The user confirmed smooth pointer crossing and continued video. Both fields showed Y. After returning the Windows pattern the Mac still reported 58 fps at 1600 × 1080 with zero drops. Both windows then returned independently.
+- [x] The Mac pointer stopped at the display edge when the field was partly off screen. Centering the original restored remote access. A Mac drag selected text in the parked Windows window, but the next click failed twice. AppKit and renderer checks cover clipped clicks and interrupted drags respectively.
+- [x] On the same pair, Windows received the last of three rapid text copies from the Mac. The Mac received multiline Unicode text from Windows. Both machines received a test image. Clipboard sharing was switched off on both afterward.
+- [ ] Repeat the [paired checks](docs/verification.md#shared-windows-in-both-directions) with a clipped field, a click after dragging, repeated title-bar edge drops and Windows placement on an extended display. The PC had only one display. Span can use an existing Windows display. Automatic Windows virtual monitor creation remains open.
 
 ## Shared browser sound panel
 

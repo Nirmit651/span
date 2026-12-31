@@ -136,6 +136,8 @@
     if (/^#Span-[a-f0-9-]{36}$/.test(location.hash)) {
       // A newly opened Chrome window can start occluded. A recorder driven
       // by requestAnimationFrame then produces an empty WebM header.
+      // The generated bar loops every 3.7 s so one-second probes don't keep
+      // sampling the same two positions on an otherwise moving picture.
       const title = location.hash.slice(1)
       document.title = title + ' Loading'
       video.loop = true

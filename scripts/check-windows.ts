@@ -790,17 +790,20 @@ async function checkWindowsPlacement(
     }
     const fixtureId = original?.getMediaSourceId().split(':')[1]
     let source
-    // Allow time for a fresh Chrome profile to initialize before playback.
+    // An occluded Chrome tab can defer playback until it reaches the new display.
     const deadline = Date.now() + (browser ? 30000 : 12000)
     while (!source && Date.now() < deadline) {
       await wait(200)
       source = (await sources()).find((s) =>
-        browser ? s.name.startsWith(browser.title + ' Playing') : s.id.split(':')[1] === fixtureId,
+        browser
+          ? s.name.startsWith(browser.title + ' Playing') ||
+            (virtual && s.name.startsWith(browser.title + ' Loading'))
+          : s.id.split(':')[1] === fixtureId,
       )
     }
     assert.ok(
       source,
-      browser ? 'Test browser did not reach playback' : 'Disposable test window unavailable',
+      'Disposable test window unavailable' + (browser && !virtual ? ' or not playing' : ''),
     )
     const id = Number(source.id.split(':')[1])
     sender.control.warn = console.warn
@@ -816,6 +819,13 @@ async function checkWindowsPlacement(
     const initial = viewer.video
     initial!.wc.send('update', 'verifyPattern')
     await motion(browser ? name + ' after picker share' : 'after drop')
+    if (browser && virtual)
+      assert.ok(
+        (await sources()).some(
+          (s) => s.id === source.id && s.name.startsWith(browser.title + ' Playing'),
+        ),
+        'The selected Chrome tab did not start playback on the temporary display',
+      )
     const corner = original?.getBounds()
     cover.show()
     await until('other window focused', () => cover.isFocused())

@@ -51,7 +51,9 @@ For edge delivery, first confirm a drop waits for approval. Enable **Save incomi
 
 Leave the desktop idle. Use a single enabled MikeTheTech monitor disconnected in Windows Display settings. Run `dist\input.exe --display-status` to check detection without changing the layout. Expect `disconnected` before the test. An active output reports `in-use`. An absent, ambiguous, mirrored or primary output cannot be used.
 
-Run `npm run check:windows -- --windows-playback --playback-display`, then repeat with `--browser=chrome`. The check requires one additional display, an unchanged primary, placement off the physical screen, motion under coverage, recovery after minimize and matching original display IDs after return. On an unavailable driver verify corner fallback separately. Check that the user can return any of five shares without disrupting the remaining ones.
+Run `npm run check:windows -- --windows-playback --playback-display`, then repeat with `--browser=chrome`. The check requires one additional display, an unchanged primary, placement off the physical screen, motion under coverage, recovery after minimize and matching original display IDs after return. The Electron run also places a second window on the same monitor, returns it independently and checks that the first keeps moving.
+
+Chrome may defer playback in an occluded window. The temporary display test can move the tagged test window while it is loading. That same window must report playback and its decoded stripe must move to three distinct positions. Confirm `disconnected` again after each run. Verify corner fallback separately with the temporary display off. Check that the user can return any of five shares without disrupting the remaining ones.
 
 ## Mac playback display
 

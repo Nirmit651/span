@@ -182,6 +182,28 @@ async function until(fn, peers = []) {
     for (const peer of peers) peer.onError = () => {}
   }
 }
+test('media fixtures pair over a private stream with mutual pins and no LAN peers', async (t) => {
+  const [a, b] = await Promise.all([1, 2].map(async () => new Link(await identity(), true)))
+  t.after(() => {
+    a.close()
+    b.close()
+  })
+  assert.throws(() => a.pairFixture(new Link(a.credentials)), /unused local/)
+  a.pairFixture(b)
+  assert.throws(() => a.pairFixture(b), /unused local/)
+  await until(() => a.code && b.code, [a, b])
+  assert.equal(a.code, b.code)
+  assert.equal(a.peer.id, b.id)
+  assert.equal(b.peer.id, a.id)
+  assert.equal(a.send('data', 7), false)
+  a.confirm(a.code)
+  b.confirm(b.code)
+  await until(() => a.online && b.online)
+  let received
+  a.onData = (p) => (received = p.data)
+  b.send('data', 7)
+  await until(() => received === 7)
+})
 test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonation', async (t) => {
   const [a, b, c] = await Promise.all([1, 2, 3].map(async () => new Link(await identity(), true)))
   t.after(() => {

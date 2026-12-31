@@ -246,9 +246,12 @@ export async function smoke(native: boolean) {
   if (!checkParking) {
     stage = 'pairing local TLS peers'
     a.onError = b.onError = (reason) => finish(1, 'Local TLS test failed. ' + reason)
-    const port = await b.start()
-    await a.start()
-    a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
+    if (process.platform === 'win32' && !process.argv.includes('--tcp-test')) a.pairFixture(b)
+    else {
+      const port = await b.start()
+      await a.start()
+      a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
+    }
     while (!a.online || !b.online) {
       if (a.code && a.code === b.code) {
         a.confirm(a.code)

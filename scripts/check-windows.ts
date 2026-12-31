@@ -653,30 +653,21 @@ app
     const a = new Link(await identity(), true, count),
       b = new Link(await identity(), true, count)
     a.onError = b.onError = fail
-    if (process.argv.includes('--in-process')) {
-      assert.ok(!mac && process.argv.includes('--windows-playback'))
-      // Isolate capture from networking. No listener or external signaling peer.
-      for (const [local, other] of [
-        [a, b],
-        [b, a],
-      ]) {
-        local.peer = { ip: '127.0.0.1', id: other.id, mac, duplex: true }
-        local.online = true
-        local.send = (op, data) => {
-          queueMicrotask(() => other.onData({ op, data }))
-          return true
-        }
-      }
-      console.log('In-process signaling, no TLS test')
+    if (
+      (process.platform === 'win32' || process.argv.includes('--in-process')) &&
+      !process.argv.includes('--tcp-test')
+    ) {
+      a.pairFixture(b)
+      console.log('In-process TLS signaling')
     } else {
       const port = await b.start()
       await a.start()
       a.connect({ ip: '127.0.0.1', id: b.id, mac }, port)
-      await until('pairing codes', () => !!a.code && a.code === b.code)
-      a.confirm(a.code)
-      b.confirm(b.code)
-      await until('TLS', () => a.online && b.online)
     }
+    await until('pairing codes', () => !!a.code && a.code === b.code)
+    a.confirm(a.code)
+    b.confirm(b.code)
+    await until('TLS', () => a.online && b.online)
     const ip = Object.values(networkInterfaces())
       .flat()
       .find((n) => n && !n.internal && n.family === 'IPv4')?.address

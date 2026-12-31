@@ -1,4 +1,5 @@
 import tls from 'node:tls'
+import { duplexPair } from 'node:stream'
 import { networkInterfaces } from 'node:os'
 import { isIPv4 } from 'node:net'
 import dgram from 'node:dgram'
@@ -185,6 +186,10 @@ export class Link {
       })
       udp.bind(PORT, () => udp.setBroadcast(true))
     }
+    this.heartbeat()
+    return this.port
+  }
+  private heartbeat() {
     this.timer = setInterval(() => {
       if (!this.enabled) return
       const now = Date.now()
@@ -206,7 +211,44 @@ export class Link {
             () => {},
           )
     }, 1500)
-    return this.port
+  }
+  // Isolate same-process media checks from the host's TCP loopback policy.
+  // Both endpoints still complete TLS and check each other's exact certificate.
+  pairFixture(other: Link) {
+    if (
+      other === this ||
+      [this, other].some(
+        (p) => !p.localOnly || !p.enabled || p.server || p.timer || p.sock || p.dialing,
+      )
+    )
+      throw Error('Expected two unused local test peers')
+    const [a, b] = duplexPair()
+    const server = new tls.TLSSocket(b, {
+      ...other.credentials,
+      isServer: true,
+      minVersion: 'TLSv1.3',
+      requestCert: true,
+      rejectUnauthorized: false,
+    })
+    const client = tls.connect({
+      ...this.credentials,
+      socket: a,
+      minVersion: 'TLSv1.3',
+      rejectUnauthorized: false,
+    })
+    for (const [local, remote, socket] of [
+      [this, other, client],
+      [other, this, server],
+    ] as const) {
+      local.heartbeat()
+      local.dialing = socket
+      socket.once('error', () => local.onError('Local TLS handshake failed.'))
+      socket.once(local === this ? 'secureConnect' : 'secure', () => {
+        if (local.dialing !== socket) return socket.destroy()
+        local.dialing = undefined
+        local.attach(socket, remote.id, 0)
+      })
+    }
   }
   get discovering() {
     return this.enabled && !this.sock
@@ -290,7 +332,7 @@ export class Link {
     this.requested = undefined
     this.receivedAt = Date.now()
     this.sock = s
-    this.peer = { id, ip: s.remoteAddress!, mac: false }
+    this.peer = { id, ip: this.localOnly ? '127.0.0.1' : s.remoteAddress!, mac: false }
     s.setTimeout(6000)
     s.on('timeout', () => s.destroy())
     s.setNoDelay(true)
@@ -348,7 +390,7 @@ export class Link {
       }
     })
     this.write({ op: 'hello', data: this.mac, build: this.build, duplex: true })
-    if (expected) this.lastDial = { peer: this.peer, port }
+    if (expected && port) this.lastDial = { peer: this.peer, port }
     else this.lastDial = undefined
     if (this.accepted) this.write({ op: 'confirm', limit: this.capacity })
   }

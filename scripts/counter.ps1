@@ -130,13 +130,19 @@ if ($CheckParking) {
     try {
       $cover.Show()
       $cover.Activate()
-      Wait-ForForm { $cover.Visible } 'covering the original'
+      $appeared = [Diagnostics.Stopwatch]::StartNew()
+      Wait-ForForm { $cover.Visible -and $appeared.ElapsedMilliseconds -gt 350 } 'covering the original'
       $pipe.WriteLine("down $point")
       $pipe.WriteLine("up $point")
+      $pipe.WriteLine('source 4')
+      Expect-Line 'source 4 visible'
+      if ($script:misdirected) { throw 'Click reached the covering window' }
       Wait-ForForm { $count.Text -eq '1' } 'client-scoped click behind a cover'
       $pipe.WriteLine('down 0.61 0.49 0')
       $pipe.WriteLine('move 0.79 0.49 0')
       $pipe.WriteLine('up 0.79 0.49 0')
+      $pipe.WriteLine('source 5')
+      Expect-Line 'source 5 visible'
       Wait-ForForm { $script:gesture -eq 'up' } 'client-scoped drag behind a cover'
       if ($script:misdirected) { throw 'Pointer input reached the covering window' }
       $count.Text = '0'

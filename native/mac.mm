@@ -92,6 +92,19 @@ static bool focusedOwner(){
     CFTypeRef app=nullptr;
     AXError result=AXUIElementCopyAttributeValue(system,kAXFocusedApplicationAttribute,&app);
     CFRelease(system);
+    // macOS can omit the system-wide value while the selected app has live focus.
+    if(result==kAXErrorNoValue&&owner>0){
+        if(app)CFRelease(app);
+        AXUIElementRef candidate=AXUIElementCreateApplication(owner);
+        if(!candidate)return false;
+        AXUIElementSetMessagingTimeout(candidate,0.25f);
+        CFTypeRef front=nullptr;
+        const auto status=AXUIElementCopyAttributeValue(candidate,kAXFrontmostAttribute,&front);
+        const bool active=status==kAXErrorSuccess&&front==kCFBooleanTrue;
+        if(front)CFRelease(front);
+        CFRelease(candidate);
+        return active;
+    }
     if(!app)return false;
     pid_t focused=0;
     bool match=result==kAXErrorSuccess&&CFGetTypeID(app)==AXUIElementGetTypeID()&&

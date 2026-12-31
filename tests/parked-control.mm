@@ -1,11 +1,45 @@
 // Exercise the real AppKit accessibility action inside a disposable process.
 // No external window is selected and no system-wide input is generated.
+#import <AppKit/AppKit.h>
+#import <ApplicationServices/ApplicationServices.h>
+#include <cassert>
+
+static AXError focusResult=kAXErrorSuccess;
+static CFBooleanRef front;
+static AXError readAttribute(AXUIElementRef item,CFStringRef key,CFTypeRef* value){
+    if(front&&CFEqual(key,kAXFocusedApplicationAttribute)){
+        if(focusResult==kAXErrorSuccess)*value=AXUIElementCreateApplication(getpid());
+        return focusResult;
+    }
+    if(front&&CFEqual(key,kAXFrontmostAttribute)){
+        pid_t pid=0;
+        assert(AXUIElementGetPid(item,&pid)==kAXErrorSuccess&&pid==getpid());
+        *value=CFRetain(front);
+        return kAXErrorSuccess;
+    }
+    return AXUIElementCopyAttributeValue(item,key,value);
+}
+#define AXUIElementCopyAttributeValue readAttribute
 #define main spanHelperMain
 #include "../native/mac.mm"
 #undef main
-#include <cassert>
+#undef AXUIElementCopyAttributeValue
 
 int main(){@autoreleasepool {
+    owner=getpid();
+    front=kCFBooleanTrue;
+    focusResult=kAXErrorNoValue;
+    assert(focusedOwner());
+    front=kCFBooleanFalse;
+    assert(!focusedOwner());
+    front=kCFBooleanTrue;
+    focusResult=kAXErrorCannotComplete;
+    assert(!focusedOwner());
+    focusResult=kAXErrorSuccess;
+    assert(focusedOwner());
+    owner++;
+    assert(!focusedOwner());
+    front=nullptr;
     // Inspect the controller event without moving the user's cursor.
     CGPoint center=CGPointMake(471.5,310.25);
     auto event=createRecenterEvent(center);

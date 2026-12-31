@@ -69,6 +69,19 @@ if ($CheckParking) {
     Wait-ForForm { $line.IsCompleted } $expected
     if ($line.Result -ne $expected) { throw "Expected $expected, got $($line.Result)" }
   }
+  function Wait-ForSpanChooser([string]$request) {
+    # WindowState can change before the restored panel is hit-testable. Match Control.chooserReply.
+    for ($attempt = 1; $attempt -le 6; $attempt++) {
+      $delay = [Diagnostics.Stopwatch]::StartNew()
+      Wait-ForForm { $delay.ElapsedMilliseconds -ge 50 * $attempt } 'waiting for chooser placement'
+      $pipe.WriteLine("chooser $request")
+      $reply = $helper.StandardOutput.ReadLineAsync()
+      Wait-ForForm { $reply.IsCompleted } 'checking chooser placement'
+      if ($reply.Result -eq 'chooserready') { return }
+      if ($reply.Result -ne 'chooserfailed') { throw "Unexpected chooser reply: $($reply.Result)" }
+    }
+    throw 'Chooser still unavailable after six retries'
+  }
   try {
     Expect-Line 'available'
     $initialBounds = $form.Bounds
@@ -90,16 +103,14 @@ if ($CheckParking) {
       $pipe.WriteLine("chooser $request")
       Expect-Line 'chooserfailed'
       Wait-ForForm { $area.Contains($chooser.Bounds) } 'bringing the chooser fully on screen'
-      $pipe.WriteLine("chooser $request")
-      Expect-Line 'chooserready'
+      Wait-ForSpanChooser $request
       $pipe.WriteLine("minimizeChooser $request")
       Wait-ForForm { $chooser.WindowState -eq 'Minimized' } 'minimizing just the chooser'
       if ($form.WindowState -ne 'Normal') { throw 'Source was minimized' }
       $pipe.WriteLine("chooser $request")
       Expect-Line 'chooserfailed'
       Wait-ForForm { $chooser.WindowState -eq 'Normal' } 'showing the chooser again'
-      $pipe.WriteLine("chooser $request")
-      Expect-Line 'chooserready'
+      Wait-ForSpanChooser $request
       if ($form.Bounds -ne $initialBounds) { throw 'Showing the chooser moved the source' }
       Write-Output 'Verified moving only the tagged chooser on screen and reopening it'
     } finally {

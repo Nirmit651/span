@@ -148,8 +148,9 @@ export async function lanTest() {
       helper.on('error', () => finish(1, 'Input helper unavailable'))
       helper.on('exit', () => finish(1, 'Input helper exited'))
       helper.stdin!.on('error', () => finish(1, 'Input pipe failed'))
-      helper.stdout!.on('data', (chunk) => {
-        if (/blocked|permission/.test(chunk.toString())) finish(1, 'Native fixture input denied')
+      createInterface({ input: helper.stdout! }).on('line', (line) => {
+        if (/^(blocked(?: click| key)?|permission|releasefailed)$/.test(line))
+          finish(1, 'Native fixture input denied: ' + line)
       })
       helper.stdin!.write('target ' + id + ' 0 0 0 0\n')
     }
@@ -204,8 +205,14 @@ export async function lanTest() {
     if (op === 'exercise' && fixture && !exercised) {
       exercised = true
       // The remote peer can only ask for a fixed self-test on our own disposable page.
+      if (nativeInput) fixture.moveTop()
       fixture.focus()
-      fixture.webContents.send('update', 'test-input')
+      const exercise = () => {
+        if (!ended && fixture && !fixture.isDestroyed())
+          fixture.webContents.send('update', 'test-input')
+      }
+      if (nativeInput) setTimeout(exercise, 150)
+      else exercise()
     }
     if (op === 'verified' && requested) {
       verified = true
@@ -232,7 +239,8 @@ export async function lanTest() {
       } else if (helper) {
         if (!fixture.isFocused()) return finish(1, 'Fixture lost focus before native input')
         if (op === 'field') {
-          for (const type of ['move', 'down', 'up'] as const) {
+          // An obscured hover must be rejected. Only a primary press can activate the fixture.
+          for (const type of ['down', 'up'] as const) {
             const cmd = command({ type, x: data.x, y: data.y, button: 0 }, !mac, mac)
             if (!cmd) return finish(1, 'Invalid test point')
             helper.stdin!.write(cmd + '\n')

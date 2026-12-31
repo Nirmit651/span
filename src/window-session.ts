@@ -89,6 +89,8 @@ export function windowSession(
   let keyboardBlocked = false
   let sourceHidden = false
   let captureEnded = false
+  let refreshId = 0
+  let refresh: { pending: boolean; retried: boolean } | undefined
   let mediaInterrupted = false
   let viewerInterrupted = false
   let viewerPaused = false
@@ -189,11 +191,13 @@ export function windowSession(
     audioPipe = undefined
     video = undefined
     mediaSlot = slot
+    if (viewerId && desktop.drag.windowId === viewerId) {
+      if (desktop.drag.ready) desktop.dragHint(false)
+      desktop.drag.cancel()
+    }
     viewerId = 0
     arrival = undefined
     parkOnDisplay = false
-    if (desktop.drag.ready) desktop.dragHint(false)
-    desktop.drag.cancel()
     clearTimeout(deadline)
     clearInterval(watch)
     if (notify) link.send('stop', { token })
@@ -203,6 +207,7 @@ export function windowSession(
     host.clearInputWarning()
     keyboardBlocked = false
     sourceHidden = captureEnded = false
+    refresh = undefined
     mediaInterrupted = viewerInterrupted = viewerPaused = false
     control.sourceStatus = () => {}
     metrics = {}
@@ -264,24 +269,32 @@ export function windowSession(
           )
         }
         const hidden = visibility === 'hidden'
-        // Windows can end the video track before the next minimize poll.
+        // Capture can end before the next minimize poll.
         // Only a verified hidden original may wait for capture to resume.
         if (captureEnded && !hidden) {
           end()
           return warning('Capture ended')
         }
         captureEnded = false
-        if (sourceHidden === hidden) return
-        sourceHidden = hidden
-        if (hidden) {
-          control.write('reset')
-          // Minimizing immediately after Share can prevent the first frame acknowledgement.
-          if (!mac) moveAside()
+        if (sourceHidden !== hidden) {
+          sourceHidden = hidden
+          if (hidden) {
+            refresh = undefined
+            control.write('reset')
+            // Minimizing immediately after Share can prevent the first frame acknowledgement.
+            if (!mac) moveAside()
+            current.wc.send('update', 'refreshCapture', false)
+          } else refresh = { pending: true, retried: false }
+          announceControl()
+          link.send('sourceHidden', { token, value: hidden })
+          state()
         }
-        current.wc.send('update', 'refreshCapture', !hidden)
-        announceControl()
-        link.send('sourceHidden', { token, value: hidden })
-        state()
+        // A just-restored window may be visible before the OS can capture it.
+        // Each attempt requires a fresh native check of the same owner and window.
+        if (!hidden && !viewerPaused && refresh?.pending) {
+          refresh.pending = false
+          current.wc.send('update', 'refreshCapture', ++refreshId)
+        }
       }
       watch = setInterval(() => {
         if (Date.now() - lastReply > 5000) {
@@ -552,7 +565,7 @@ export function windowSession(
       if (data) warning(data)
       return
     }
-    if (op === 'captureEnded' && video.sender && !mac && sourceId && !sourceHidden) {
+    if (op === 'captureEnded' && video.sender && sourceId && !sourceHidden) {
       captureEnded = true
       control.write('source ' + generation)
     }
@@ -571,8 +584,19 @@ export function windowSession(
         along: op === 'signal' ? arrival : undefined,
         slot: op === 'signal' ? mediaSlot : undefined,
       })
-    if (op === 'refreshFailed' && video.sender && !sourceHidden)
-      warning('Video could not refresh. Bring the original into view or share the window again.')
+    if (
+      op === 'refreshFailed' &&
+      video.sender &&
+      refresh &&
+      !refresh.pending &&
+      data === refreshId
+    ) {
+      if (!refresh.retried) refresh = { pending: true, retried: true }
+      else {
+        refresh = undefined
+        warning('Video could not refresh. Bring the original into view or share the window again.')
+      }
+    }
     if (op === 'audioUnavailable' && video.sender) {
       if (audioWindow) {
         if (!soundEnabled || data !== soundVersion) return

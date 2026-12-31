@@ -75,7 +75,8 @@ export function playoutTimes() {
 // One sample per second. Give moving, view-only streams time to absorb Wi-Fi
 // bursts. Never ask WebRTC to hold extra frames during interactive control.
 export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
-  let target = 0,
+  let videoTarget = 0,
+    audioTarget = 0,
     noisy = 0,
     direction = 0,
     alignment = 0,
@@ -84,17 +85,21 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
     recovery = 0,
     previousGaps = NaN,
     previousFrozen = NaN
-  function apply(ms: number) {
-    if (target === ms) return
-    target = ms
+  function apply(video: number, audio: number) {
+    if (video === videoTarget && audio === audioTarget) return
+    videoTarget = video
+    audioTarget = audio
     for (const receiver of pc.getReceivers()) {
+      const ms = receiver.track?.kind === 'audio' ? audio : video
       if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = ms || null
     }
   }
+  const step = (current: number, goal: number) =>
+    Math.max(current - 25, Math.min(goal, current + 50))
   function reset() {
     noisy = direction = alignment = alignFor = remaining = recovery = 0
     previousGaps = previousFrozen = NaN
-    apply(0)
+    apply(0, 0)
   }
   return {
     reset,
@@ -108,10 +113,11 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
       const delta = videoMs - audioMs
       const skew = moving && Number.isFinite(delta) && Math.abs(delta) >= 120 ? Math.sign(delta) : 0
       if (skew && skew === direction) {
-        alignment = Math.min(400, Math.ceil(Math.max(videoMs, audioMs) / 50) * 50)
+        alignment = skew * Math.min(400, Math.round(Math.max(videoMs, audioMs) / 50) * 50)
         alignFor = 15
       } else alignFor = moving && Number.isFinite(delta) ? Math.max(0, alignFor - 1) : 0
       direction = skew
+      const target = Math.max(videoTarget, audioTarget)
       // Protect against repeat bursts without keeping the peak delay for two minutes.
       if (moving && interrupted && (target || noisy >= 2 || alignFor)) {
         recovery = 30
@@ -121,12 +127,15 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
         if (alignFor || noisy >= 2 || (noisy && target)) remaining = Math.max(remaining, 15)
         else remaining = Math.max(0, Math.min(remaining, moving ? 120 : 15) - 1)
       }
-      // WebRTC can use the larger track target for both. Step down gradually
-      // so the picture doesn't jump ahead while the sound catches up.
-      const goal =
-        !moving || remaining <= 6 ? 0 : Math.max(alignFor ? alignment : 0, recovery ? 350 : 150)
-      apply(Math.max(target - 25, Math.min(goal, target + 50)))
-      return target
+      // Raising both targets to chase a slow track can push it even further
+      // behind. Only ask the faster track for extra time beyond the jitter reserve.
+      const base = !moving || remaining <= 6 ? 0 : recovery && !alignFor ? 350 : 150
+      const correction = alignFor ? alignment : 0
+      apply(
+        step(videoTarget, Math.max(base, -correction)),
+        step(audioTarget, Math.max(base, correction)),
+      )
+      return Math.max(videoTarget, audioTarget)
     },
   }
 }

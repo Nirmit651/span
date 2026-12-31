@@ -295,7 +295,7 @@ async function start(data: any) {
     for (const track of stream.getTracks()) {
       track.onended = () => {
         if (track.kind === 'audio') send('audioUnavailable')
-        else if (data.windowsWindow) send('captureEnded')
+        else if (data.nativeWindow) send('captureEnded')
         else stop('Capture ended')
       }
       if (track.kind === 'video') {
@@ -423,7 +423,8 @@ listen(async (op, data) => {
     if (op === 'pause') await capture?.pause(data)
     if (op === 'refreshCapture' && capture) {
       if (data) {
-        if (await capture.refresh().catch(() => send('refreshFailed'))) void updateRate()
+        if (await capture.refresh().catch(() => false)) void updateRate()
+        else send('refreshFailed', data)
       } else capture.cancel()
     }
     if (op === 'end') {

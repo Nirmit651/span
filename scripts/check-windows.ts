@@ -119,11 +119,12 @@ async function checkGrants(link: Link) {
   control.available = true
   let destination: Electron.Point | { display: number } | undefined
   let prompts = 0
+  let warnings: string[] | undefined
   let resolve: (allow: boolean) => void = () => {}
   const host = {
     desktop,
     state() {},
-    warning: fail,
+    warning: (message: string) => (warnings ? warnings.push(message) : fail(message)),
     clearInputWarning() {},
     shortcut: () => true,
     canUsePlayback: () => true,
@@ -172,7 +173,20 @@ async function checkGrants(link: Link) {
   assert.equal(receiving.token, incoming)
   s.receive('input', press)
   assert.equal(writes.at(-1), 'down 0.4 0.6 0')
+  const dragged = {
+    point: { x: 100, y: 100 },
+    origin: { x: 20, y: 90 },
+    title: true,
+    down: true,
+    id: receiving.viewerId + 1,
+    scale: 1,
+    width: 400,
+    height: 300,
+  }
+  desktop.drag.sample(dragged, desktop.monitor.bounds, desktop.side)
   receiving.finish(false)
+  assert.equal(desktop.drag.windowId, dragged.id)
+  desktop.drag.cancel()
   console.log(
     'Verified simultaneous slot-zero offers and isolated desktop control during streaming',
   )
@@ -274,16 +288,56 @@ async function checkGrants(link: Link) {
       s.share(source, { resize }, undefined, 'aside')
       s.receive('presented', { token: s.token })
       assert.equal(writes.includes('park'), !mac && !resize)
-      if (!mac) {
-        s.ipc(s.video!.wc, 'captureEnded', undefined)
-        assert.equal(writes.at(-1), 'source 1')
-        control.sourceStatus(1, 'hidden')
-        assert.ok(s.video && s.snapshot().sourceHidden)
-        control.sourceStatus(1, 'visible')
-        assert.ok(s.video && !s.snapshot().sourceHidden)
+      const wc = s.video!.wc
+      const refreshes: (number | false)[] = []
+      wc.send = (_channel, op, value) => {
+        if (op === 'refreshCapture') refreshes.push(value)
       }
+      s.ipc(wc, 'captureEnded', undefined)
+      assert.equal(writes.at(-1), 'source 1')
+      control.sourceStatus(1, 'hidden')
+      assert.ok(s.video && s.snapshot().sourceHidden)
+      s.receive('pause', { token: s.token, value: true })
+      control.sourceStatus(1, 'visible')
+      assert.deepEqual(refreshes, [false])
+      s.receive('pause', { token: s.token, value: false })
+      control.sourceStatus(1, 'visible')
+      assert.ok(s.video && !s.snapshot().sourceHidden)
+      const attempt = refreshes[1]
+      assert.ok(typeof attempt === 'number')
+      s.ipc(wc, 'refreshFailed', attempt)
+      control.sourceStatus(2, 'visible')
+      assert.equal(refreshes.length, 2)
+      control.sourceStatus(1, 'visible')
+      s.ipc(wc, 'refreshFailed', attempt)
+      control.sourceStatus(1, 'visible')
+      assert.deepEqual(refreshes, [false, attempt, attempt + 1])
+      control.sourceStatus(1, 'hidden')
+      s.ipc(wc, 'refreshFailed', attempt + 1)
+      assert.equal(refreshes.at(-1), false)
       s.finish(false)
     }
+    warnings = []
+    s.share(source, {})
+    const original = s.video!.wc
+    let request: number | undefined
+    original.send = (_channel, op, value) => {
+      if (op === 'refreshCapture' && value) request = value
+    }
+    control.sourceStatus(1, 'hidden')
+    control.sourceStatus(1, 'visible')
+    assert.ok(request)
+    for (let n = 0; n < 3; n++) {
+      s.ipc(original, 'refreshFailed', request)
+      control.sourceStatus(1, 'visible')
+    }
+    assert.equal(warnings.length, 1)
+    assert.match(warnings[0], /could not refresh/)
+    s.ipc(original, 'captureEnded', undefined)
+    control.sourceStatus(1, 'visible')
+    assert.equal(s.token, '')
+    assert.equal(warnings.at(-1), 'Capture ended')
+    warnings = undefined
     if (!mac) {
       writes.length = 0
       control.parked = false

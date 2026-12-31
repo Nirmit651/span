@@ -34,6 +34,7 @@ export function fillsWorkArea(window: Rect, area: Rect) {
 // A file drag, a stationary window, or a drag pulled back from the edge must stay local.
 export class WindowDrag {
   private start?: Probe
+  private previous?: Point
   private moved = false
   private pressed = false
   private reached = false
@@ -46,9 +47,13 @@ export class WindowDrag {
   get moving() {
     return this.moved || this.outline
   }
+  get windowId() {
+    return this.start?.id
+  }
 
   cancel() {
     this.start = undefined
+    this.previous = undefined
     this.moved = false
     this.pressed = false
     this.reached = false
@@ -102,6 +107,7 @@ export class WindowDrag {
       !this.moved
     ) {
       this.start = p
+      this.previous = undefined
       this.restoring = true
       this.reached = this.outline = false
       return
@@ -109,7 +115,7 @@ export class WindowDrag {
     // A Windows Snap resize is valid only after observing the same moving title bar at the edge.
     const snapped = windows && resized && !down && this.reached && atEdge
     if (!start || start.id !== id || (resized && !snapped) || start.scale !== p.scale) {
-      if (windows && start && (this.moving || p.moveSize || atEdge))
+      if (start && (this.moving || p.moveSize || atEdge))
         this.lastResult =
           start.id !== id
             ? 'Lost the original window. Try dragging its title bar again.'
@@ -133,8 +139,15 @@ export class WindowDrag {
             ? point.y - start.point.y
             : start.point.y - point.y
     if (windows && down && p.moveSize && pointerTravel >= 24) this.outline = true
+    // The native frame can trail the cursor by one poll during a fast drag.
+    // Accept that evidence while held, never on release or after reanchoring.
+    const follows = (at: Point) =>
+      Math.hypot(at.x - start.point.x - dx, at.y - start.point.y - dy) < 20
     const matching =
-      travel >= 24 && Math.hypot(point.x - start.point.x - dx, point.y - start.point.y - dy) < 20
+      travel >= 24 &&
+      (follows(point) ||
+        (down && p.title && pointerTravel >= 24 && this.previous && follows(this.previous)))
+    this.previous = point
     if (matching && (down || (windows && this.outline && !resized))) {
       this.moved = true
       this.restoring = false
@@ -153,7 +166,7 @@ export class WindowDrag {
       this.reached = eligible && along !== undefined
       return
     }
-    if (windows && (atEdge || returning || this.moving)) {
+    if (atEdge || returning || this.moving) {
       if (eligible && along !== undefined) this.lastResult = 'Window drop detected.'
       else if (!atEdge) this.lastResult = 'Release closer to the paired edge, within 24 px.'
       else if (along === undefined)

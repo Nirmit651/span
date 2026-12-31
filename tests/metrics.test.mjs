@@ -30,8 +30,8 @@ test('sustained jitter during motion builds a bounded, reversible audio and vide
 })
 
 test('persistent buffer imbalance in either direction can precede jitter or loss', () => {
-  const audio = { jitterBufferTarget: null }
-  const video = { jitterBufferTarget: null }
+  const audio = { track: { kind: 'audio' }, jitterBufferTarget: null }
+  const video = { track: { kind: 'video' }, jitterBufferTarget: null }
   const reserve = playoutReserve({ getReceivers: () => [audio, video] })
   for (const delta of [-180, 210]) {
     const sample = (difference, fps = 30) => reserve.sample(fps, 4, 0, 0, 220 + difference, 220)
@@ -46,10 +46,11 @@ test('persistent buffer imbalance in either direction can precede jitter or loss
     assert.equal(sample(delta), 0)
     assert.equal(sample(delta), 50)
     for (let i = 0; i < 30; i++) sample(delta)
-    assert.equal(video.jitterBufferTarget, delta < 0 ? 250 : 400)
-    assert.equal(audio.jitterBufferTarget, video.jitterBufferTarget)
+    assert.equal(video.jitterBufferTarget, delta < 0 ? 200 : 150)
+    assert.equal(audio.jitterBufferTarget, delta < 0 ? 150 : 400)
     for (let i = 0; i < 32; i++) sample(15)
     assert.equal(video.jitterBufferTarget, null)
+    assert.equal(audio.jitterBufferTarget, null)
     reserve.reset()
     assert.equal(audio.jitterBufferTarget, null)
     assert.equal(video.jitterBufferTarget, null)

@@ -597,12 +597,12 @@ async function workspace() {
   let prompting = false
   control.offer = async (drop) => {
     const { id } = drop
+    const returning = sessions.find((s) => s.viewerId === id && id !== 0)
+    if (returning) return returning.finish()
     if (prompting) return
     prompting = true
     const generation = shareGeneration
     try {
-      const returning = sessions.find((s) => s.viewerId === id && id !== 0)
-      if (returning) return returning.finish()
       if (!canShare()) return
       if (!control.shareDrag) return
       const source = (await sources()).find(
@@ -966,7 +966,7 @@ async function workspace() {
       ...resources(),
       pointer: control.pointerTiming,
       recenter: control.recenterTiming,
-      windowDrop: !mac && control.shareDrag ? control.drag.lastResult : '',
+      windowDrop: control.shareDrag ? control.drag.lastResult : '',
     })
   }, 1500)
   const changed = (restore = true) => {

@@ -172,7 +172,7 @@ export function mediaPanel(
     wc.send('update', 'start', {
       sender,
       frameRate,
-      windowsWindow: !mac && !!source && 'id' in source,
+      nativeWindow: !!source && 'id' in source,
       audio,
       allowAppSound: (!!source && !audio) || (synthetic && switchTest),
       switchTest,

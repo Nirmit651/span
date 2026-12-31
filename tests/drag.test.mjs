@@ -83,6 +83,32 @@ test('file drags, clicks, resizes, snap, switching windows and cancelled drags s
     }
   }
 })
+test('a fast held drag tolerates one delayed window frame and clears it between drops', () => {
+  const start = probe(-500, 400),
+    mid = probe(-245, 400),
+    edge = probe(-1, 400)
+  const ahead = { ...mid, origin: start.origin }
+  const late = { ...edge, origin: mid.origin }
+  const end = probe(-1, 400, false)
+  for (const windows of [false, true]) {
+    const tracker = new WindowDrag()
+    const sample = (p) => tracker.sample(p, bounds, 'right', remote, 'full', windows)
+    for (let n = 0; n < 20; n++) {
+      for (const p of [start, ahead, late]) assert.equal(sample(p), undefined)
+      assert.equal(tracker.ready, true)
+      assert.deepEqual(sample(end), { id: 31, origin: start.origin, along: 0.5 })
+      assert.equal(tracker.windowId, undefined)
+      for (const gesture of [
+        [start, late, end],
+        [start, ahead, { ...late, title: false }, end],
+        [start, ahead, { ...late, down: false }],
+        [start, ahead, late, probe(-100, 400, false)],
+        [start, ahead, { ...late, id: 42 }, end],
+      ])
+        for (const p of gesture) assert.equal(sample(p), undefined)
+    }
+  }
+})
 test('Windows Snap on release preserves a confirmed title drag and its original size', () => {
   const start = probe(-500, 400)
   const end = { ...probe(-1000, 400, false), width: 740, height: 1200, origin: start.origin }

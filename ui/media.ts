@@ -1,4 +1,4 @@
-import { captureLimits, captureRate, captureRecovery } from './capture.ts'
+import { captureLimits, captureRate, captureRecovery, startupScale } from './capture.ts'
 import { playoutTimes, presentationTimes } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
@@ -112,8 +112,9 @@ pc.onconnectionstatechange = () => {
   if (pc.connectionState === 'connected' && startingCapture && !warmup) {
     warmup = window.setTimeout(() => {
       startingCapture = false
+      scale = 1
       void updateRate()
-    }, 3000)
+    }, 1500)
   }
 }
 pc.ontrack = (event) => {
@@ -158,6 +159,7 @@ let videoSender: RTCRtpSender | undefined
 let frameRate = 60,
   adjustCapture = false,
   startingCapture = false,
+  scale = 1,
   warmup = 0,
   applying = false
 const currentRate = () => captureRate(frameRate, startingCapture)
@@ -169,8 +171,14 @@ async function updateRate() {
       const params = videoSender.getParameters()
       if (!params.encodings.length) break
       const desired = currentRate()
-      if ((params.encodings[0].maxFramerate ?? 60) !== desired) {
-        params.encodings[0].maxFramerate = desired
+      const encoding = params.encodings[0]
+      const desiredScale = scale
+      if (
+        (encoding.maxFramerate ?? 60) !== desired ||
+        (encoding.scaleResolutionDownBy ?? 1) !== desiredScale
+      ) {
+        encoding.maxFramerate = desired
+        encoding.scaleResolutionDownBy = desiredScale
         await videoSender.setParameters(params)
       }
       const track = stream?.getVideoTracks()[0]
@@ -187,7 +195,12 @@ async function updateRate() {
             .applyConstraints(limits)
             .catch(() => console.warn('Capture kept its previous size'))
       }
-      if (desired === currentRate() && track === stream?.getVideoTracks()[0]) break
+      if (
+        desired === currentRate() &&
+        desiredScale === scale &&
+        track === stream?.getVideoTracks()[0]
+      )
+        break
     }
   } catch {
     // A codec may reject a live change. Keep the stream and its audio running.
@@ -222,6 +235,7 @@ async function start(data: any) {
     document.getElementById('stop')!.textContent = 'End test'
   }
   if (sender) {
+    startingCapture = !data.measure
     if (data.synthetic) {
       const canvas = document.createElement('canvas')
       canvas.width = 1920
@@ -259,7 +273,6 @@ async function start(data: any) {
       draw()
     } else {
       adjustCapture = !data.measure
-      startingCapture = adjustCapture
       stream = await navigator.mediaDevices.getDisplayMedia({
         video: captureLimits(currentRate(), data.measure),
         audio: data.audio,
@@ -272,12 +285,17 @@ async function start(data: any) {
         else if (data.windowsWindow) send('captureEnded')
         else stop('Capture ended')
       }
-      if (track.kind === 'video') track.contentHint = 'detail'
+      if (track.kind === 'video') {
+        track.contentHint = 'detail'
+        if (startingCapture) scale = startupScale(track.getSettings())
+      }
       const tx = pc.addTransceiver(track, {
         direction: 'sendonly',
         streams: [stream],
         sendEncodings:
-          track.kind === 'video' && adjustCapture ? [{ maxFramerate: currentRate() }] : undefined,
+          track.kind === 'video' && startingCapture
+            ? [{ maxFramerate: currentRate(), scaleResolutionDownBy: scale }]
+            : undefined,
       })
       if (track.kind === 'video') {
         videoSender = tx.sender

@@ -232,7 +232,6 @@ if (installer) {
   const exe = join(out, mac ? 'Contents/MacOS/Span' : 'Span.exe')
   const probe = (...flags) =>
     execFileSync(exe, ['--user-data-dir=' + join(root, 'probe'), '--span-test', ...flags], {
-      env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' },
       stdio: 'inherit',
       timeout: 90000,
     })

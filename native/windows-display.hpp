@@ -1,4 +1,6 @@
 #pragma once
+#include <cwchar>
+#include <vector>
 // Manage one disconnected MikeTheTech output. Do not activate devices, change
 // driver configuration, switch the primary, or save a new Windows topology.
 namespace playbackDisplay {
@@ -51,6 +53,37 @@ BOOL CALLBACK rightEdge(HMONITOR,HDC,LPRECT r,LPARAM data){
     return TRUE;
 }
 bool change(const Output& d,bool attach){
+    // Indirect display drivers can reject ChangeDisplaySettingsEx even for
+    // their own advertised mode. Keep every active physical path verbatim.
+    UINT32 n=0,m=0;
+    if(GetDisplayConfigBufferSizes(QDC_ALL_PATHS,&n,&m)!=ERROR_SUCCESS)return false;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(n),active;
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(m);
+    if(QueryDisplayConfig(QDC_ALL_PATHS,&n,paths.data(),&m,modes.data(),nullptr)!=ERROR_SUCCESS)return false;
+    modes.resize(m);
+    DISPLAYCONFIG_PATH_INFO* selected=nullptr;
+    for(UINT32 i=0;i<n;++i){
+        auto& p=paths[i];
+        bool enabled=(p.flags&DISPLAYCONFIG_PATH_ACTIVE)!=0;
+        if(!enabled&&(!attach||!p.targetInfo.targetAvailable))continue;
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source={};
+        source.header={DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,sizeof source,p.sourceInfo.adapterId,p.sourceInfo.id};
+        if(DisplayConfigGetDeviceInfo(&source.header)||d.name!=source.viewGdiDeviceName){
+            if(enabled)active.push_back(p);
+            continue;
+        }
+        if(enabled==attach)return false;
+        DISPLAYCONFIG_TARGET_DEVICE_NAME target={};
+        target.header={DISPLAYCONFIG_DEVICE_INFO_GET_TARGET_NAME,sizeof target,p.targetInfo.adapterId,p.targetInfo.id};
+        if(DisplayConfigGetDeviceInfo(&target.header)||
+           !std::wcsstr(target.monitorDevicePath,L"#MTT1337#")){
+            if(enabled)return false;
+            continue;
+        }
+        if(selected)return false;
+        selected=&p;
+    }
+    if(!selected||active.empty())return false;
     DEVMODEW mode={};
     mode.dmSize=sizeof mode;
     if(attach){
@@ -68,11 +101,30 @@ bool change(const Output& d,bool attach){
             if(!found)return false;
         }
         // Leave a one-pixel seam so the pointer stays on the real desktop.
-        mode.dmPosition={d.position.x,d.position.y};
+        auto& path=*selected;
+        path.flags=DISPLAYCONFIG_PATH_ACTIVE;
+        path.sourceInfo.modeInfoIdx=m;
+        path.targetInfo.modeInfoIdx=DISPLAYCONFIG_PATH_MODE_IDX_INVALID;
+        path.targetInfo.refreshRate={0,0};
+        path.targetInfo.scanLineOrdering=DISPLAYCONFIG_SCANLINE_ORDERING_UNSPECIFIED;
+        path.targetInfo.rotation=DISPLAYCONFIG_ROTATION_IDENTITY;
+        path.targetInfo.scaling=DISPLAYCONFIG_SCALING_PREFERRED;
+        DISPLAYCONFIG_MODE_INFO added={};
+        added.infoType=DISPLAYCONFIG_MODE_INFO_TYPE_SOURCE;
+        added.id=path.sourceInfo.id;
+        added.adapterId=path.sourceInfo.adapterId;
+        added.sourceMode={mode.dmPelsWidth,mode.dmPelsHeight,DISPLAYCONFIG_PIXELFORMAT_32BPP,
+                          {d.position.x,d.position.y}};
+        modes.push_back(added);
+        active.push_back(path);
     }
-    mode.dmFields=DM_POSITION|DM_PELSWIDTH|DM_PELSHEIGHT;
-    return ChangeDisplaySettingsExW(d.name.c_str(),&mode,nullptr,CDS_TEST,nullptr)==DISP_CHANGE_SUCCESSFUL&&
-           ChangeDisplaySettingsExW(d.name.c_str(),&mode,nullptr,0,nullptr)==DISP_CHANGE_SUCCESSFUL;
+    // No SDC_ALLOW_CHANGES or SDC_SAVE_TO_DATABASE. Reject an exact layout
+    // that Windows cannot apply without changing other displays.
+    auto configure=[&](UINT32 flag){
+        return SetDisplayConfig(UINT32(active.size()),active.data(),UINT32(modes.size()),modes.data(),
+                                SDC_USE_SUPPLIED_DISPLAY_CONFIG|flag)==ERROR_SUCCESS;
+    };
+    return configure(SDC_VALIDATE)&&configure(SDC_APPLY);
 }
 bool matches(const Output& d,Output& current){
     return identify(current)&&d.name==current.name&&d.monitor==current.monitor&&current.attached&&

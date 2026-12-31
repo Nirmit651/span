@@ -50,6 +50,11 @@ export function captureRecovery(
 export function captureRate(target: number, starting: boolean) {
   return starting ? Math.min(30, target) : target
 }
+// A full-HD first keyframe can saturate WebRTC's initial bitrate for a
+// second. Keep small windows sharp, then remove scaling once connected.
+export function startupScale({ width = 0, height = 0 }: MediaTrackSettings) {
+  return width * height > 1280 * 720 ? Math.sqrt((width * height) / (960 * 540)) : 1
+}
 // A lower encoder rate alone can leave five 4K sources capturing at 60 fps.
 // Keep the source aspect ratio and allow high resolution again as shares end.
 export function captureLimits(rate: number, measured = false) {

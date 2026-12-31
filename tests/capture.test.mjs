@@ -1,9 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { captureLimits, captureRate, captureRecovery } from '../ui/capture.ts'
+import { captureLimits, captureRate, captureRecovery, startupScale } from '../ui/capture.ts'
 import { videoRate } from '../src/capacity.ts'
 
 test('startup caps both capture and encoding, then restores the current budget', () => {
+  assert.equal(startupScale({}), 1)
+  assert.equal(startupScale({ width: 1280, height: 720 }), 1)
+  assert.equal(startupScale({ width: 1920, height: 1080 }), 2)
+  assert.equal(startupScale({ width: 1080, height: 1920 }), 2)
   for (const [target, initial] of [
     [60, 30],
     [40, 30],

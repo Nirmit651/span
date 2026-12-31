@@ -17,7 +17,7 @@ import {
   sources,
 } from './media.ts'
 
-export async function lanTest() {
+export async function lanTest(connected?: (link: Link) => Promise<void>) {
   const option = (name: string) =>
     process.argv.find((x) => x.startsWith('--' + name + '='))?.slice(name.length + 3)
   const mode = videoOnly ? 'video' : avTest ? 'av' : 'input'
@@ -185,6 +185,13 @@ export async function lanTest() {
     paired = true
     clearTimeout(deadline)
     console.log('TLS connected and fingerprint verified')
+    if (connected) {
+      connected(link).then(
+        () => finish(0, 'Paired background test passed'),
+        (e) => finish(1, String(e)),
+      )
+      return
+    }
     setTimeout(
       () => finish(1, 'Test timed out waiting for media or fixture response'),
       measure ? 120000 : 60000,

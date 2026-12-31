@@ -39,3 +39,20 @@ test('a CPU spike does not reduce capacity and recovery needs sustained headroom
   assert.equal(add(30), true)
   assert.equal(load.busy, false)
 })
+test('thermal and severe clock limits reduce video budgets until sustained recovery', () => {
+  for (const [thermal, speed] of [
+    ['serious', 100],
+    ['critical', 100],
+    ['unknown', 50],
+  ]) {
+    const load = new LoadGuard()
+    const sample = (n, hot = false) =>
+      load.sample({ idle: n * 60, total: n * 100 }, hot ? thermal : 'nominal', hot ? speed : 100)
+    assert.ok(sample(1, true))
+    assert.equal(sample(2, true), false)
+    assert.ok(load.busy)
+    for (let n = 3; n <= 4; n++) assert.equal(sample(n), false)
+    assert.ok(sample(5))
+    assert.equal(load.busy, false)
+  }
+})

@@ -61,8 +61,8 @@ jobs:
       - name: Check receiving a file by dragging the offer
         run: npm run drag -- --check-receive
         timeout-minutes: 1
-      - name: Stream five test windows and return each independently
-        run: npm run check:windows
+      - name: Stream five test windows, crash one viewer and verify independent recovery
+        run: npm run check:windows -- --crash-viewer
         timeout-minutes: 2
       - name: Check Windows minimization, occlusion and fresh frames in the same viewer
         if: runner.os == 'Windows'

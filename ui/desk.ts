@@ -346,7 +346,9 @@ function render(s: any) {
         ' of ' +
         s.windowLimit +
         ' live windows' +
-        (s.busy ? ' · High CPU use. Additional windows will be available when load drops.' : ''),
+        (s.busy
+          ? ' · Performance limited. More windows will be available when the computers recover.'
+          : ''),
     )
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
@@ -466,7 +468,7 @@ function render(s: any) {
       ? s.canShare
         ? 'Drop another window at the ' + s.side + ' edge.'
         : s.busy && windows.length < s.windowLimit
-          ? 'High CPU use. Wait for load to drop or return a window.'
+          ? 'Performance limited. Wait for load to drop or return a window.'
           : 'Return a window before sharing another.'
       : active
         ? 'Drop the viewer at the ' +

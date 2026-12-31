@@ -36,9 +36,16 @@ export class LoadGuard {
   private previous?: ReturnType<typeof cpuTotals>
   private consecutive = 0
   busy = false
-  sample(now = cpuTotals()) {
+  sample(now = cpuTotals(), thermal = 'unknown', speed = 100) {
     const last = this.previous
     this.previous = now
+    // An OS throttle can lower reported utilization even while it limits video.
+    if (thermal === 'serious' || thermal === 'critical' || (speed > 0 && speed <= 50)) {
+      this.consecutive = 0
+      const changed = !this.busy
+      this.busy = true
+      return changed
+    }
     if (!last || now.total <= last.total || now.idle < last.idle) return false
     const idle = (now.idle - last.idle) / (now.total - last.total)
     this.consecutive = (this.busy ? idle >= 0.22 : idle <= 0.08) ? this.consecutive + 1 : 0

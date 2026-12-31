@@ -98,6 +98,7 @@ export class Link {
   mac = process.platform === 'darwin'
   trusted = ''
   enabled = true
+  pausedByLock = false
   peers = new Map<string, Peer & { seen: number }>()
   peer?: Peer
   code = ''
@@ -443,6 +444,22 @@ export class Link {
     }
     this.retry = setTimeout(attempt, delays.shift())
   }
+  lock() {
+    if (!this.enabled) return
+    this.pausedByLock = true
+    this.enabled = false
+    this.peers.clear()
+    this.disconnect()
+  }
+  unlock() {
+    if (!this.pausedByLock) return
+    this.pausedByLock = false
+    if (this.trusted) {
+      this.enabled = true
+      this.recover()
+    }
+    this.onState()
+  }
   disconnect() {
     clearTimeout(this.retry)
     clearTimeout(this.fallback)
@@ -457,6 +474,7 @@ export class Link {
   }
   close() {
     clearInterval(this.timer)
+    this.pausedByLock = false
     this.enabled = false
     this.disconnect()
     this.udp?.close()

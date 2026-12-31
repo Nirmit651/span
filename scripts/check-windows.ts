@@ -12,6 +12,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
 import { browserPath, tabBridge } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
+import { lanTest } from '../src/lan-test.ts'
 import { capturePolicy, mac, panel, resources, sources } from '../src/media.ts'
 import {
   availableSession,
@@ -21,6 +22,7 @@ import {
 } from '../src/window-session.ts'
 
 const soak = process.argv.includes('--soak')
+const pairedLoad = process.argv.includes('--paired-load')
 // The fixture uses its own single-instance lock, separate from a running Span.
 if (process.platform === 'win32') {
   const profile = join(__dirname, 'sendto-test-profile')
@@ -305,7 +307,7 @@ function peer(link: Link, warning: (reason: string) => void = fail) {
 }
 // Inject different periodic waveforms into the five real tab worklets. The
 // muted receivers measure decoded RTP energy, including independent silence.
-async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<typeof peer>) {
+function testTones(senders: ReturnType<typeof peer>) {
   const inputs = senders.map(({ video }, i) => {
     const samples = new Int16Array(1920)
     for (let n = 0; n < 960; n++)
@@ -319,6 +321,24 @@ async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<t
     input.enabled = enabled
     input.wc.send('update', 'appSound', { version: ++input.version, enabled, tab: true })
   }
+  inputs.forEach((_, i) => toggle(i, true))
+  let next = performance.now()
+  let timer: NodeJS.Timeout
+  function feed() {
+    for (const { wc, bytes, version, enabled } of inputs)
+      if (enabled && !wc.isDestroyed())
+        wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
+    next = Math.max(next + 20, performance.now() - 100)
+    timer = setTimeout(feed, Math.max(0, next - performance.now()))
+  }
+  feed()
+  return { toggle, stop: () => clearTimeout(timer) }
+}
+async function checkLoad(
+  senders: ReturnType<typeof peer>,
+  viewers: ReturnType<typeof peer>,
+  remote?: Link,
+) {
   await Promise.all(
     viewers.map(({ video }) =>
       video!.wc.executeJavaScript(
@@ -346,18 +366,8 @@ async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<t
     Promise.all(
       viewers.map(({ video }) => video!.wc.executeJavaScript('toneHz()') as Promise<number>),
     )
-  inputs.forEach((_, i) => toggle(i, true))
-  let next = performance.now()
-  let timer: NodeJS.Timeout
-  function feed() {
-    for (const { wc, bytes, version, enabled } of inputs)
-      if (enabled && !wc.isDestroyed())
-        wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
-    next = Math.max(next + 20, performance.now() - 100)
-    timer = setTimeout(feed, Math.max(0, next - performance.now()))
-  }
+  const local = remote ? undefined : testTones(senders)
   const read = () => viewers.map((v) => v.metrics as Record<string, number>)
-  feed()
   try {
     await until('five audio streams', () => read().every((m) => m.audioPackets > 60)).catch((e) => {
       console.error(
@@ -369,7 +379,10 @@ async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<t
     })
     let last = read()
     for (let i = 1; i <= 60; i++) {
-      if (i === 3 || i === 5) toggle(2, i === 5)
+      if (i === 3 || i === 5) {
+        if (remote) assert.ok(remote.send('testTone', i === 5))
+        else local!.toggle(2, i === 5)
+      }
       await wait(5000)
       const now = read()
       const audio = await tones()
@@ -380,6 +393,9 @@ async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<t
           ...resources(),
           thermal,
           frames: now.map((m, j) => m.frames - last[j].frames),
+          frozenMs: now.map((m) => m.frozenMs),
+          latency: now.map((m) => m.captureToDisplay),
+          size: now.map((m) => m.size),
           audio,
           drops: now.map((m) => m.dropped),
           freezes: now.map((m) => m.freezes),
@@ -395,14 +411,67 @@ async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<t
           'Stream stalled ' + j,
         )
         assert.ok(
-          Math.abs(audio[j] - (inputs[j].enabled ? 400 + j * 50 : 0)) < 15,
+          Math.abs(audio[j] - (j === 2 && (i === 3 || i === 4) ? 0 : 400 + j * 50)) < 15,
           'Wrong audio ' + j,
         )
       }
       last = now
     }
   } finally {
-    clearTimeout(timer!)
+    local?.stop()
+  }
+}
+// Use the ordinary test fingerprint exchange and reserved test ports. Only
+// generated frames and muted audio are accessible to these disposable peers.
+async function checkPairedLoad(link: Link) {
+  assert.equal(link.windowLimit, 5, 'Both machines need capacity for five streams')
+  assert.notEqual(link.peer?.mac, mac)
+  const sessions = peer(link)
+  const route = link.onData
+  let end = false,
+    ack = false
+  let tones: ReturnType<typeof testTones> | undefined
+  link.onData = (p) => {
+    if (p.op === 'testTone' && typeof p.data === 'boolean') return tones?.toggle(2, p.data)
+    if (p.op === 'testEnd') {
+      end = true
+      return
+    }
+    if (p.op === 'testAck') {
+      ack = true
+      return
+    }
+    if (p.op === 'signal' && p.data?.value?.type === (mac ? 'answer' : 'offer')) return
+    route(p)
+  }
+  if (mac) {
+    for (const s of sessions)
+      await until('receiver ' + s.slot, () => Number((s.metrics as any).frames) > 5)
+    await checkLoad([], sessions, link)
+    assert.ok(link.send('testEnd'))
+    await until('shutdown acknowledgement', () => ack)
+    return
+  }
+  for (const s of sessions) {
+    const w = panel('fixture', { width: 960, height: 540 })
+    w.webContents.setFrameRate(24)
+    await until('fixture loaded', () => !w.webContents.isLoading())
+    s.share(w.webContents.mainFrame, {})
+    await until('sender ' + s.slot, () => Number((s.metrics as any).frames) > 5)
+  }
+  tones = testTones(sessions)
+  try {
+    while (!end) {
+      await wait(5000)
+      console.log(JSON.stringify({ ...resources(), streams: sessions.map((s) => s.metrics) }))
+      assert.ok(sessions.every((s) => s.video?.sender))
+    }
+    // The receiver closes as soon as it sees the acknowledgement.
+    link.onState = () => {}
+    assert.ok(link.send('testAck'))
+    await wait(300)
+  } finally {
+    tones.stop()
   }
 }
 async function until(label: string, ok: () => boolean) {
@@ -644,6 +713,14 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
+    if (pairedLoad) {
+      assert.ok(
+        PORT === 47721 &&
+          process.argv.includes('--video-only') &&
+          !process.argv.includes('--listen-test'),
+      )
+      return lanTest(checkPairedLoad)
+    }
     // Starting a second app from Explorer can change focus during the playback fixture.
     if (!soak && process.platform === 'win32' && !process.argv.includes('--windows-playback'))
       await checkShortcut()
@@ -771,7 +848,8 @@ app
         viewers.map((s) => s.token),
         tokens,
       )
-      viewers[2].video!.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
+      if (process.argv.includes('--crash-viewer')) viewers[2].video!.wc.forcefullyCrashRenderer()
+      else viewers[2].finish()
       await until('middle slot returned', () => !senders[2].video)
       assert.equal(availableSession(senders, 2), undefined)
       assert.equal(availableSession(senders), senders[2])
@@ -856,4 +934,4 @@ app
     app.exit(0)
   })
   .catch(fail)
-setTimeout(() => fail('Multi-window test timed out'), soak ? 420000 : 90000)
+setTimeout(() => fail('Multi-window test timed out'), pairedLoad ? 670000 : soak ? 420000 : 90000)

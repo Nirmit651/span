@@ -706,17 +706,19 @@ test('resume retries the trusted peer only after unlock, even with repeated wake
   const [a, b] = await pairedPeers(t)
   const seen = []
   b.onData = ({ data }) => seen.push(data)
-  // Drive the Link calls from the desktop power handlers without sleeping a CI host.
+  // Run the same lock handlers the desktop uses without sleeping a CI host.
   a.disconnect()
   await until(() => !b.online)
-  a.enabled = false
-  a.disconnect()
+  a.lock()
+  a.lock()
+  assert.ok(a.pausedByLock && !a.enabled)
   a.recover()
   await sleep(1100)
   assert.ok(!a.online && !b.online)
   assert.equal(a.send('probe', 'locked'), false)
-  a.enabled = true
-  a.recover()
+  a.unlock()
+  a.unlock()
+  assert.ok(!a.pausedByLock && a.enabled)
   a.recover()
   await until(() => a.online && b.online, [a, b])
   assert.equal(a.code, '')
@@ -729,4 +731,9 @@ test('resume retries the trusted peer only after unlock, even with repeated wake
   a.recover()
   await until(() => a.online && b.online, [a, b])
   assert.equal(a.trusted, b.id)
+  a.enabled = false
+  a.disconnect()
+  a.lock()
+  a.unlock()
+  assert.ok(!a.enabled && !a.online)
 })

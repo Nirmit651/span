@@ -46,7 +46,19 @@ const path = join(app.getPath('userData'), 'device.dat')
 async function workspace() {
   const temporary = process.argv.includes('--temporary')
   const device = temporary ? undefined : profile(path, safeStorage)
-  const saved = (await device?.load()) ?? {
+  const saved = (await device?.load(async () => {
+    const { response } = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'Span could not open your saved pairing',
+      detail: mac
+        ? 'Unlock your login Keychain and approve the Span prompt on this Mac. Your pairing has been kept. You can retry without pairing again.'
+        : 'Make sure you are signed in to the Windows account that paired these computers. Your saved pairing has been kept.',
+      buttons: ['Retry', 'Quit'],
+      cancelId: 1,
+    })
+    if (response !== 0) app.exit(1)
+    return response === 0
+  })) ?? {
     credentials: await identity(),
     trusted: '',
     side: mac ? 'right' : 'left',
@@ -68,7 +80,6 @@ async function workspace() {
     pending = task
   }
   const link = new Link(saved.credentials)
-  let pausedByLock = false
   link.trusted = saved.trusted
   link.onTrust = (id) => {
     saved.trusted = id
@@ -150,6 +161,10 @@ async function workspace() {
   let shortcut = false
 
   let load = new LoadGuard()
+  let speed = 100
+  powerMonitor.on('speed-limit-change', ({ limit }) => {
+    speed = limit
+  })
   let peerBusy = false
   // Monitor IDs can be recycled after a display or connection change.
   let playbackMonitor: number | undefined
@@ -243,7 +258,7 @@ async function workspace() {
       selectionId,
       enabled: link.enabled,
       helperFailed: helperFailed(),
-      pausedByLock,
+      pausedByLock: link.pausedByLock,
       peer: link.peer,
       peers: [...link.peers.values()].filter((p) => !link.trusted || p.id === link.trusted),
       code: link.code,
@@ -763,8 +778,7 @@ async function workspace() {
       link.onTrust('')
       link.disconnect()
     }
-    if (op === 'network' && !helperFailed()) {
-      pausedByLock = false
+    if (op === 'network' && !helperFailed() && !link.pausedByLock) {
       link.enabled = !link.enabled
       link.peers.clear()
       link.disconnect()
@@ -911,7 +925,10 @@ async function workspace() {
   })
   setInterval(() => {
     if (wc.isDestroyed()) return
-    if (link.online && load.sample()) {
+    if (
+      link.online &&
+      load.sample(undefined, mac ? powerMonitor.getCurrentThermalState() : 'unknown', speed)
+    ) {
       link.send('windowBusy', load.busy)
       state()
     }
@@ -939,19 +956,9 @@ async function workspace() {
   powerMonitor.on('suspend', () => link.disconnect())
   powerMonitor.on('resume', () => link.recover())
   powerMonitor.on('unlock-screen', () => {
-    if (!pausedByLock || quitting || helperFailed()) return
-    pausedByLock = false
-    if (link.trusted) {
-      link.enabled = true
-      link.recover()
-    }
-    state()
+    if (!quitting && !helperFailed()) link.unlock()
   })
-  powerMonitor.on('lock-screen', () => {
-    if (link.enabled) pausedByLock = true
-    link.enabled = false
-    link.disconnect()
-  })
+  powerMonitor.on('lock-screen', () => link.lock())
   app.on('before-quit', (event) => {
     if (pending) {
       event.preventDefault()

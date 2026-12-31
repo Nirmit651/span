@@ -5,6 +5,51 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { profile } from '../src/profile.ts'
 
+test('locked storage retries only on consent and unchanged reconnects skip writes unless rotating keys', async (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'span-profile-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const path = join(root, 'device.dat')
+  let locked = false,
+    rotate = false,
+    writes = 0
+  const storage = {
+    encryptStringAsync: async (data) => {
+      writes++
+      return Buffer.from(data)
+    },
+    decryptStringAsync: async (bytes) => {
+      if (locked) throw Error('locked')
+      return { result: bytes.toString(), shouldReEncrypt: rotate }
+    },
+  }
+  const data = JSON.stringify({ trusted: 'same' })
+  const first = profile(path, storage)
+  await first.save(data)
+  locked = true
+  const next = profile(path, storage)
+  await assert.rejects(
+    next.load(async () => false),
+    /locked/,
+  )
+  assert.equal(readFileSync(path, 'utf8'), data)
+  assert.deepEqual(
+    await next.load(async () => {
+      locked = false
+      return true
+    }),
+    JSON.parse(data),
+  )
+  await next.save(data)
+  assert.equal(writes, 1)
+  rotate = true
+  await next.load()
+  await next.save(data)
+  assert.equal(writes, 2)
+  next.forget()
+  await next.save(data)
+  assert.equal(writes, 3)
+})
+
 test('secure profile ignores superseded writes, times out safely and forgets pending saves', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'span-profile-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))

@@ -9,13 +9,13 @@ type Live = {
   child: ChildProcessWithoutNullStreams
   before: Display[]
   id?: number
+  virtual?: boolean
   limit: number
   members: Set<Playback>
   closing?: NodeJS.Timeout
 }
 
-// One display process for all windows. Each input helper owns its own AX
-// reference and must return that window before releasing its display slot.
+// Each input helper returns its own window before releasing the shared display.
 export class Playback {
   private pool: { live?: Live }
   private slot: number
@@ -24,6 +24,7 @@ export class Playback {
   private write: (line: string) => void
   private warn: (message: string) => void
   private changed: () => void
+  unavailable = () => {}
   constructor(
     write: (line: string) => void,
     warn: (message: string) => void,
@@ -48,7 +49,8 @@ export class Playback {
     const s = this.pool.live
     if (!s) return false
     const extra = displays.filter((d) => !this.physical(d))
-    if (extra.length > 1 || (s.id && extra.some((d) => d.id !== s.id))) return false
+    if (extra.length > 1 || (s.id !== undefined && extra.some((d) => d.id !== s.id))) return false
+    if (s.virtual && extra.length) s.id = extra[0].id
     if (!extra.length && [...s.members].some((m) => m.state === 'playing')) return false
     return s.before.every((old) =>
       displays.some(
@@ -90,8 +92,15 @@ export class Playback {
     }
     let child: ChildProcessWithoutNullStreams
     try {
-      child = launch ? launch() : spawn(join(__dirname, 'playback-display'), ['--temporary'])
+      child = launch
+        ? launch()
+        : spawn(
+            join(__dirname, process.platform === 'win32' ? 'input.exe' : 'playback-display'),
+            ['--temporary'],
+            { windowsHide: true },
+          )
     } catch {
+      this.unavailable()
       this.warn('Could not start the playback display. Normal window sharing is still available.')
       return
     }
@@ -99,16 +108,26 @@ export class Playback {
     this.pool.live = s
     const failed = () => {
       if (this.pool.live !== s || s.closing) return
-      for (const member of [...s.members]) member.stop()
+      for (const member of [...s.members]) {
+        const pending = member.state === 'starting'
+        member.stop()
+        if (pending) member.unavailable()
+      }
       this.warn(
-        'Playback display unavailable. Check “Displays have separate Spaces” and turn off mirroring, or use normal sharing.',
+        process.platform === 'win32'
+          ? 'Temporary display unavailable. Enable one MikeTheTech virtual monitor and disconnect it in Windows Display settings.'
+          : 'Playback display unavailable. Check “Displays have separate Spaces” and turn off mirroring, or use normal sharing.',
       )
     }
     child.stdin.on('error', failed)
     child.on('error', failed)
-    child.on('close', () => {
+    child.on('close', (code) => {
       if (this.pool.live !== s) return
       failed()
+      if (process.platform === 'win32' && code === 2)
+        this.warn(
+          'Check the virtual monitor in Windows Display settings. Span could not safely disconnect it.',
+        )
       clearTimeout(s.closing)
       this.pool.live = undefined
       for (const member of s.members) {
@@ -121,12 +140,17 @@ export class Playback {
     const lines = createInterface({ input: child.stdout })
     lines.on('error', failed)
     lines.on('line', (line) => {
-      if (this.pool.live !== s || s.closing || s.id) return
+      if (this.pool.live !== s || s.closing || s.id !== undefined || s.virtual) return
+      if (line === 'ready virtual') {
+        s.virtual = true
+        for (const member of s.members) member.move(s)
+        return
+      }
       const id = Number(/^ready ([1-9][0-9]{0,9})$/.exec(line)?.[1])
       if (!Number.isInteger(id) || id > 0xffffffff || before.some((d) => d.id === id))
         return failed()
       s.id = id
-      for (const member of s.members) member.move(id)
+      for (const member of s.members) member.move(s)
     })
     this.join(s)
   }
@@ -137,12 +161,12 @@ export class Playback {
       this.stop()
       this.warn('The window could not move to the playback display in time. Sharing in place.')
     }, 7500)
-    if (s.id) this.move(s.id)
+    if (s.id !== undefined || s.virtual) this.move(s)
   }
-  private move(id: number) {
+  private move(s: Live) {
     if (this.state !== 'starting') return
     this.state = 'moving'
-    this.write('playback ' + id + ' ' + this.slot)
+    this.write(s.virtual ? 'playbackvirtual ' + this.slot : 'playback ' + s.id + ' ' + this.slot)
   }
   reply(line: string) {
     if (line === 'playing' && this.state === 'moving') {
@@ -175,7 +199,11 @@ export class Playback {
       return
     }
     this.state = 'closing'
-    s.closing = setTimeout(() => s.child.kill('SIGKILL'), 2000)
+    // Windows may still be inside a display change. Allow time to undo it on EOF.
+    s.closing = setTimeout(
+      () => s.child.kill('SIGKILL'),
+      process.platform === 'win32' ? 15000 : 2000,
+    )
     s.child.stdin.end()
   }
 }

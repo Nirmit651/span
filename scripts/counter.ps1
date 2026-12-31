@@ -121,6 +121,28 @@ if ($CheckParking) {
     $pipe.WriteLine('displaypark 0 0 0')
     Expect-Line 'parkfailed'
     if ($form.Bounds -ne $initialBounds) { throw 'Invalid destination moved the source' }
+    $cover = [System.Windows.Forms.Form]::new()
+    $cover.StartPosition = 'Manual'
+    $cover.Bounds = $form.Bounds
+    $cover.TopMost = $true
+    $script:misdirected = $false
+    $cover.Add_MouseDown({ $script:misdirected = $true })
+    try {
+      $cover.Show()
+      $cover.Activate()
+      Wait-ForForm { $cover.Visible } 'covering the original'
+      $pipe.WriteLine("down $point")
+      $pipe.WriteLine("up $point")
+      Wait-ForForm { $count.Text -eq '1' } 'client-scoped click behind a cover'
+      $pipe.WriteLine('down 0.61 0.49 0')
+      $pipe.WriteLine('move 0.79 0.49 0')
+      $pipe.WriteLine('up 0.79 0.49 0')
+      Wait-ForForm { $script:gesture -eq 'up' } 'client-scoped drag behind a cover'
+      if ($script:misdirected) { throw 'Pointer input reached the covering window' }
+      $count.Text = '0'
+      $script:gesture = ''
+      Write-Output 'Verified a covered click and drag without sending input to the cover'
+    } finally { $cover.Close() }
     $pipe.WriteLine('park')
     Expect-Line 'parked'
     if ($form.Left -lt ($area.Right - 110) -or $form.Top -lt ($area.Bottom - 110)) {

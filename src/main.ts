@@ -153,12 +153,12 @@ async function workspace() {
   let peerBusy = false
   // Monitor IDs can be recycled after a display or connection change.
   let playbackMonitor: number | undefined
-  function extraDisplays() {
+  function extraDisplays(): Electron.Display[] {
     if (mac) return []
     const primary = screen.getPrimaryDisplay().id
     return screen
       .getAllDisplays()
-      .filter((d) => d.id !== primary && d.id !== control.monitor.id && d.id !== -1)
+      .filter((d) => physical(d) && d.id !== primary && d.id !== control.monitor.id && d.id !== -1)
   }
   const busy = () => load.busy || peerBusy
   const host = {
@@ -210,8 +210,8 @@ async function workspace() {
     return windowSession(slot, input, host)
   })
   const helperFailed = () => control.failed || sessions.some((s) => s.control.failed)
-  const playbackBuild = mac && existsSync(join(__dirname, 'playback-display'))
-  const playbackOnDrop = () => playbackBuild && saved.playbackOnDrop !== false
+  const playbackBuild = existsSync(join(__dirname, mac ? 'playback-display' : 'input.exe'))
+  const playbackOnDrop = () => playbackBuild && (saved.playbackOnDrop ?? mac) === true
   const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
   const physical = (d: Electron.Display) => playback()?.physical(d) ?? true
   const active = () => sessions.filter((s) => s.video)
@@ -716,6 +716,7 @@ async function workspace() {
       typeof data?.enabled === 'boolean'
     ) {
       saved.playbackOnDrop = data.enabled
+      if (data.enabled) playbackMonitor = undefined
       save()
       if (!data.enabled) for (const s of sessions) s.control.playback.stop()
       else if (data.session && data.session === current().token) current().startPlayback()

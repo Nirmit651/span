@@ -63,6 +63,11 @@ export function windowSession(
   }
   let arrival: number | undefined
   let parkOnDisplay = false
+  if (!mac)
+    control.playback.unavailable = () => {
+      if (video?.sender && !control.failed && !control.parked && !resizeWindow && host.shortcut())
+        control.write(parkCommand())
+    }
   function moveAside() {
     if (!parkOnDisplay) return
     parkOnDisplay = false
@@ -317,7 +322,6 @@ export function windowSession(
 
   function startPlayback() {
     if (
-      !mac ||
       !video?.sender ||
       !sourceId ||
       !host.canUsePlayback() ||
@@ -354,11 +358,13 @@ export function windowSession(
       control.write(
         ['restore', Math.round(drop.origin.x), Math.round(drop.origin.y), ...size].join(' '),
       )
-      if (placement === 'playback') {
-        if (!startPlayback())
-          warning('Sharing in place. Check Accessibility and the emergency shortcut.')
-      }
     }
+    if (placement === 'playback' && (drop || !mac) && !resizeWindow && !startPlayback())
+      warning(
+        mac
+          ? 'Sharing in place. Check Accessibility and the emergency shortcut.'
+          : 'Sharing in place. Check the emergency shortcut and window placement settings.',
+      )
     parkOnDisplay =
       placement === 'aside' && (!!drop || !mac) && desktop.available && shortcut && !resizeWindow
     state()

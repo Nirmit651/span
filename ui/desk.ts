@@ -349,10 +349,12 @@ function render(s: any) {
   const sharing = online && sending
   const automatic = s.playbackBuild && s.playbackOnDrop !== false
   pickerPlacementHint =
-    !s.mac && !access && s.moveAsideOnDrop !== false
-      ? s.playbackMonitor !== undefined
-        ? 'Span moves the original to the selected extended display unless you allow resizing.'
-        : 'Span moves the original to a corner unless you allow resizing. You can change this in Settings → Window placement.'
+    !s.mac && !access && (automatic || s.moveAsideOnDrop !== false)
+      ? automatic
+        ? 'Span uses a temporary virtual monitor unless you allow resizing. If unavailable, Span tries the corner.'
+        : s.playbackMonitor !== undefined
+          ? 'Span moves the original to the selected extended display unless you allow resizing.'
+          : 'Span moves the original to a corner unless you allow resizing. You can change this in Settings → Window placement.'
       : 'Keep the original open. Click in the viewer to focus it.'
   label('moveAsideLabel', s.mac ? 'After a window drop' : 'When sharing or dragging a window')
   hide('moveAsideOnDropRow', automatic)
@@ -385,6 +387,12 @@ function render(s: any) {
   field('park').checked = !!s.parked
   field('park').disabled = !sharing || !!access || s.resize || !!s.playback
   hide('playbackRow', !s.playbackBuild)
+  label(
+    'playbackLabel',
+    s.mac
+      ? 'Use a temporary display for window drops (beta)'
+      : 'Use a temporary MikeTheTech virtual display (beta)',
+  )
   field('playback').checked = automatic
   hide(
     'playbackNow',
@@ -604,6 +612,10 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
   if (sharing && access) return access
   if (sharing && s.resize) return 'Turn off resizing in Sharing controls to move this window.'
   if (s.playbackBuild && s.playbackOnDrop !== false) {
+    if (!s.mac)
+      return s.parked
+        ? 'The virtual monitor was unavailable. The original is in the corner.'
+        : 'Requires one enabled MikeTheTech virtual monitor set to Disconnect this display in Windows. Span connects it during sharing and disconnects it on the last return.'
     if (!sharing)
       return 'Drag a window across to keep its video playing while you switch desktops. Keep the video tab selected.'
     if (s.sourceHidden) return 'Ready for the next drop. The current window is hidden on the Mac.'

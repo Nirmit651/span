@@ -6,6 +6,7 @@ import { AudioPackets } from '../src/audio.ts'
 import { tabBridge } from '../src/tab-audio.ts'
 import { appTrack } from '../ui/app-audio.ts'
 
+const rounds = process.argv.includes('--soak') ? 75 : 4
 if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
 app
   .whenReady()
@@ -189,14 +190,14 @@ app
           tone.frequency.value=443
           tone.connect(gain).connect(context.destination)
           tone.start()
-          tone.stop(context.currentTime+16.5)
+          tone.stop(context.currentTime+${rounds * 4 + 0.5})
         })()`,
         true,
       )
     }
     const clock = performance.now()
     let output
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < rounds; i++) {
       if (uneven) {
         // Deliver 10 ms capture blocks in order. After warm-up delay six of
         // them together every 400 ms, upstream of any Web Audio processing.
@@ -207,7 +208,7 @@ app
           if (delay > 0) await wait(delay)
           await panel.executeJavaScript('deliver(' + n + ')')
         }
-        if (i === 3) await wait(40)
+        if (i === rounds - 1) await wait(40)
       } else await wait(4000)
       output = await sender.executeJavaScript('window.stats')
       const elapsedMs = Math.round(performance.now() - clock)
@@ -227,10 +228,10 @@ app
     source?.close()
     close()
     app.exit(
-      output.samples > 680000 &&
+      output.samples > rounds * 192000 - 88000 &&
         !output.error &&
         !output.rejected &&
-        (!uneven || (received === 800 && !quiet && !jumps)) &&
+        (!uneven || (received === rounds * 200 && !quiet && !jumps)) &&
         output.gaps === 0 &&
         output.jumps === 0 &&
         sent + pending.length === received
@@ -242,4 +243,4 @@ app
     console.error(e)
     app.exit(1)
   })
-setTimeout(() => app.exit(2), 30000)
+setTimeout(() => app.exit(2), rounds * 4000 + 20000)

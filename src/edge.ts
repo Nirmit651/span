@@ -160,7 +160,10 @@ export class Control {
     messages.on('line', (line) => {
       if (this.helper !== helper || this.failed) return
       if (line === 'playing' || line === 'playbackfailed' || line === 'playbackend') {
-        if (line === 'playing') this.parked = true
+        if (line === 'playing') {
+          this.parked = true
+          this.onDisplay = !mac
+        }
         this.playback.reply(line)
         return
       }

@@ -6,6 +6,7 @@
 #include <ole2.h>
 #include <oleacc.h>
 #include "common.hpp"
+#include "windows-display.hpp"
 #include <cstring>
 
 HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
@@ -27,6 +28,9 @@ struct Parking : WindowIdentity {
     POINT pressPoint;
     bool dragging;
 } parked={};
+// A covered primary press stays on the client-message path through release,
+// even if focus or the covering window changes during the gesture.
+bool clientGesture=false;
 
 // A minimized window can disappear from Electron's picker without closing.
 const char* sourceState(){
@@ -87,6 +91,7 @@ static bool showChooser(const std::string& command,bool minimize=false){
     RECT r;
     MONITORINFO m={sizeof(MONITORINFO)};
     if(!GetWindowRect(panel,&r)||!GetMonitorInfoW(
+        parked.onDisplay?MonitorFromPoint({0,0},MONITOR_DEFAULTTOPRIMARY):
         MonitorFromWindow(GetForegroundWindow(),MONITOR_DEFAULTTOPRIMARY),&m))return false;
     const auto& work=m.rcWork;
     const LONG width=r.right-r.left,height=r.bottom-r.top;
@@ -195,11 +200,11 @@ bool park(int slot,const POINT* destination=nullptr){
         // earlier share can still draw when another window joins the display.
         RECT r;
         const auto& a=m.rcWork;
-        const int inset=slot*24;
+        const int left=slot*24,top=(4-slot)*24;
         if(parked.valid()&&!IsZoomed(w)&&GetWindowRect(w,&r)&&
-           a.right-a.left-inset>=320&&a.bottom-a.top-inset>=180&&
-           SetWindowPos(w,nullptr,a.left+inset,a.top+inset,
-               std::min(r.right-r.left,a.right-a.left-inset),std::min(r.bottom-r.top,a.bottom-a.top-inset),
+           a.right-a.left-left>=320&&a.bottom-a.top-top>=180&&
+           SetWindowPos(w,nullptr,a.left+left,a.top+top,
+               std::min(r.right-r.left,a.right-a.left-left),std::min(r.bottom-r.top,a.bottom-a.top-top),
                SWP_ASYNCWINDOWPOS|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOACTIVATE)){
             for(int i=0;i<60&&parked.valid();i++){
                 if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor&&GetWindowRect(w,&r)&&
@@ -230,7 +235,7 @@ bool invokeButton(HWND w){
     self.vt=VT_I4;
     self.lVal=CHILDID_SELF;
     bool ok=element->get_accRole(self,&role)==S_OK&&role.vt==VT_I4&&
-        role.lVal==ROLE_SYSTEM_PUSHBUTTON&&parked.valid()&&GetAncestor(w,GA_ROOT)==handle()&&
+        role.lVal==ROLE_SYSTEM_PUSHBUTTON&&selected.valid()&&GetAncestor(w,GA_ROOT)==handle()&&
         IsWindowEnabled(w)&&element->accDoDefaultAction(self)==S_OK;
     VariantClear(&role);
     element->Release();
@@ -239,15 +244,15 @@ bool invokeButton(HWND w){
 
 // Hit test only inside the approved client. An off-display click must never warp the
 // system cursor onto another application or fall back to desktop-wide SendInput.
-bool parkedMouse(Pixel p,const std::string& op,int a,int b){
-    if(!parked.valid())return false;
+bool clientMouse(Pixel p,const std::string& op,int a,int b){
+    if(!selected.valid()||std::strcmp(sourceState(),"visible"))return false;
     HWND w=handle();
     POINT local={};
     for(int depth=0;depth<16;depth++){
         DWORD pid=0;
         RECT client;
         local={p.x,p.y};
-        if(!GetWindowThreadProcessId(w,&pid)||pid!=parked.pid||!IsWindowEnabled(w)||
+        if(!GetWindowThreadProcessId(w,&pid)||pid!=selected.pid||!IsWindowEnabled(w)||
            !ScreenToClient(w,&local)||!GetClientRect(w,&client)||!PtInRect(&client,local))return false;
         HWND child=ChildWindowFromPointEx(w,local,CWP_SKIPINVISIBLE|CWP_SKIPTRANSPARENT);
         if(!child)return false;
@@ -315,27 +320,18 @@ bool bounds(Box& box){
 }
 bool allowed(Pixel p,bool key){
     if(!target)return true;
-    if(parked.window)return parked.valid()&&(!key||GetForegroundWindow()==handle());
-    return (key?GetForegroundWindow():GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT))==handle();
+    if(!selected.valid()||!IsWindowEnabled(handle()))return false;
+    if(key)return GetForegroundWindow()==handle();
+    return clientGesture||parked.valid()||GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT)==handle();
 }
 bool prepareClick(Box,Pixel p){
-    if(allowed(last.rounded(),true))return true;
-    if(parked.window){
-        if(!parked.valid())return false;
-        // The OS may decline activation. Pointer messages are still scoped to this
-        // HWND, while keyboard injection always requires foreground ownership.
-        SetForegroundWindow(handle());
-        return parked.valid();
-    }
-    // Expose the approved window without taking focus. Let Windows activate it on the click.
-    if(allowed(p,false))return true;
-    if(!SetWindowPos(handle(),HWND_TOP,0,0,0,0,SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|
-        SWP_NOMOVE|SWP_NOSIZE|SWP_NOOWNERZORDER))return false;
-    for(int i=0;i<25;i++){
-        if(allowed(p,false))return true;
-        Sleep(5);
-    }
-    return false;
+    if(!selected.valid()||!IsWindowEnabled(handle())||std::strcmp(sourceState(),"visible"))return false;
+    if(!parked.window&&allowed(p,false))return true;
+    // Windows can decline activation. Never send a global click to the cover.
+    // Keyboard events still require the exact foreground HWND.
+    if(!allowed(p,true))SetForegroundWindow(handle());
+    clientGesture=true;
+    return selected.valid();
 }
 bool restoreWindow(Box,int x,int y,int width,int height){
     HWND w=handle();
@@ -373,18 +369,18 @@ bool cursor(Position& p){
 }
 bool mouse(Position location,std::string op,int a,int b){
     Pixel p=location.rounded();
-    if(parked.window){
+    if(parked.window||clientGesture){
         if(op=="cancel"){
             DWORD owner=0;
             HWND w=parked.pressed;
-            if(parked.dragging&&parked.valid()&&w&&GetWindowThreadProcessId(w,&owner)&&
-               owner==parked.pid&&GetAncestor(w,GA_ROOT)==handle()&&
+            if(parked.dragging&&selected.valid()&&w&&GetWindowThreadProcessId(w,&owner)&&
+               owner==selected.pid&&GetAncestor(w,GA_ROOT)==handle()&&
                !PostMessageW(w,WM_CANCELMODE,0,0))return false;
             parked.dragging=false;
             parked.pressed=nullptr;
             return true;
         }
-        return parkedMouse(p,op,a,b);
+        return clientMouse(p,op,a,b);
     }
     // Cancellation must release at the current position, even if a warp is denied.
     if(op!="cancel"&&!SetCursorPos(p.x,p.y))return false;
@@ -448,6 +444,8 @@ int main(int argc,char** argv){
     }
 #endif
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    if(argc==2&&std::string(argv[1])=="--temporary")return playbackDisplay::run(false);
+    if(argc==2&&std::string(argv[1])=="--display-status")return playbackDisplay::run(true);
     const HRESULT ole=OleInitialize(nullptr);
     // Private one-shot timer. No change to the system timer period. Wait only
     // when the desktop controller requests a tick, never while disconnected.
@@ -455,6 +453,7 @@ int main(int argc,char** argv){
     std::cout<<"available"<<std::endl;
     std::string line;
     while(std::getline(std::cin,line)){
+        if(buttons.empty())clientGesture=false;
         if(line=="idle"){std::cout<<"idle"<<std::endl;continue;}
         if(line=="pulse"){
             // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, absent in older SDK headers.
@@ -475,6 +474,20 @@ int main(int argc,char** argv){
             continue;
         }
         if(line=="park"||(line.size()==5&&line.compare(0,4,"park")==0&&line[4]>='2'&&line[4]<='5')){std::cout<<(park(line=="park"?0:line[4]-'1')?"parked":"parkfailed")<<std::endl;continue;}
+        if(line.starts_with("playbackvirtual ")){
+            playbackDisplay::Output output;
+            POINT point;
+            bool ok=line.size()==17&&line.back()>='0'&&line.back()<='4'&&
+                playbackDisplay::identify(output)&&playbackDisplay::center(output,point);
+            if(ok&&parked.window)unpark();
+            std::cout<<(ok&&park(line.back()-'0',&point)?"playing":"playbackfailed")<<std::endl;
+            continue;
+        }
+        if(line=="endplayback"){
+            unpark();
+            std::cout<<"playbackend"<<std::endl;
+            continue;
+        }
         if(line.starts_with("displaypark ")){
             std::istringstream params(line.substr(12));
             int slot;

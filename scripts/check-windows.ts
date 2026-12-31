@@ -3,7 +3,7 @@ import { checkTabUI } from './check-tab-ui.ts'
 import { checkPlayback } from './check-playback.ts'
 import { windowsTestBrowser } from './playback-browser.ts'
 import assert from 'node:assert/strict'
-import { app, BrowserWindow, ipcMain, screen, shell } from 'electron'
+import { app, BrowserWindow, ipcMain, powerMonitor, screen, shell } from 'electron'
 import { join } from 'node:path'
 import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
 import { claimInstance, watchExplorer, explorerShortcut } from '../src/shortcut.ts'
@@ -12,7 +12,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
 import { browserPath, tabBridge } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
-import { capturePolicy, mac, panel, sources } from '../src/media.ts'
+import { capturePolicy, mac, panel, resources, sources } from '../src/media.ts'
 import {
   availableSession,
   routeWindow,
@@ -20,6 +20,7 @@ import {
   balanceVideo,
 } from '../src/window-session.ts'
 
+const soak = process.argv.includes('--soak')
 // The fixture uses its own single-instance lock, separate from a running Span.
 if (process.platform === 'win32') {
   const profile = join(__dirname, 'sendto-test-profile')
@@ -302,6 +303,108 @@ function peer(link: Link, warning: (reason: string) => void = fail) {
   })
   return sessions
 }
+// Inject different periodic waveforms into the five real tab worklets. The
+// muted receivers measure decoded RTP energy, including independent silence.
+async function checkLoad(senders: ReturnType<typeof peer>, viewers: ReturnType<typeof peer>) {
+  const inputs = senders.map(({ video }, i) => {
+    const samples = new Int16Array(1920)
+    for (let n = 0; n < 960; n++)
+      samples[n * 2] = samples[n * 2 + 1] = Math.round(
+        7500 * Math.sin((2 * Math.PI * (8 + i) * n) / 960),
+      )
+    return { wc: video!.wc, bytes: new Uint8Array(samples.buffer), version: 0, enabled: false }
+  })
+  function toggle(i: number, enabled: boolean) {
+    const input = inputs[i]
+    input.enabled = enabled
+    input.wc.send('update', 'appSound', { version: ++input.version, enabled, tab: true })
+  }
+  await Promise.all(
+    viewers.map(({ video }) =>
+      video!.wc.executeJavaScript(
+        `(async()=>{
+    const track=document.querySelector('video').srcObject.getAudioTracks()[0]
+    const context=new AudioContext({sinkId:{type:'none'},sampleRate:48000})
+    await context.resume()
+    const analyser=context.createAnalyser()
+    analyser.fftSize=2048
+    analyser.smoothingTimeConstant=0
+    context.createMediaStreamSource(new MediaStream([track])).connect(analyser)
+    analyser.connect(context.destination)
+    const data=new Float32Array(1024)
+    window.toneHz=()=>{
+      analyser.getFloatFrequencyData(data)
+      const max=Math.max(...data)
+      return max > -36 ? Math.round(data.indexOf(max)*48000/2048) : 0
+    }
+  })()`,
+        true,
+      ),
+    ),
+  )
+  const tones = () =>
+    Promise.all(
+      viewers.map(({ video }) => video!.wc.executeJavaScript('toneHz()') as Promise<number>),
+    )
+  inputs.forEach((_, i) => toggle(i, true))
+  let next = performance.now()
+  let timer: NodeJS.Timeout
+  function feed() {
+    for (const { wc, bytes, version, enabled } of inputs)
+      if (enabled && !wc.isDestroyed())
+        wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
+    next = Math.max(next + 20, performance.now() - 100)
+    timer = setTimeout(feed, Math.max(0, next - performance.now()))
+  }
+  const read = () => viewers.map((v) => v.metrics as Record<string, number>)
+  feed()
+  try {
+    await until('five audio streams', () => read().every((m) => m.audioPackets > 60)).catch((e) => {
+      console.error(
+        'Audio startup',
+        senders.map((s) => s.metrics),
+        read(),
+      )
+      throw e
+    })
+    let last = read()
+    for (let i = 1; i <= 60; i++) {
+      if (i === 3 || i === 5) toggle(2, i === 5)
+      await wait(5000)
+      const now = read()
+      const audio = await tones()
+      const thermal = mac ? powerMonitor.getCurrentThermalState() : 'unknown'
+      console.log(
+        JSON.stringify({
+          seconds: i * 5,
+          ...resources(),
+          thermal,
+          frames: now.map((m, j) => m.frames - last[j].frames),
+          audio,
+          drops: now.map((m) => m.dropped),
+          freezes: now.map((m) => m.freezes),
+          lost: now.map((m) => m.audioLost),
+          concealed: now.map((m) => m.audioConcealments),
+          drains: senders.map((s) => (s.metrics as Record<string, number>).audioDrains),
+        }),
+      )
+      assert.notEqual(thermal, 'critical')
+      for (const [j, m] of now.entries()) {
+        assert.ok(
+          m.frames > last[j].frames && m.audioPackets > last[j].audioPackets,
+          'Stream stalled ' + j,
+        )
+        assert.ok(
+          Math.abs(audio[j] - (inputs[j].enabled ? 400 + j * 50 : 0)) < 15,
+          'Wrong audio ' + j,
+        )
+      }
+      last = now
+    }
+  } finally {
+    clearTimeout(timer!)
+  }
+}
 async function until(label: string, ok: () => boolean) {
   const start = Date.now()
   while (!ok()) {
@@ -542,7 +645,7 @@ app
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
     // Starting a second app from Explorer can change focus during the playback fixture.
-    if (process.platform === 'win32' && !process.argv.includes('--windows-playback'))
+    if (!soak && process.platform === 'win32' && !process.argv.includes('--windows-playback'))
       await checkShortcut()
     if (process.argv.includes('--shortcut-only')) return app.exit(0)
     const count =
@@ -660,6 +763,7 @@ app
     await until('five live encoder limits', () => senders.every((_, i) => encoderLimit(i) === 24))
     assert.equal(new Set(viewers.map((v) => v.token)).size, count)
     assert.equal(availableSession(senders), undefined)
+    if (soak) await checkLoad(senders, viewers)
     const tokens = viewers.map((s) => s.token)
     const sixthToken = 'a'.repeat(36)
     const refused = new Set<string>()
@@ -676,7 +780,7 @@ app
         viewers.map((s) => s.token),
         tokens,
       )
-      viewers[2].finish()
+      viewers[2].video!.wc.emit('render-process-gone', {}, { reason: 'crashed', exitCode: 1 })
       await until('middle slot returned', () => !senders[2].video)
       assert.equal(availableSession(senders, 2), undefined)
       assert.equal(availableSession(senders), senders[2])
@@ -761,4 +865,4 @@ app
     app.exit(0)
   })
   .catch(fail)
-setTimeout(() => fail('Multi-window test timed out'), 90000)
+setTimeout(() => fail('Multi-window test timed out'), soak ? 420000 : 90000)

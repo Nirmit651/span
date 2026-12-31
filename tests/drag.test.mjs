@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { FileEdge, WindowDrag, viewerBounds } from '../src/drag.ts'
+import { FileEdge, WindowDrag, fillsWorkArea, viewerBounds } from '../src/drag.ts'
 import { embeddedPng } from '../ui/image.ts'
 
 test('only read bounded, embedded PNGs and tolerate cancelled drops', async () => {
@@ -220,6 +220,32 @@ test('Windows reanchors after drag-to-restore and still requires a real title dr
   assert.equal(run([max, { ...restored, id: 32 }, at, end]), undefined)
   assert.equal(run([max, { ...restored, title: false }, at, end]), undefined)
   assert.equal(run([max, restored, { ...at, width: 760 }, end]), undefined)
+})
+
+test('ordinary and restored title drags alternate without stale releases on either OS', () => {
+  assert.ok(fillsWorkArea({ x: -992, y: 8, width: 984, height: 784 }, bounds))
+  assert.ok(!fillsWorkArea({ ...bounds, width: 890 }, bounds))
+  for (const windows of [false, true]) {
+    const tracker = new WindowDrag()
+    const sample = (p) => tracker.sample(p, bounds, 'left', remote, 'full', windows)
+    const full = { ...probe(-400, 300), width: 1500, height: 1200, zoomed: true }
+    const start = { ...probe(-440, 310), zoomed: false, moveSize: windows }
+    const end = probe(-995, 310, false)
+    for (let n = 0; n < 20; n++) {
+      if (n % 2) assert.equal(sample(full), undefined)
+      assert.equal(sample(start), undefined)
+      assert.equal(sample(probe(-995, 310)), undefined)
+      assert.deepEqual(sample(end), { id: 31, origin: start.origin, along: 310 / 800 })
+      assert.equal(sample(end), undefined)
+    }
+    sample(full)
+    sample(start)
+    assert.equal(sample(end), undefined)
+    sample(full)
+    sample({ ...start, title: false })
+    sample(probe(-995, 310))
+    assert.equal(sample(end), undefined)
+  }
 })
 
 test('Windows can restore through intermediate sizes before the title starts tracking', () => {

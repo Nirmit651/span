@@ -21,6 +21,16 @@ export type Drop = {
   snapped?: { width: number; height: number }
 }
 
+// Quartz reports geometry in points. macOS can leave a narrow margin around a filled window.
+export function fillsWorkArea(window: Rect, area: Rect) {
+  return (
+    Math.abs(window.x - area.x) <= 10 &&
+    Math.abs(window.y - area.y) <= 10 &&
+    Math.abs(window.x + window.width - area.x - area.width) <= 10 &&
+    Math.abs(window.y + window.height - area.y - area.height) <= 10
+  )
+}
+
 // A file drag, a stationary window, or a drag pulled back from the edge must stay local.
 export class WindowDrag {
   private start?: Probe
@@ -78,13 +88,13 @@ export class WindowDrag {
       : point.x >= bounds.x && point.x < bounds.x + bounds.width
     const atEdge = aligned && gap >= 0 && gap <= 24
     const resized = start && (start.width !== p.width || start.height !== p.height)
-    // Windows can change size in stages while restoring a maximized window.
-    // Repeated changes require native move evidence and fresh travel afterwards.
+    // Restoring a maximized window changes its grab offset. Reset the origin
+    // and require fresh motion. Only Windows supplies evidence of staged restores.
     if (
-      windows &&
       down &&
       start &&
-      ((start.zoomed && !p.zoomed) || ((start.zoomed || this.restoring) && p.moveSize)) &&
+      ((start.zoomed && !p.zoomed) ||
+        (windows && (start.zoomed || this.restoring) && p.moveSize)) &&
       p.title &&
       start.id === id &&
       p.scale === start.scale &&

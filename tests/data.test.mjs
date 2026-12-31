@@ -3,7 +3,15 @@ import assert from 'node:assert/strict'
 import { Transfer, validate } from '../src/files.ts'
 import { ClipboardSync, sensitive, validContent } from '../src/clipboard.ts'
 import { directSDP, usesMediaPort } from '../src/input.ts'
-import { mkdtempSync, writeFileSync, rmSync, readFileSync, existsSync } from 'node:fs'
+import {
+  mkdtempSync,
+  writeFileSync,
+  rmSync,
+  readFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 test('media diagnostics require a UDP host and reject mixed ports', () => {
@@ -351,6 +359,99 @@ test('malformed chunks, unrequested data and delayed request errors remove stagi
 import { FileQueue } from '../src/files.ts'
 import { webAddress } from '../src/web-link.ts'
 import { randomUUID } from 'node:crypto'
+test('edge drops save only complete roots to fresh local folders with session consent', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const dir = mkdtempSync(join(tmpdir(), 'span-drops-'))
+  const folder = join(dir, 'Downloads')
+  mkdirSync(folder)
+  const file = join(dir, 'one.txt')
+  const tree = join(dir, 'folder')
+  mkdirSync(tree)
+  writeFileSync(file, 'hello')
+  writeFileSync(join(tree, 'two.txt'), 'folder')
+  const wire = []
+  const a = new FileQueue((_, msg) => !!wire.push([b, msg]))
+  const b = new FileQueue((_, msg) => !!wire.push([a, msg]))
+  t.after(() => {
+    a.reset()
+    b.reset()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  function flush() {
+    while (wire.length) {
+      const [target, msg] = wire.shift()
+      target.receive(msg)
+      t.mock.timers.tick(5)
+    }
+  }
+  a.offer([file], true)
+  flush()
+  assert.equal(b.state()[0].mode, 'offer')
+  b.saveDrops(folder)
+  a.offer([file])
+  a.offer([file, tree, file], true)
+  flush()
+  assert.deepEqual(
+    b.state().map((r) => r.mode),
+    ['offer', 'offer', 'ready', 'ready', 'ready'],
+  )
+  const keys = b
+    .state()
+    .filter((r) => r.saved)
+    .map((r) => r.offerNumber)
+  const paths = b.paths(keys)
+  assert.equal(new Set(paths).size, 3)
+  assert.equal(readFileSync(paths[0], 'utf8'), 'hello')
+  assert.equal(readFileSync(join(paths[1], 'two.txt'), 'utf8'), 'folder')
+  assert.equal(readFileSync(paths[2], 'utf8'), 'hello')
+  assert.equal(readdirSync(folder).length, 3)
+  a.offer([file, tree], true)
+  while (wire[0][1].action === 'offer') {
+    const [q, msg] = wire.shift()
+    q.receive(msg)
+  }
+  b.saveDrops()
+  flush()
+  assert.equal(readdirSync(folder).length, 3)
+  assert.equal(b.state().at(-1).mode, 'offer')
+  b.saveDrops(folder)
+  b.reset()
+  assert.equal(b.savingDrops, false)
+  assert.ok(paths.every((path) => existsSync(path)))
+  assert.equal(readFileSync(file, 'utf8'), 'hello')
+})
+test('remote flags cannot select a destination or exceed the cumulative edge budget', (t) => {
+  const q = new FileQueue(() => true)
+  t.after(() => q.reset())
+  const offer = (edge, n = 0) =>
+    q.receive({
+      action: 'offer',
+      id: randomUUID(),
+      edge,
+      folder: 'ignored',
+      payload: [{ name: 'one', size: n, dir: false }],
+    })
+  q.saveDrops(tmpdir())
+  assert.equal(offer('true'), true)
+  assert.equal(offer(true, 512 * 1024 * 1024), false)
+  q.cancel(q.state().map((r) => r.offerNumber))
+  assert.equal(offer(true, 1), true)
+  assert.equal(q.state()[0].mode, 'offer')
+})
+test('failed edge save keeps a staged copy and disables automatic saving', (t) => {
+  const q = new FileQueue(() => true)
+  t.after(() => q.reset())
+  q.saveDrops(join(tmpdir(), randomUUID(), 'missing'))
+  const id = randomUUID()
+  const msg = (action, payload) => q.receive({ id, action, edge: true, payload })
+  msg('offer', [{ name: 'hello', size: 1, dir: false }])
+  msg('chunk', 'YQ==')
+  msg('finish')
+  const [row] = q.state()
+  assert.equal(row.saved, false)
+  assert.equal(q.savingDrops, false)
+  assert.equal(readFileSync(q.paths([row.offerNumber])[0], 'utf8'), 'a')
+})
 test('an accepted batch survives a slow first file while untouched offers expire', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const dir = mkdtempSync(join(tmpdir(), 'span-queue-'))

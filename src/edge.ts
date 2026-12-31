@@ -13,7 +13,7 @@ import {
   type Rect,
   type Action,
 } from './input.ts'
-import { FileEdge, WindowDrag, type Drop } from './drag.ts'
+import { FileEdge, WindowDrag, fillsWorkArea, type Drop } from './drag.ts'
 import { DesktopPointer, everyTick } from './pointer.ts'
 import { Playback } from './playback.ts'
 import type { Link } from './link.ts'
@@ -373,7 +373,8 @@ export class Control {
       return
     const p = mac ? { x, y } : screen.screenToDipPoint({ x, y })
     if (!this.shareDrag && !this.fileDrag && !this.viewerId()) return this.cross(p, !!down)
-    const scale = this.monitor.scaleFactor
+    const monitor = this.monitor
+    const scale = monitor.scaleFactor
     const wasReady = this.drag.ready
     const viewer = this.viewerId(id)
     const drop = this.drag.sample(
@@ -386,11 +387,13 @@ export class Control {
         width,
         height,
         scale: mac ? 1 : scale,
-        zoomed: !mac && zoomed === 1,
+        zoomed: mac
+          ? fillsWorkArea({ x: wx, y: wy, width, height }, monitor.workArea)
+          : zoomed === 1,
         moveSize: !mac && moveSize === 1,
         title: (!!viewer || this.canOfferWindow()) && y >= wy && y - wy <= (mac ? 64 : 64 * scale),
       },
-      this.bounds,
+      monitor.bounds,
       this.side,
       this.peerDisplay,
       this.alignment,
@@ -402,7 +405,7 @@ export class Control {
       const zone = this.fileEdge.sample(
         p,
         !!down && !this.drag.moving,
-        this.bounds,
+        monitor.bounds,
         this.side,
         this.peerDisplay,
         this.alignment,

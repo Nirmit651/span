@@ -11,6 +11,8 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  renameSync,
+  rmdirSync,
   rmSync,
   readdirSync,
   realpathSync,
@@ -152,9 +154,17 @@ export class Transfer {
     this.timer.unref()
     this.update()
   }
-  private emit(action: string, payload?: unknown) {
+  private emit(action: string, payload?: unknown, edge = false) {
     this.canQueue = action === 'offer'
-    if (!this.send('file', { action, id: this.id, payload, canQueue: this.canQueue || undefined }))
+    if (
+      !this.send('file', {
+        action,
+        id: this.id,
+        payload,
+        canQueue: this.canQueue || undefined,
+        edge: edge || undefined,
+      })
+    )
       throw Error()
     this.tick()
   }
@@ -176,9 +186,9 @@ export class Transfer {
     this.mode = 'send'
     this.id = randomUUID()
   }
-  publish() {
+  publish(edge = false) {
     try {
-      this.emit('offer', this.list)
+      this.emit('offer', this.list, edge)
       return true
     } catch {
       this.cancel()
@@ -197,7 +207,7 @@ export class Transfer {
     }
   }
   // Browser drags and pasted screenshots may have bytes but no filesystem path.
-  offerPng(bytes: Uint8Array) {
+  offerPng(bytes: Uint8Array, edge = false) {
     if (this.mode) return
     try {
       if (!(bytes instanceof Uint8Array) || bytes.byteLength > 3900000) throw Error()
@@ -208,7 +218,7 @@ export class Transfer {
       this.list = [{ name: 'Span image.png', size: png.length, dir: false }]
       this.mode = 'send'
       this.id = randomUUID()
-      this.emit('offer', this.list)
+      this.emit('offer', this.list, edge)
     } catch {
       this.cancel()
       this.error()
@@ -356,13 +366,50 @@ export class Transfer {
   }
 }
 
-export type FileRow = NonNullable<ReturnType<Transfer['state']>> & { queued: boolean }
+export type FileRow = NonNullable<ReturnType<Transfer['state']>> & {
+  queued: boolean
+  saved?: boolean
+}
 
 // One wire transfer per top-level item. Only local, never-reused numbers leave
 // the main process for selection. A stale click cannot act on a reused peer ID.
 export class FileQueue {
   private rows = new Map<number, Transfer>()
   private waiting = new Set<number>()
+  private drops = new Set<number>()
+  private saved = new Set<number>()
+  private destination?: { folder: string; entries: number; bytes: number }
+  saveFailed = () => {}
+  get savingDrops() {
+    return !!this.destination
+  }
+  saveDrops(folder?: string) {
+    this.destination = folder ? { folder, entries: 0, bytes: 0 } : undefined
+    for (const key of this.drops) this.waiting.delete(key)
+    this.drops.clear()
+    this.update()
+  }
+  private saveDrop(key: number, item: Transfer) {
+    if (!this.destination || !this.drops.delete(key)) return
+    let dir: string | undefined
+    try {
+      // Commit only a complete, validated root in a fresh directory. A failed
+      // rename (including across volumes) leaves the staged copy available.
+      dir = mkdtempSync(join(this.destination.folder, 'Span drop-'))
+      const path = join(dir, basename(item.paths[0]))
+      renameSync(item.paths[0], path)
+      item.paths = [path]
+      this.saved.add(key)
+    } catch {
+      if (dir) {
+        try {
+          rmdirSync(dir)
+        } catch {}
+      }
+      this.saveDrops()
+      this.saveFailed()
+    }
+  }
   private sequence = 0
   private copy?: { keys: number[]; ticket: number }
   private send: Transfer['send']
@@ -378,6 +425,7 @@ export class FileQueue {
       ...item.state()!,
       offerNumber,
       queued: this.waiting.has(offerNumber),
+      saved: this.saved.has(offerNumber),
     }))
   }
   private fits(list: Entry[], outgoing: boolean) {
@@ -398,14 +446,18 @@ export class FileQueue {
       if (!item.mode) {
         this.rows.delete(key)
         this.waiting.delete(key)
+        this.drops.delete(key)
+        this.saved.delete(key)
         if (this.copy?.keys.includes(key)) this.copy = undefined
       }
+      if (item.mode === 'ready') this.saveDrop(key, item)
       if (!item.mode || item.mode === 'ready') this.pump()
       this.update()
     }
     this.update()
+    return key
   }
-  offer(paths: string[]) {
+  offer(paths: string[], edge = false) {
     if (!paths.length || paths.length > 256) return this.error()
     // Validate the entire batch before advertising any of it. Keep separate
     // manifests so equal basenames from different directories remain distinct.
@@ -431,10 +483,10 @@ export class FileQueue {
     }
     for (const item of batch) {
       this.track(item)
-      if (!item.publish()) break
+      if (!item.publish(edge)) break
     }
   }
-  offerPng(bytes: Uint8Array) {
+  offerPng(bytes: Uint8Array, edge = false) {
     if (
       !(bytes instanceof Uint8Array) ||
       bytes.length > 3900000 ||
@@ -443,7 +495,7 @@ export class FileQueue {
       return this.error()
     const item = new Transfer(this.send)
     item.error = () => this.error()
-    item.offerPng(bytes)
+    item.offerPng(bytes, edge)
     if (item.mode) this.track(item)
   }
   receive(data: any) {
@@ -471,7 +523,22 @@ export class FileQueue {
       ...data,
       payload: data.payload.map(({ name, size, dir }: Entry) => ({ name, size, dir })),
     })
-    this.track(item)
+    const key = this.track(item)
+    const dest = this.destination
+    if (
+      dest &&
+      data.edge === true &&
+      item.mode === 'offer' &&
+      item.list.filter((entry) => !entry.name.includes('/')).length === 1 &&
+      dest.entries + item.list.length <= 256 &&
+      dest.bytes + item.total <= LIMIT
+    ) {
+      dest.entries += item.list.length
+      dest.bytes += item.total
+      this.drops.add(key)
+      this.accept([key])
+      return false
+    }
     return true
   }
   private selection(keys: unknown) {
@@ -535,6 +602,7 @@ export class FileQueue {
     for (const item of items) item.cancel(item.mode !== 'ready')
   }
   reset() {
+    this.saveDrops()
     this.waiting.clear()
     this.copy = undefined
     for (const item of this.rows.values()) item.cancel(false)

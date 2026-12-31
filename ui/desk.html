@@ -225,6 +225,14 @@
       <h3>Files</h3>
       <label><input type="checkbox" id="fileDrag" /><span id="fileDragLabel"></span></label>
       <p>Drop on “Release to offer” to send files to Span on the other computer.</p>
+      <label
+        ><input type="checkbox" id="saveDrops" aria-describedby="saveHint" />Save incoming edge
+        drops to Downloads until disconnect</label
+      >
+      <p id="saveHint">
+        Allow this paired computer to save files without asking. Each item goes in a new Span drop
+        folder. After 256 entries or 512 MiB, further drops require approval.
+      </p>
       <p id="explorerError" role="status" hidden></p>
       <label id="explorerRow" hidden
         ><input type="checkbox" id="explorer" />Add “Send with Span” to Explorer’s Send to

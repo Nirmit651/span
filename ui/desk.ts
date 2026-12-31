@@ -157,6 +157,8 @@ function machine(id: string, mac: boolean, name: string) {
 let selectionId = -1
 function render(s: any) {
   field('fileDrag').checked = s.fileDrag !== false
+  field('saveDrops').checked = !!s.saveDrops
+  field('saveDrops').disabled = !s.online || !!s.incoming || !!s.outgoing
   label(
     'fileDragLabel',
     'Drag files to the ' + (s.online ? s.side + ' edge of the screen' : 'paired screen edge'),
@@ -708,7 +710,7 @@ for (const id of ['offerFiles', 'browse'])
     void call(id)
   }
 $('confirm').onclick = () => call('confirm', code)
-for (const id of ['control', 'drag', 'clip', 'fileDrag'])
+for (const id of ['control', 'drag', 'clip', 'fileDrag', 'saveDrops'])
   $(id).onchange = () => call(id, field(id).checked)
 $('explorer').onchange = () => call('explorer', field('explorer').checked)
 $('moveAsideOnDrop').onchange = () => {

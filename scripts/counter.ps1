@@ -51,7 +51,6 @@ if ($CheckParking) {
   $helper = [System.Diagnostics.Process]::new()
   $helper.StartInfo.FileName = (Resolve-Path "$PSScriptRoot/../dist/input.exe").Path
   $helper.StartInfo.UseShellExecute = $false
-  $helper.StartInfo.Arguments = '--test-counter'
   $helper.StartInfo.RedirectStandardInput = $true
   $helper.StartInfo.RedirectStandardOutput = $true
   $helper.StartInfo.CreateNoWindow = $true
@@ -90,7 +89,6 @@ if ($CheckParking) {
     $x = ($middle.X - $form.Left) / $form.Width
     $y = ($middle.Y - $form.Top) / $form.Height
     $point = [string]::Format([Globalization.CultureInfo]::InvariantCulture, '{0:F5} {1:F5} 0', $x, $y)
-    Write-Output "Counter $($form.Bounds), button $middle at $point"
     $pipe = $helper.StandardInput
     $pipe.WriteLine("target $($form.Handle.ToInt64()) 0 0 0 0")
     $chooser = [System.Windows.Forms.Form]::new()

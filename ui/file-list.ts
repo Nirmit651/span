@@ -135,7 +135,12 @@ export function renderFiles(next: FileRow[]) {
     const { info, clear, bar } = views.get(key)!
     const action = r.queued
       ? 'Queued'
-      : { offer: 'Offered', ready: 'Ready', receive: 'Receiving', send: 'Sending' }[r.mode]
+      : {
+          offer: 'Offered',
+          ready: r.saved ? 'In Downloads' : 'Ready',
+          receive: 'Receiving',
+          send: 'Sending',
+        }[r.mode]
     const size =
       r.total >= 1048576
         ? (r.total / 1048576).toFixed(1) + ' MiB'

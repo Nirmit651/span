@@ -279,6 +279,7 @@ async function workspace() {
       control: control.allow,
       drag: control.shareDrag,
       fileDrag: link.online ? control.fileDrag : saved.fileDrag !== false,
+      saveDrops: files.savingDrops,
       directDrag: control.directDrag,
       clip: localClip,
 
@@ -370,6 +371,10 @@ async function workspace() {
     warning(
       'Transfer failed. Check for changed files, unsupported names, disk space and the 512 MiB / 256 entry limits. Retry by dropping again.',
     )
+  files.saveFailed = () =>
+    warning(
+      'Could not save to Downloads. Automatic saving stopped. Drag the ready item out of Span to keep it.',
+    )
   let clipboardPeer: typeof link.peer
   files.mark = (ticket) => control.write('markfiles ' + ticket)
   files.clipboard = (paths, ticket) => {
@@ -414,6 +419,7 @@ async function workspace() {
     dragCue = undefined
   }
   function panic() {
+    files.saveDrops()
     disableEdgeFiles()
     closeCue()
     shareGeneration++
@@ -672,7 +678,7 @@ async function workspace() {
     if (sender !== wc) {
       if (!landing?.accepts(sender) || !control.fileDrag) return
       control.dropZone()
-      if (png instanceof Uint8Array) return files.offerPng(png)
+      if (png instanceof Uint8Array) return files.offerPng(png, true)
     }
     if (
       !Array.isArray(paths) ||
@@ -683,7 +689,7 @@ async function workspace() {
       return warning(
         'Drop up to 256 files or folders, or one embedded PNG up to 3.9 MB. Save other web images first.',
       )
-    files.offer(paths)
+    files.offer(paths, sender !== wc)
   })
   ipcMain.handle('call', async ({ sender }, op, data) => {
     if (sender !== wc) return
@@ -765,6 +771,11 @@ async function workspace() {
     }
     if (op === 'fixture') panel('fixture', { width: 800, height: 540 })
     if (link.online) {
+      if (op === 'saveDrops' && typeof data === 'boolean') {
+        if (!data) files.saveDrops()
+        else if (desk.isFocused() && !control.receiving && !control.portal && !files.savingDrops)
+          files.saveDrops(app.getPath('downloads'))
+      }
       if (op === 'pick' && !canShare()) return []
       if (op === 'sendLink') {
         const url = webAddress(data)

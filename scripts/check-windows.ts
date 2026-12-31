@@ -330,21 +330,27 @@ function testTones(senders: ReturnType<typeof peer>) {
     input.wc.send('update', 'appSound', { version: ++input.version, enabled, tab: true })
   }
   inputs.forEach((_, i) => toggle(i, true))
-  let next = performance.now()
-  const started = next
-  let previous = next
-  const timing = { sent: 0, maxGapMs: 0, elapsedMs: 0 }
+  const started = performance.now()
+  let previous = started
+  const timing = { sent: 0, skipped: 0, maxGapMs: 0, elapsedMs: 0 }
   let timer: NodeJS.Timeout
   function feed() {
     const now = performance.now()
-    timing.sent++
     timing.maxGapMs = Math.max(timing.maxGapMs, Math.round(now - previous))
     timing.elapsedMs = Math.round(now - started)
     previous = now
-    for (const { wc, bytes, version, enabled } of inputs)
-      if (enabled && !wc.isDestroyed())
-        wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
-    next = Math.max(next + 20, performance.now() - 100)
+    // A real capture clock continues while a JS timer is late. Deliver the
+    // completed blocks in order, respecting the tab bridge's eight-packet cap.
+    const blocks = Math.floor((now - started) / 20) + 1
+    const due = blocks - timing.sent - timing.skipped
+    timing.skipped += Math.max(0, due - 8)
+    for (let n = 0; n < Math.min(8, due); n++) {
+      timing.sent++
+      for (const { wc, bytes, version, enabled } of inputs)
+        if (enabled && !wc.isDestroyed())
+          wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
+    }
+    const next = started + blocks * 20
     timer = setTimeout(feed, Math.max(0, next - performance.now()))
   }
   feed()
@@ -473,17 +479,38 @@ async function checkPairedLoad(link: Link) {
     route(p)
   }
   if (mac) {
-    for (const s of sessions)
+    for (const s of sessions) {
       await until('receiver ' + s.slot, () => Number((s.metrics as any).frames) > 5)
+      s.video!.wc.send('update', 'verifyPattern')
+    }
+    const positions = sessions.map(() => new Set<number>())
+    await until('five moving patterns', () =>
+      sessions.every((s, i) => {
+        const x = (s.metrics as { pattern?: number }).pattern
+        if (x !== undefined && x >= 0) positions[i].add(x)
+        return positions[i].size > 1
+      }),
+    )
     await checkLoad([], sessions, link)
     assert.ok(link.send('testEnd'))
     await until('shutdown acknowledgement', () => ack)
     return
   }
   for (const s of sessions) {
-    const w = panel('fixture', { width: 960, height: 540 })
-    w.webContents.setFrameRate(24)
-    await until('fixture loaded', () => !w.webContents.isLoading())
+    // Ordinary hidden WebFrames avoid an offscreen bitmap readback of every
+    // full HD paint in the main process while it also services audio IPC.
+    const w = new BrowserWindow({
+      show: false,
+      focusable: false,
+      width: 960,
+      height: 540,
+      webPreferences: {
+        preload: join(__dirname, 'preload.cjs'),
+        sandbox: true,
+        backgroundThrottling: false,
+      },
+    })
+    await w.loadFile(join(__dirname, 'fixture.html'))
     s.share(w.webContents.mainFrame, {})
     await until('sender ' + s.slot, () => Number((s.metrics as any).frames) > 5)
   }

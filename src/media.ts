@@ -150,8 +150,8 @@ export function mediaPanel(
   let frameRate = 60
   let pendingRate: NodeJS.Timeout | undefined
   const setFrameRate = (rate: number) => {
-    if (!sender || rate === frameRate || wc.isDestroyed()) return
-    const delay = recoveryDelay(slot, frameRate, rate)
+    if (rate === frameRate || wc.isDestroyed()) return
+    const delay = sender ? recoveryDelay(slot, frameRate, rate) : 0
     frameRate = rate
     if (!ready) return
     clearTimeout(pendingRate)

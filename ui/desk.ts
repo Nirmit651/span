@@ -695,6 +695,7 @@ listen((op, s) => {
               : '') +
             (s.videoBufferMs !== undefined ? ' · ' + s.videoBufferMs + ' ms video buffer' : '') +
             (s.audioBufferMs !== undefined ? ' · ' + s.audioBufferMs + ' ms audio buffer' : '') +
+            (s.playoutTargetMs ? ' · ' + s.playoutTargetMs + ' ms playback target' : '') +
             (s.audioConcealments !== undefined
               ? ' · ' + s.audioConcealments + ' audio gaps concealed'
               : '') +

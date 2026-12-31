@@ -530,6 +530,8 @@ async function checkLoad(
           decodeMs: now.map((m) => m.decodeMs),
           decoder: now.map((m) => m.engine),
           bufferMs: now.map((m) => m.videoBufferMs),
+          audioBufferMs: now.map((m) => m.audioBufferMs),
+          playoutTargetMs: now.map((m) => m.playoutTargetMs),
           jitterMs: now.map((m) => m.videoJitterMs),
           videoLost: now.map((m) => m.videoLost),
           frozenMs: now.map((m) => m.frozenMs),

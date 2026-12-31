@@ -71,3 +71,37 @@ export function playoutTimes() {
     }
   }
 }
+
+// One sample per second. Give moving, view-only streams time to absorb Wi-Fi
+// bursts. Never ask WebRTC to hold extra frames during interactive control.
+export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
+  let target = 0,
+    noisy = 0,
+    quiet = 0
+  function apply(ms: number) {
+    if (target === ms) return
+    target = ms
+    for (const receiver of pc.getReceivers()) {
+      if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = ms || null
+    }
+  }
+  function reset() {
+    noisy = quiet = 0
+    apply(0)
+  }
+  return {
+    reset,
+    sample(fps: number, jitter: number) {
+      if (fps >= 8 && jitter >= 12) {
+        noisy++
+        quiet = 0
+      } else {
+        noisy = 0
+        if (++quiet >= 15) reset()
+      }
+      // Ramp the audio and picture together instead of pausing to fill at once.
+      if (noisy >= 2 || target) apply(Math.min(500, target + 50))
+      return target
+    },
+  }
+}

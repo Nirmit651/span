@@ -5,7 +5,7 @@ import {
   captureSizing,
   startupScale,
 } from './capture.ts'
-import { playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
+import { playoutReserve, playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
@@ -41,8 +41,12 @@ let granted = false,
   blocked = false
 let message = 'Connecting…'
 const access = document.getElementById('access')!
+const reserve = playoutReserve(pc)
+const canBuffer = () =>
+  !sender && frameRate < 60 && pictureReady && !granted && !desktopControl && !recovery.waiting
 function updateViewer() {
   const waiting = recovery.waiting
+  if (!canBuffer()) reserve.reset()
   controlEnabled = pictureReady && granted && !waiting && !hiddenSource && !desktopControl
   if (!controlEnabled) {
     pressedPointer = undefined
@@ -405,9 +409,10 @@ listen(async (op, data) => {
       })
     if (op === 'start') await start(data)
     if (op === 'videoRate') {
-      sizing.change(frameRate, data)
+      if (sender) sizing.change(frameRate, data)
       frameRate = data
-      void updateRate()
+      if (sender) void updateRate()
+      else if (!canBuffer()) reserve.reset()
     }
     if (op === 'signal') {
       await pc.setRemoteDescription(data)
@@ -521,6 +526,8 @@ setInterval(async () => {
         metric.frozenMs = Math.round(1000 * r.totalFreezesDuration)
     }
   })
+  if (canBuffer())
+    metric.playoutTargetMs = reserve.sample(Number(metric.fps), Number(metric.videoJitterMs))
   send('metrics', metric)
 }, 1000)
 function input(a: Action) {

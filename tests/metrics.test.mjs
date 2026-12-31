@@ -1,7 +1,32 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
+import { playoutReserve, playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
+
+test('only sustained jitter during motion builds a bounded, reversible audio and video reserve', () => {
+  const audio = { jitterBufferTarget: null }
+  const video = { jitterBufferTarget: null }
+  const older = {}
+  const reserve = playoutReserve({ getReceivers: () => [audio, video, older] })
+  for (let i = 0; i < 20; i++) assert.equal(reserve.sample(1, 50), 0)
+  assert.equal(reserve.sample(24, 23), 0)
+  assert.equal(reserve.sample(24, 2), 0)
+  assert.equal(reserve.sample(24, 21), 0)
+  assert.equal(reserve.sample(24, 20), 50)
+  for (let i = 0; i < 15; i++) reserve.sample(15, 15)
+  assert.equal(audio.jitterBufferTarget, 500)
+  assert.equal(video.jitterBufferTarget, 500)
+  assert.deepEqual(older, {})
+  for (let i = 0; i < 14; i++) assert.equal(reserve.sample(24, 1), 500)
+  assert.equal(reserve.sample(24, 1), 0)
+  assert.equal(video.jitterBufferTarget, null)
+  reserve.sample(24, 23)
+  reserve.sample(24, 31)
+  reserve.reset()
+  assert.equal(audio.jitterBufferTarget, null)
+  assert.equal(video.jitterBufferTarget, null)
+  assert.equal(reserve.sample(24, 15), 0)
+})
 
 test('stripe motion survives clipped 10-bit colors and ignores solid frames and noise', () => {
   const row = (x, width, background, stripe) => {

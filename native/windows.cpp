@@ -31,6 +31,7 @@ struct Parking : WindowIdentity {
 // A covered primary press stays on the client-message path through release,
 // even if focus or the covering window changes during the gesture.
 bool clientGesture=false;
+bool testCounter=false;
 
 // A minimized window can disappear from Electron's picker without closing.
 const char* sourceState(){
@@ -262,6 +263,11 @@ bool clientMouse(Pixel p,const std::string& op,int a,int b){
     }
     if(GetAncestor(w,GA_ROOT)!=handle()||local.x>32767||local.y>32767)return false;
     const LPARAM xy=MAKELPARAM(local.x,local.y);
+    if(testCounter&&op=="down"){
+        wchar_t name[256]={};
+        GetClassNameW(w,name,256);
+        std::wcerr<<L"Counter client hit "<<name<<L" "<<local.x<<L","<<local.y<<std::endl;
+    }
     if(op=="wheel"){
         if(p.x < -32768||p.x>32767||p.y < -32768||p.y>32767)return false;
         return PostMessageW(w,b?WM_MOUSEWHEEL:WM_MOUSEHWHEEL,MAKEWPARAM(0,b?-b:a),MAKELPARAM(p.x,p.y));
@@ -302,8 +308,11 @@ bool clientMouse(Pixel p,const std::string& op,int a,int b){
         std::wstring cls=name;
         if(cls==L"Button"||cls.starts_with(L"WindowsForms10.BUTTON.")){
             const auto style=GetWindowLongPtrW(w,GWL_STYLE)&BS_TYPEMASK;
-            if(style==BS_PUSHBUTTON||style==BS_DEFPUSHBUTTON||style==BS_OWNERDRAW)
-                return invokeButton(w);
+            if(style==BS_PUSHBUTTON||style==BS_DEFPUSHBUTTON||style==BS_OWNERDRAW){
+                const bool invoked=invokeButton(w);
+                if(testCounter)std::cerr<<"Counter button invoked "<<invoked<<std::endl;
+                return invoked;
+            }
         }
     }
     const UINT downs[]={WM_LBUTTONDOWN,WM_MBUTTONDOWN,WM_RBUTTONDOWN};
@@ -324,8 +333,10 @@ bool allowed(Pixel p,bool key){
     if(key)return GetForegroundWindow()==handle();
     return clientGesture||parked.valid()||GetAncestor(WindowFromPoint({p.x,p.y}),GA_ROOT)==handle();
 }
-bool prepareClick(Box,Pixel p){
+bool prepareClick(Box box,Pixel p){
     if(!selected.valid()||!IsWindowEnabled(handle())||std::strcmp(sourceState(),"visible"))return false;
+    if(testCounter)std::cerr<<"Counter bounds "<<box.x<<","<<box.y<<","<<box.w<<","<<box.h
+        <<" covered "<<!allowed(p,false)<<" point "<<p.x<<","<<p.y<<std::endl;
     if(!parked.window&&allowed(p,false))return true;
     // Windows can decline activation. Never send a global click to the cover.
     // Keyboard events still require the exact foreground HWND.
@@ -444,6 +455,7 @@ int main(int argc,char** argv){
     }
 #endif
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    testCounter=argc==2&&std::string(argv[1])=="--test-counter";
     if(argc==2&&std::string(argv[1])=="--temporary")return playbackDisplay::run(false);
     if(argc==2&&std::string(argv[1])=="--display-status")return playbackDisplay::run(true);
     const HRESULT ole=OleInitialize(nullptr);

@@ -356,7 +356,7 @@ export class Link {
       rate = 0,
       stamp = Date.now(),
       volume = 0
-    s.on('data', (bytes: Buffer) => {
+    const receive = (bytes: Buffer) => {
       try {
         if (Date.now() - stamp >= 1000) {
           stamp = Date.now()
@@ -389,7 +389,10 @@ export class Link {
       } catch {
         s.destroy()
       }
-    })
+    }
+    // Only pairFixture uses port zero. duplexPair can otherwise deliver a
+    // request inside write() and reenter TLS while a large reply is pending.
+    s.on('data', port ? receive : (bytes: Buffer) => queueMicrotask(() => receive(bytes)))
     this.write({ op: 'hello', data: this.mac, build: this.build, duplex: true })
     if (expected && port) this.lastDial = { peer: this.peer, port }
     else this.lastDial = undefined

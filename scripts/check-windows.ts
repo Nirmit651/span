@@ -1017,7 +1017,9 @@ app
     // ICE candidates can omit loopback. Both UDP endpoints use this host's own IP.
     a.peer!.ip = b.peer!.ip = ip
     if (checkDrops && !duplex) {
-      await Promise.all([checkEdgeFiles(a), checkEdgeFiles(b)])
+      // A second batch exercises immediate delivery on an already active connection.
+      for (let round = 0; round < 2; round++)
+        await Promise.all([checkEdgeFiles(a), checkEdgeFiles(b)])
       a.close()
       b.close()
       return app.exit(0)

@@ -203,6 +203,19 @@ test('media fixtures pair over a private stream with mutual pins and no LAN peer
   a.onData = (p) => (received = p.data)
   b.send('data', 7)
   await until(() => received === 7)
+  // Base64 lengths of a 150000-byte file split at 128 KiB.
+  const requests = [],
+    replies = []
+  a.onData = (p) => replies.push(p.data.length)
+  b.onData = (p) => {
+    requests.push(p.data)
+    b.send('chunk', 'a'.repeat(p.data))
+  }
+  assert.ok(a.send('next', 174764))
+  assert.ok(a.send('next', 25240))
+  assert.deepEqual(requests, [], 'fixture delivered a request inside send')
+  await until(() => replies.length === 2)
+  assert.deepEqual(replies, [174764, 25240])
 })
 test('real TLS peers gate payloads, persist pins, reconnect, refuse impersonation', async (t) => {
   const [a, b, c] = await Promise.all([1, 2, 3].map(async () => new Link(await identity(), true)))

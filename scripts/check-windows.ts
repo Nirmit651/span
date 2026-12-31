@@ -756,7 +756,8 @@ async function checkWindowsPlacement(
   const ids = screen.getAllDisplays().map((d) => d.id)
   const primary = screen.getPrimaryDisplay().id
   async function placement() {
-    await until('automatic placement', () => sender.control.parked && !!viewer.video)
+    await until('opening viewer for placement', () => !!viewer.video)
+    await until('automatic placement', () => sender.control.parked)
     // Windows can attach the display before the new viewer installs its
     // IPC listener. Wait for a real frame before enabling the motion probe.
     await until(
@@ -881,6 +882,27 @@ async function checkWindowsPlacement(
       if (original && corner)
         assert.ok(Math.abs(original.getBounds().x - corner.x) <= 1, 'Corner drifted')
       if (round === 2 && browser) {
+        if (!virtual) {
+          // The surface at the corner need not be the foreground window.
+          const overlay = new BrowserWindow({
+            x: area.x + area.width - 160,
+            y: area.y + area.height - 100,
+            width: 160,
+            height: 100,
+            frame: false,
+            show: false,
+            focusable: false,
+            backgroundColor: '#143832',
+          })
+          try {
+            overlay.setAlwaysOnTop(true, 'pop-up-menu')
+            overlay.showInactive()
+            await motion('behind a separate full-screen overlay')
+            assert.ok(overlay.isVisible() && overlay.isAlwaysOnTop() && cover.isFocused())
+          } finally {
+            overlay.destroy()
+          }
+        }
         await Promise.all([
           browser.minimize(id),
           until('browser minimize', () => sender.snapshot().sourceHidden),

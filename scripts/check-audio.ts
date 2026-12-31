@@ -7,6 +7,8 @@ import { tabBridge } from '../src/tab-audio.ts'
 import { appTrack } from '../ui/app-audio.ts'
 
 const rounds = process.argv.includes('--soak') ? 75 : 4
+const audioClock =
+  process.argv.includes('--audio-clock') && process.argv.includes('--capture-burst')
 if (process.platform === 'darwin') app.setActivationPolicy('prohibited')
 app
   .whenReady()
@@ -33,6 +35,14 @@ app
     const reader = new MediaStreamTrackProcessor({track:pipe.track,maxBufferSize:32}).readable.getReader()
     const stats=window.stats={writes:0, rejected:0, samples:0, gaps:0, silentMs:0, jumps:0, maxArrivalMs:0, drains:0}
     let at,previous=0,zero=0,started=false
+    let wake
+    window.framesRead=0
+    window.waitForAudio=target=>new Promise(resolve=>{
+      wake=()=>{
+        if (window.framesRead>=target) { wake=undefined; resolve() }
+      }
+      wake()
+    })
     window.span.listen((op,bytes)=>{
       if (op!=='testPCM') return
       if (pipe.write(bytes)===undefined) stats.rejected++
@@ -43,6 +53,8 @@ app
       for(;;) {
         const {done,value}=await reader.read()
         if (done) return
+        window.framesRead+=value.numberOfFrames
+        wake?.()
         stats.drains=pipe.drains
         const now=performance.now()
         if (at) stats.maxArrivalMs=Math.max(stats.maxArrivalMs,Math.round(now-at))
@@ -197,6 +209,9 @@ app
         true,
       )
     }
+    // Some hosted Macs render only half a second of audio per wall second.
+    // Drive the generated capture clock from actual output frames on those runners.
+    const origin = audioClock ? await sender.executeJavaScript('window.framesRead') : 0
     const clock = performance.now()
     let output
     for (let i = 0; i < rounds; i++) {
@@ -206,8 +221,12 @@ app
         for (let n = 400 * i + 1; n <= 400 * (i + 1); n++) {
           if (n > 400 && n % 40 >= 34) continue
           // A zero-delay timer can still cost a full Windows timer tick.
-          const delay = clock + n * 10 - performance.now()
-          if (delay > 0) await wait(delay)
+          if (audioClock)
+            await sender.executeJavaScript('window.waitForAudio(' + (origin + n * 480) + ')')
+          else {
+            const delay = clock + n * 10 - performance.now()
+            if (delay > 0) await wait(delay)
+          }
           await panel.executeJavaScript('deliver(' + n + ')')
         }
         if (i === rounds - 1) await wait(40)
@@ -245,4 +264,4 @@ app
     console.error(e)
     app.exit(1)
   })
-setTimeout(() => app.exit(2), rounds * 4000 + 20000)
+setTimeout(() => app.exit(2), rounds * (audioClock ? 16000 : 4000) + 20000)

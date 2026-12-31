@@ -136,20 +136,23 @@ bool maintainPlacement(bool returning=false){
     if(!buttons.empty()||GetAsyncKeyState(VK_LBUTTON)<0)return true;
     POINT sample={r.left+MulDiv(12,GetDpiForWindow(w),96),r.top+MulDiv(9,GetDpiForWindow(w),96)};
     HWND above=GetAncestor(WindowFromPoint(sample),GA_ROOT);
-    if(above==w)parked.cover=nullptr;
+    HWND foreground=GetForegroundWindow();
+    RECT bounds;
+    // A full-screen app can have a separate, nonactivating surface above it.
+    // Bound retries by the focused window, even if the surface changes.
+    bool covered=above&&above!=w&&foreground&&foreground!=w&&
+        (above==foreground||(topmost(foreground)&&GetWindowRect(foreground,&bounds)&&
+                             PtInRect(&bounds,sample)));
+    if(parked.cover!=foreground)parked.cover=nullptr;
     bool promote=!topmost(w);
-    // A fullscreen transition can reorder the same foreground HWND after
-    // our asynchronous move. Retry once, without fighting it indefinitely.
-    bool covered=above&&above!=w&&above==GetForegroundWindow();
-    if((promote||(covered&&(above!=parked.cover||!parked.retried)))&&
+    if((promote||(covered&&(!parked.cover||!parked.retried)))&&
        !std::strcmp(sourceState(),"visible")){
         // Chromium tracks location changes but can miss a pure Z-order change.
         // Alternate by one pixel, with no drift and no change to foreground focus.
         LONG x=parked.anchor-(r.left==parked.anchor?1:0);
-        // HWND_TOPMOST assigns the band. HWND_TOP reorders within that band.
-        if(SetWindowPos(w,promote?HWND_TOPMOST:HWND_TOP,x,r.top,0,0,passiveMove)){
-            parked.retried=above==parked.cover;
-            parked.cover=above;
+        if(SetWindowPos(w,HWND_TOPMOST,x,r.top,0,0,passiveMove)){
+            parked.retried=parked.cover!=nullptr;
+            parked.cover=covered?foreground:nullptr;
             parked.promoted|=promote;
             OffsetRect(&parked.corner,x-r.left,0);
         }

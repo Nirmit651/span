@@ -45,7 +45,7 @@ class PCM extends AudioWorkletProcessor {
 
   reset(wait = this.tab ? tabReserve : reserve) {
     this.limit = this.tab ? capacity : packet * 8
-    this.end = this.position = this.count = this.played = 0
+    this.end = this.position = this.count = this.played = this.idle = 0
     this.low = capacity
     this.high = 0
     this.rate = 1
@@ -54,7 +54,12 @@ class PCM extends AudioWorkletProcessor {
 
   process(_, [[left, right]]) {
     // Empty output is silence. Keep the RTP clock running across quiet intervals.
-    if (!this.end) return true
+    if (!this.end) {
+      // A short app tail can play immediately. After a full queue of silence,
+      // leave room for the next two capture packets to arrive together.
+      if (this.wait < 48 * 32 && (this.idle += left.length) >= this.limit) this.wait = 48 * 32
+      return true
+    }
     const start = Math.min(this.wait, left.length)
     this.wait -= start
     for (let i = start; i < left.length; i++) {

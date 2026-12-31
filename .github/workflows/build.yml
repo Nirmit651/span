@@ -101,7 +101,7 @@ jobs:
         run: npm run av -- --pcm-test --background
         timeout-minutes: 2
       - name: Check 44.1 kHz tab audio when the browser delivers samples in bursts
-        run: npm run check:audio -- --capture-burst --44100
+        run: npm run check:audio -- --capture-burst --44100 ${{ runner.os == 'macOS' && '--audio-clock' || '' }}
         timeout-minutes: 2
       - name: Verify video pause and fresh-frame recovery without an audio track
         run: npm run av -- --video-only --background --resume-test

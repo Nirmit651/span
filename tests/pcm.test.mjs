@@ -132,6 +132,25 @@ test('a stop flushes pending sound and a single packet plays and fades to silenc
   assert.ok(Array.from({ length: 5 }, () => render()[0].some(Boolean)).some(Boolean))
 })
 
+test('app sound resumes after silence without splitting a delayed second packet', () => {
+  const { send, render, events } = graph()
+  send(tones[0])
+  for (let i = 0; i < 200; i++) render()
+  assert.deepEqual(events, ['drained'])
+  // Resume with 20 ms of sound. The next two packets arrive together at 40 ms.
+  send(tones[0])
+  for (let i = 0; i < 15; i++) render()
+  assert.deepEqual(events, ['drained'])
+  send(tones[1])
+  send(tones[0])
+  for (let i = 0; i < 16; i++) {
+    const [l, r] = render()
+    assert.ok(l.every((v, i) => v * v + r[i] * r[i] > 0.23))
+  }
+  for (let i = 0; i < 8; i++) render()
+  assert.deepEqual(events, ['drained', 'drained'])
+})
+
 test('overflow preserves the playable tail instead of discarding the queue', () => {
   const { send, render } = graph()
   for (let i = 1; i <= 9; i++) send(new Int16Array(1920).fill(1000 * i))

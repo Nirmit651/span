@@ -5,6 +5,7 @@ import { setTimeout as wait } from 'node:timers/promises'
 import { AudioPackets } from '../src/audio.ts'
 import { tabBridge } from '../src/tab-audio.ts'
 import { appTrack } from '../ui/app-audio.ts'
+import { dueCaptureBlocks } from './capture-clock.ts'
 
 const rounds = process.argv.includes('--soak') ? 75 : 4
 const audioClock =
@@ -35,16 +36,19 @@ app
     const reader = new MediaStreamTrackProcessor({track:pipe.track,maxBufferSize:32}).readable.getReader()
     const stats=window.stats={writes:0, rejected:0, samples:0, gaps:0, silentMs:0, jumps:0, maxArrivalMs:0, drains:0}
     let at,previous=0,zero=0,started=false
-    let wake
+    let wake, previousWrite
     window.framesRead=0
     window.waitForAudio=target=>new Promise(resolve=>{
       wake=()=>{
-        if (window.framesRead>=target) { wake=undefined; resolve() }
+        if (window.framesRead>=target) { wake=undefined; resolve(window.framesRead) }
       }
       wake()
     })
     window.span.listen((op,bytes)=>{
       if (op!=='testPCM') return
+      if (previousWrite!==undefined)
+        stats.maxWriteGapMs=Math.max(stats.maxWriteGapMs||0,(window.framesRead-previousWrite)/48)
+      previousWrite=window.framesRead
       if (pipe.write(bytes)===undefined) stats.rejected++
       stats.writes++
       window.span.send('testAck')
@@ -216,14 +220,17 @@ app
     let output
     for (let i = 0; i < rounds; i++) {
       if (uneven) {
-        // Deliver 10 ms capture blocks in order. After warm-up delay six of
-        // them together every 400 ms, upstream of any Web Audio processing.
-        for (let n = 400 * i + 1; n <= 400 * (i + 1); n++) {
-          if (n > 400 && n % 40 >= 34) continue
-          // A zero-delay timer can still cost a full Windows timer tick.
-          if (audioClock)
-            await sender.executeJavaScript('window.waitForAudio(' + (origin + n * 480) + ')')
-          else {
+        const end = 400 * (i + 1)
+        for (let n = 400 * i + 1; n <= end; n++) {
+          if (dueCaptureBlocks(n) < n) continue
+          if (audioClock) {
+            const frames = await sender.executeJavaScript(
+              'window.waitForAudio(' + (origin + n * 480) + ')',
+            )
+            // One renderer trip for all overdue blocks. deliver() still writes each in order.
+            n = dueCaptureBlocks(Math.min(end, Math.floor((frames - origin) / 480)))
+          } else {
+            // A zero-delay timer can still cost a full Windows timer tick.
             const delay = clock + n * 10 - performance.now()
             if (delay > 0) await wait(delay)
           }

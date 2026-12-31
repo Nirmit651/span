@@ -3,6 +3,20 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { tab44100 } from '../ui/tab-44100.ts'
+import { dueCaptureBlocks } from '../scripts/capture-clock.ts'
+
+test('a late synthetic clock catches up without sending withheld blocks early', () => {
+  const ticks = [374, 399, 400, 433, 434, 437, 439, 440, 442, 479, 481, 1599, 1600]
+  assert.deepEqual(
+    ticks.map(dueCaptureBlocks),
+    [374, 399, 400, 433, 433, 433, 433, 440, 442, 473, 481, 1593, 1600],
+  )
+  let last = 0
+  for (let n = 1; n <= 1600; n++) {
+    if (n <= 400 || n % 40 < 34) last = n
+    assert.equal(dueCaptureBlocks(n), last)
+  }
+})
 
 test('44.1 kHz tab conversion preserves both channels and phase across 20 ms boundaries', () => {
   const samples = new Int16Array(1920)

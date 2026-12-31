@@ -961,19 +961,29 @@ async function workspace() {
     if (!quitting && !helperFailed()) link.unlock()
   })
   powerMonitor.on('lock-screen', () => link.lock())
+  let draining = false
   app.on('before-quit', (event) => {
-    if (pending) {
-      event.preventDefault()
-      if (!quitting) void pending.then(() => app.quit())
-    }
+    if (draining) return event.preventDefault()
     if (quitting) return
     quitting = true
+    const closed = playback()?.whenClosed()
     link.close()
     files.reset()
-    for (const s of sessions) s.control.stop()
-    control.stop()
+    for (const s of sessions) s.control.playback.stop()
     globalShortcut.unregisterAll()
     tray.destroy()
+    const stopHelpers = () => {
+      for (const s of sessions) s.control.stop()
+      control.stop()
+    }
+    if (!pending && !closed) return stopHelpers()
+    event.preventDefault()
+    draining = true
+    void Promise.all([pending, closed]).then(() => {
+      stopHelpers()
+      draining = false
+      app.quit()
+    })
   })
   wc.on('render-process-gone', () => app.quit())
   await link.start()

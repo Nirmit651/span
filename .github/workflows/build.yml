@@ -61,6 +61,9 @@ jobs:
       - name: Check receiving a file by dragging the offer
         run: npm run drag -- --check-receive
         timeout-minutes: 1
+      - name: Verify edge delivery with duplicate names and nested files over TLS
+        run: npm run check:windows -- --edge-files
+        timeout-minutes: 2
       - name: Stream five test windows, crash one viewer and verify independent recovery
         run: npm run check:windows -- --crash-viewer
         timeout-minutes: 2

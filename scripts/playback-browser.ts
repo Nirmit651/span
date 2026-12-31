@@ -1,12 +1,13 @@
 import { browserPath, panelArgs } from '../src/tab-audio.ts'
-import { spawn, execFileSync } from 'node:child_process'
+import { spawn, execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
-export function windowsTestBrowser(name: string) {
+export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
   const executable = browserPath(name)
   if (!executable) throw Error('Test browser unavailable: ' + name)
   const dir = mkdtempSync(join(tmpdir(), 'span-video-'))
@@ -19,6 +20,7 @@ export function windowsTestBrowser(name: string) {
       '--user-data-dir=' + dir,
       '--no-first-run',
       '--no-default-browser-check',
+      '--window-position=' + (area.x + 55) + ',' + (area.y + 55),
       '--window-size=760,500',
       url.href,
     ],
@@ -36,7 +38,9 @@ export function windowsTestBrowser(name: string) {
     minimize(id: number) {
       if (!Number.isSafeInteger(id) || !child.pid || child.exitCode !== null)
         throw Error('Invalid test window')
-      execFileSync(
+      // PowerShell startup may be slow on a fresh Windows runner. Never
+      // block the main process that must observe the minimize and recover.
+      return promisify(execFile)(
         'powershell.exe',
         [
           '-NoProfile',
@@ -60,7 +64,7 @@ export function windowsTestBrowser(name: string) {
         throw 'Windows did not minimize the disposable browser'
       `,
         ],
-        { windowsHide: true, timeout: 6000 },
+        { windowsHide: true, timeout: 15000 },
       )
     },
     async stop() {

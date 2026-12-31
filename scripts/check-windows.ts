@@ -5,7 +5,17 @@ import { windowsTestBrowser } from './playback-browser.ts'
 import assert from 'node:assert/strict'
 import { app, BrowserWindow, ipcMain, powerMonitor, screen, shell } from 'electron'
 import { join } from 'node:path'
-import { mkdtempSync, existsSync, mkdirSync, writeFileSync, rmSync, realpathSync } from 'node:fs'
+import {
+  mkdtempSync,
+  existsSync,
+  mkdirSync,
+  writeFileSync,
+  rmSync,
+  realpathSync,
+  readFileSync,
+  readdirSync,
+} from 'node:fs'
+import { FileQueue } from '../src/files.ts'
 import { claimInstance, watchExplorer, explorerShortcut } from '../src/shortcut.ts'
 import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
@@ -25,6 +35,7 @@ import {
 const duplex = process.argv.includes('--duplex')
 const soak = duplex || process.argv.includes('--soak')
 const pairedLoad = process.argv.includes('--paired-load')
+const checkDrops = process.argv.includes('--edge-files')
 // The fixture uses its own single-instance lock, separate from a running Span.
 if (process.platform === 'win32') {
   const profile = join(__dirname, 'sendto-test-profile')
@@ -520,8 +531,56 @@ async function checkLoad(
     local?.stop()
   }
 }
-// Use the ordinary test fingerprint exchange and reserved test ports. Only
-// generated frames and muted audio are accessible to these disposable peers.
+// Use only test-generated files and a private stand-in for Downloads.
+async function checkEdgeFiles(link: Link) {
+  const root = realpathSync(mkdtempSync(join(app.getPath('temp'), 'span-edge-')))
+  const downloads = join(root, 'Downloads')
+  const folder = join(root, 'folder')
+  const file = join(root, 'same.bin')
+  const other = join(folder, 'same.bin')
+  const queue = new FileQueue((op, data) => link.send(op, data))
+  const route = link.onData
+  let ready = false
+  link.onData = (packet) => {
+    if (packet.op === 'testDropReady') ready = true
+    else if (packet.op === 'file') queue.receive(packet.data)
+    else route(packet)
+  }
+  try {
+    mkdirSync(downloads)
+    mkdirSync(folder)
+    writeFileSync(file, Buffer.alloc(150000, link.mac ? 1 : 2))
+    writeFileSync(other, Buffer.alloc(170000, link.mac ? 3 : 4))
+    queue.offer([file], true)
+    const offer = () => queue.state().find((r) => r.mode === 'offer')
+    await until('edge file awaiting consent', () => !!offer())
+    queue.cancel([offer()!.offerNumber])
+    assert.deepEqual(readdirSync(downloads), [])
+    queue.saveDrops(downloads)
+    assert.ok(link.send('testDropReady'))
+    await until('peer enabled test drops', () => ready)
+    queue.offer([file, folder, other], true)
+    await until('three complete edge drops', () => {
+      const rows = queue.state()
+      return rows.length === 3 && rows.every((r) => r.saved)
+    })
+    const paths = queue.paths(queue.state().map((r) => r.offerNumber))!
+    assert.equal(new Set(paths).size, 3)
+    assert.equal(readdirSync(downloads).length, 3)
+    queue.reset()
+    assert.equal(queue.savingDrops, false)
+    assert.deepEqual(readFileSync(paths[0]), Buffer.alloc(150000, link.mac ? 2 : 1))
+    const expected = Buffer.alloc(170000, link.mac ? 4 : 3)
+    assert.deepEqual(readFileSync(join(paths[1], 'same.bin')), expected)
+    assert.deepEqual(readFileSync(paths[2]), expected)
+    console.log('Verified cancellation, duplicate file names, nested bytes and consent reset')
+  } finally {
+    link.onData = route
+    queue.reset()
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+// Use the ordinary test fingerprint exchange and reserved test ports.
 async function checkPairedLoad(link: Link) {
   assert.equal(link.windowLimit, 5, 'Both machines need capacity for five streams')
   assert.equal(link.peer?.mac, !link.mac)
@@ -546,6 +605,7 @@ async function checkPairedLoad(link: Link) {
       )
     route(p)
   }
+  if (checkDrops) await checkEdgeFiles(link)
   for (const s of senders) {
     // Ordinary hidden WebFrames avoid an offscreen bitmap readback of every
     // full HD paint in the main process while it also services audio IPC.
@@ -648,8 +708,8 @@ async function checkViewerRelease(wc: Electron.WebContents) {
   }
 }
 async function checkWindowsPlacement(
-  sender: ReturnType<typeof windowSession>,
-  viewer: ReturnType<typeof windowSession>,
+  [sender, second]: ReturnType<typeof peer>,
+  [viewer, other]: ReturnType<typeof peer>,
   closing: () => void,
 ) {
   const virtual = process.argv.includes('--playback-display')
@@ -657,6 +717,12 @@ async function checkWindowsPlacement(
   const primary = screen.getPrimaryDisplay().id
   async function placement() {
     await until('automatic placement', () => sender.control.parked && !!viewer.video)
+    // Windows can attach the display before the new viewer installs its
+    // IPC listener. Wait for a real frame before enabling the motion probe.
+    await until(
+      'first decoded frames',
+      () => Number((viewer.metrics as { frames?: number }).frames) >= 5,
+    )
     if (!virtual) return
     await until('temporary display', () => screen.getAllDisplays().length === ids.length + 1)
     assert.ok(sender.control.onDisplay && sender.control.playback.phase === 'playing')
@@ -680,7 +746,7 @@ async function checkWindowsPlacement(
     .sort((a, b) => b.bounds.x + b.bounds.width - a.bounds.x - a.bounds.width)[0].workArea
   // Keep normal Chromium occlusion handling enabled on the source.
   const name = process.argv.find((arg) => arg.startsWith('--browser='))?.slice(10)
-  const browser = name ? windowsTestBrowser(name) : undefined
+  const browser = name ? windowsTestBrowser(name, area) : undefined
   const original = browser
     ? undefined
     : new BrowserWindow({ x: area.x + 18, y: area.y + 18, width: 760, height: 500 })
@@ -707,7 +773,7 @@ async function checkWindowsPlacement(
         viewer.metrics,
         original?.getBounds(),
         original?.isAlwaysOnTop(),
-        cover.isFocused(),
+        !cover.isDestroyed() && cover.isFocused(),
         await original?.webContents.executeJavaScript('document.visibilityState'),
       )
       throw error
@@ -768,8 +834,10 @@ async function checkWindowsPlacement(
       if (original && corner)
         assert.ok(Math.abs(original.getBounds().x - corner.x) <= 1, 'Corner drifted')
       if (round === 2 && browser) {
-        browser.minimize(id)
-        await until('browser minimize', () => sender.snapshot().sourceHidden)
+        await Promise.all([
+          browser.minimize(id),
+          until('browser minimize', () => sender.snapshot().sourceHidden),
+        ])
         await until('browser restored', () => !sender.snapshot().sourceHidden)
         await motion('browser after minimize under full screen')
         assert.equal(viewer.video, initial)
@@ -819,6 +887,38 @@ async function checkWindowsPlacement(
     await until('minimize noticed', () => sender.snapshot().sourceHidden)
     await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
     await motion('after automatic restore')
+    if (virtual) {
+      const extra = new BrowserWindow({ x: area.x + 55, y: area.y + 55, width: 640, height: 400 })
+      try {
+        await extra.loadFile(join(__dirname, 'fixture.html'))
+        const handle = extra.getMediaSourceId().split(':')[1]
+        const candidate = (await sources()).find((s) => s.id.split(':')[1] === handle)
+        assert.ok(candidate)
+        second.share(candidate, {}, undefined, 'playback')
+        await until(
+          'second window on shared display',
+          () =>
+            second.control.playback.phase === 'playing' &&
+            Number((other.metrics as { frames?: number }).frames) > 5,
+        )
+        assert.equal(screen.getAllDisplays().length, ids.length + 1)
+        const display = screen.getDisplayMatching(original.getBounds()).id
+        assert.ok(!ids.includes(display))
+        assert.equal(screen.getDisplayMatching(extra.getBounds()).id, display)
+        second.restore()
+        await until(
+          'second returned alone',
+          () => !second.control.playback.phase && !second.control.parked,
+        )
+        assert.ok(ids.includes(screen.getDisplayMatching(extra.getBounds()).id))
+        assert.equal(screen.getDisplayMatching(original.getBounds()).id, display)
+        assert.equal(screen.getPrimaryDisplay().id, primary)
+        await motion('after independent return')
+      } finally {
+        second.finish()
+        extra.destroy()
+      }
+    }
     await release()
     await until('back in place', () => !sender.control.parked && !original.isAlwaysOnTop())
     original.minimize()
@@ -849,6 +949,8 @@ async function checkWindowsPlacement(
     await until('actual closure', () => !sender.video && !viewer.video)
   } finally {
     sender.finish()
+    sender.control.playback.stop()
+    await sender.control.playback.whenClosed()
     sender.control.stop()
     if (!cover.isDestroyed()) cover.destroy()
     if (original && !original.isDestroyed()) original.destroy()
@@ -881,7 +983,7 @@ app
       process.argv.includes('--playback-display') && !process.argv.includes('--five') ? 2 : 5
     const a = new Link(await identity(), true, count),
       b = new Link(await identity(), true, count)
-    if (duplex) b.mac = !a.mac
+    if (duplex || checkDrops) b.mac = !a.mac
     a.onError = b.onError = fail
     if (
       (process.platform === 'win32' || process.argv.includes('--in-process')) &&
@@ -904,6 +1006,12 @@ app
     assert.ok(ip)
     // ICE candidates can omit loopback. Both UDP endpoints use this host's own IP.
     a.peer!.ip = b.peer!.ip = ip
+    if (checkDrops && !duplex) {
+      await Promise.all([checkEdgeFiles(a), checkEdgeFiles(b)])
+      a.close()
+      b.close()
+      return app.exit(0)
+    }
     if (duplex) {
       await Promise.all([checkPairedLoad(a), checkPairedLoad(b)])
       a.close()
@@ -936,7 +1044,7 @@ app
       return app.exit(0)
     }
     if (!mac && process.argv.includes('--windows-playback')) {
-      await checkWindowsPlacement(senders[0], viewers[0], () => {
+      await checkWindowsPlacement(senders, viewers, () => {
         closingOriginal = true
       })
       a.close()

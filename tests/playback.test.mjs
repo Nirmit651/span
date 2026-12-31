@@ -23,7 +23,7 @@ function fixture(t, limit = 2) {
   trial.start([screen], () => child, limit)
   return { trial, child, writes, warnings }
 }
-test('temporary screen is isolated from arrangement and returned before shutdown', (t) => {
+test('temporary screen is isolated from arrangement and returned before shutdown', async (t) => {
   const { trial, child, writes, warnings } = fixture(t)
   assert.ok(trial.expected([screen, extra]))
   child.stdout.write('ready 9\n')
@@ -36,13 +36,22 @@ test('temporary screen is isolated from arrangement and returned before shutdown
   assert.equal(trial.expected([screen]), false)
   assert.equal(trial.expected([screen, { ...extra, id: 10 }]), false)
   assert.equal(trial.expected([{ ...screen, scaleFactor: 1 }, extra]), false)
+  let closed = false
+  const waiting = trial.whenClosed().then(() => {
+    closed = true
+  })
   trial.stop()
   trial.stop()
   assert.deepEqual(writes, ['playback 9 0', 'endplayback'])
   assert.equal(child.stdin.writableEnded, false)
   trial.reply('playbackend')
   assert.equal(child.stdin.writableEnded, true)
+  await Promise.resolve()
+  assert.equal(closed, false)
   child.emit('close')
+  await waiting
+  assert.equal(closed, true)
+  assert.equal(trial.whenClosed(), undefined)
   t.mock.timers.tick(10000)
   assert.equal(trial.phase, undefined)
   assert.equal(child.kill.mock.callCount(), 0)

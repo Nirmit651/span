@@ -42,6 +42,12 @@ export class Playback {
   get phase() {
     return this.state
   }
+  // A return acknowledgement only means the window is back. The shared
+  // display helper still has to restore the desktop before the app exits.
+  whenClosed() {
+    const child = this.pool.live?.child
+    if (child) return new Promise<void>((resolve) => child.once('close', () => resolve()))
+  }
   physical(d: Display) {
     const live = this.pool.live
     return !live || live.before.some((old) => old.id === d.id)

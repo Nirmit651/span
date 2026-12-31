@@ -27,6 +27,26 @@ For final acceptance compare both build IDs under **Settings → Diagnostics**. 
 - `npm run check:windows` runs an offscreen test with synthetic picker results and five real audio worklets, a shared stereo socket, independent returns and cleanup. It also uses separate media ports 47722–47731 for the five-window test. A pass cannot verify actual playback suppression.
 - On paired hardware, drag a public video window and request sound. Check that the sender goes straight to the compact Tab sound panel. Click **Choose tab**. Confirm the matching tab in the browser picker with audio enabled. Check that the panel minimizes only after all pending choices, Workspace shows the destination beside each window and **Play here** returns only that row. Play a second disposable video in the original browser. Listen separately on both speakers, mute the viewer, change its speaker, then choose **Return sound**. Repeat with cancellation, a closed chooser, wrong surface type, disabled tab audio and disconnect. No other tab should cross, and the original tab should become audible at the source after return.
 
+## Five-minute background checks
+
+Build Span first. Use `npm run check:audio -- --burst --soak` and then `npm run check:audio -- --capture-burst --soak` for downstream and capture delays. Inspect the gap, jump and underrun counts after startup. Use `npm run check:windows -- --soak` for five local streams. To exercise teardown on a disposable test desktop run `npm run check:windows -- --crash-viewer` separately. It crashes the third test renderer intentionally.
+
+To measure Windows sending five streams to a Mac, use the same revision on both. Leave TCP and UDP 47721 and media ports 47722–47731 free. The saved Span pairing and normal ports remain separate.
+
+1. On the Mac run `npm run check:windows -- --paired-load`. Compare its temporary fingerprint directly on the two computers.
+2. On Windows run `npm run check:windows -- --paired-load --connect=MAC_PRIVATE_IP --pin=MAC_FINGERPRINT` with the actual values. Enter the Windows test fingerprint in the Mac terminal after comparing it.
+3. Expect moving hidden test patterns, then 60 reports five seconds apart. The Mac measures generated tones from 400 to 600 Hz at 50 Hz intervals through a silent output. Stream three goes silent for ten seconds before resuming. Each stream must keep decoding and at least four of five tone probes in each interval must match within 15 Hz. Inspect individual outliers, frame drops, audio loss, concealments and sender drains even on a pass. Confirm both processes exit successfully. This measures transport and decoding. Check physical speakers, the real browser picker and lip sync separately.
+
+Repeat with `--duplex` on both commands for three Windows sources and two Mac sources. Each computer should report both sender timing and decoded frequencies from the other computer. Only the 500 Hz stream should go silent.
+
+For edge delivery, first confirm a drop waits for approval. Enable **Save incoming edge drops to Downloads until disconnect** on the receiver. Send two files with identical names from different folders and a nested folder. Verify their contents under separate new folders in Downloads. Check that ordinary file offers still wait for approval, cancellation leaves no partial file in Downloads, disconnect resets the switch and removing the history entry leaves delivered files intact.
+
+## Windows temporary display
+
+Leave the desktop idle. Use a single enabled MikeTheTech monitor disconnected in Windows Display settings. Run `dist\input.exe --display-status` to check detection without changing the layout. Expect `disconnected` before the test. An active output reports `in-use`. An absent, ambiguous, mirrored or primary output cannot be used.
+
+Run `npm run check:windows -- --windows-playback --playback-display`, then repeat with `--browser=chrome`. The check requires one additional display, an unchanged primary, placement off the physical screen, motion under coverage, recovery after minimize and matching original display IDs after return. On an unavailable driver verify corner fallback separately. Check that the user can return any of five shares without disrupting the remaining ones.
+
 ## Mac playback display
 
 These opt-in hardware checks briefly change the desktop layout and send clicks and a Space key to a disposable test window. Run on an unlocked Mac with separate Spaces, no mirroring, Screen Recording and Accessibility granted to the responsible application. Stop other streams first. Build with `npm run build`.
@@ -53,7 +73,7 @@ For hands-on checks, share an editor and a moving test page from one machine. Gr
 
 On Windows, `npm run check:windows -- --windows-playback` uses disposable windows on the rightmost screen. Leave the desktop idle. Check decoded movement after a drop, under normal and topmost full-screen coverage, after minimizing and after sharing a maximized window from the picker. The cover must keep focus. Returning must clear temporary topmost placement and preserve maximized and normal bounds. The viewer must survive a manual minimize with placement off, then close when the source closes.
 
-Add `--browser=chrome` for a local WebM in a fresh Chrome profile. This checks movement after picker sharing, during both kinds of coverage and after a minimize under full screen, with the same viewer. The Chrome test also opens and restores the tagged Tab sound panel above the full-screen window without choosing a tab. For an isolated capture test, add `--in-process` to either Windows playback command. Both ends exchange signaling in memory and still encode and decode real WebRTC video. This mode exercises neither pairing nor TLS. Repeat over the LAN with a playing Chrome tab and a full-screen app on Windows, then return from the Mac and check the original.
+Add `--browser=chrome` for a local WebM in a fresh Chrome profile. This checks movement after picker sharing, during both kinds of coverage and after a minimize under full screen, with the same viewer. The Chrome test also opens and restores the tagged Tab sound panel above the full-screen window without choosing a tab. Windows media checks now use a private in-memory stream for TLS signaling. Both endpoints verify the exact peer certificate and compare the pairing codes. WebRTC still uses UDP. Use `--tcp-test` to exercise TCP loopback separately. The LAN transport is unchanged. Repeat over the LAN with a playing Chrome tab and a full-screen app on Windows, then return from the Mac and check the original.
 
 ## Shared windows in both directions
 

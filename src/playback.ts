@@ -21,6 +21,7 @@ export class Playback {
   private slot: number
   private timer?: NodeJS.Timeout
   private state?: Phase
+  private retryCorner = false
   private write: (line: string) => void
   private warn: (message: string) => void
   private changed: () => void
@@ -106,12 +107,12 @@ export class Playback {
     }
     const s: Live = { child, before, limit, members: new Set() }
     this.pool.live = s
-    const failed = () => {
+    const failed = (safe = true) => {
       if (this.pool.live !== s || s.closing) return
       for (const member of [...s.members]) {
         const pending = member.state === 'starting'
         member.stop()
-        if (pending) member.unavailable()
+        if (pending && safe) member.unavailable()
       }
       this.warn(
         process.platform === 'win32'
@@ -119,11 +120,12 @@ export class Playback {
           : 'Playback display unavailable. Check “Displays have separate Spaces” and turn off mirroring, or use normal sharing.',
       )
     }
-    child.stdin.on('error', failed)
-    child.on('error', failed)
+    child.stdin.on('error', () => failed(false))
+    child.on('error', () => failed())
     child.on('close', (code) => {
       if (this.pool.live !== s) return
-      failed()
+      const restored = code === 0 || code === 1
+      failed(restored)
       if (process.platform === 'win32' && code === 2)
         this.warn(
           'Check the virtual monitor in Windows Display settings. Span could not safely disconnect it.',
@@ -133,12 +135,15 @@ export class Playback {
       for (const member of s.members) {
         clearTimeout(member.timer)
         member.state = undefined
+        // Corner parking requires the physical screen to be rightmost again.
+        if (restored && member.retryCorner) member.unavailable()
+        member.retryCorner = false
         member.changed()
       }
       s.members.clear()
     })
     const lines = createInterface({ input: child.stdout })
-    lines.on('error', failed)
+    lines.on('error', () => failed(false))
     lines.on('line', (line) => {
       if (this.pool.live !== s || s.closing || s.id !== undefined || s.virtual) return
       if (line === 'ready virtual') {
@@ -158,8 +163,10 @@ export class Playback {
     s.members.add(this)
     this.state = 'starting'
     this.timer = setTimeout(() => {
+      const pending = this.state === 'starting'
       this.stop()
-      this.warn('The window could not move to the playback display in time. Sharing in place.')
+      this.retryCorner = pending && !!s.closing
+      this.warn('The window could not move to the playback display in time.')
     }, 7500)
     if (s.id !== undefined || s.virtual) this.move(s)
   }
@@ -176,16 +183,21 @@ export class Playback {
     }
     if (line === 'playbackfailed' && this.state === 'moving') {
       this.stop()
+      this.retryCorner = !!this.pool.live?.virtual && this.pool.live.members.size === 1
       this.warn('Could not move this window. Restore it, exit full screen or reduce its size.')
     }
     if (line === 'playbackend' && this.state === 'returning') this.release()
   }
   stop() {
+    this.retryCorner = false
     if (!this.state || this.state === 'closing' || this.state === 'returning') return
     if (this.state === 'starting') return this.release()
     clearTimeout(this.timer)
     this.state = 'returning'
-    this.timer = setTimeout(() => this.release(), 2500)
+    this.timer = setTimeout(() => {
+      this.retryCorner = false
+      this.release()
+    }, 2500)
     this.write('endplayback')
   }
   private release() {

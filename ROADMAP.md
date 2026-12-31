@@ -2,6 +2,14 @@
 
 A check records only the stated verification. Physical acceptance requires both directions on two computers. [Test procedure](docs/verification.md) · [source review](docs/design.md)
 
+## Release checks · 31 December 2026
+
+- [x] [Windows and Mac builds](https://github.com/Nirmit651/span/actions/runs/53012244864) exercised covered Windows controls, full-screen Chrome coverage, minimization, a viewer crash, and development installers. Repeated restored and maximized edge gestures have automated coverage. Separate tests cover lock and unlock with a trusted peer, preserving manual disconnect and clearing the old session.
+- [x] Five hidden Windows windows streamed to the physical Mac over Wi-Fi for five minutes on `a4968a761`. The Mac decoded 35,988 frames at 1888 × 950, about 24 fps per source, with 13 drops by the first sample and zero freezes. All 1,500 frequency probes matched including ten seconds of independent mute. No sender drains or receiver audio packet loss were reported. The receiver counted 20 concealments. These were generated patterns and silent sinks.
+- [x] The opt-in receiver can save completed edge drops in separate new Downloads folders. Automated checks cover collisions, consent, quotas and retention after disconnect. A drop into a specific application still needs a receiving drag.
+- [ ] On an idle Windows desktop, [check physical placement and removal](docs/verification.md#windows-temporary-display) with the installed MikeTheTech driver. Then test repeated title-bar drops, browser choices and speaker playback on the pair. Verify the new Downloads option with Finder and Explorer.
+- [ ] Complete the [distribution checks](docs/security.md#before-distribution), including publisher signing, notarization, clean installs and upgrades.
+
 ## Two-way sharing and daily use
 
 - [x] Exercise simultaneous offers, independent returns, desktop control during streaming and encoder budgets with local WebRTC sessions. Cover clipboard contention, delayed pointer ticks and Windows drag cancellation in regression checks.
@@ -10,7 +18,7 @@ A check records only the stated verification. Physical acceptance requires both 
 - [x] In Workspace both devices sent and received one pattern at once on `17331a8e9`. The user confirmed smooth pointer crossing and continued video. Both fields showed Y. After returning the Windows pattern the Mac still reported 58 fps at 1600 × 1080 with zero drops. Both windows then returned independently.
 - [x] The Mac pointer stopped at the display edge when the field was partly off screen. Centering the original restored remote access. A Mac drag selected text in the parked Windows window, but the next click failed twice. AppKit and renderer checks cover clipped clicks and interrupted drags respectively.
 - [x] On the same pair, Windows received the last of three rapid text copies from the Mac. The Mac received multiline Unicode text from Windows. Both machines received a test image. Clipboard sharing was switched off on both afterward.
-- [ ] Repeat the [paired checks](docs/verification.md#shared-windows-in-both-directions) with a clipped field, a click after dragging, repeated title-bar edge drops and Windows placement on an extended display. The PC had only one display. Span can use an existing Windows display. Automatic Windows virtual monitor creation remains open.
+- [x] On `e95cceeff`, the signed Mac test reached a clipped field and received X. The user selected text in the Windows pattern, released, clicked once and typed Q from the Mac. Both macOS privacy grants survived rebuilding. Keychain approval was separate.
 
 ## Shared browser sound panel
 

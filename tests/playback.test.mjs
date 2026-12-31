@@ -184,6 +184,28 @@ test('only pending windows fall back if a virtual output cannot be attached', (t
   assert.equal(trial.unavailable.mock.callCount(), 1)
   assert.equal(trial.phase, undefined)
 })
+for (const result of ['rejected', 'timeout', 'cancelled', 'no return', 'display still active']) {
+  test('virtual corner fallback waits for safe display removal on ' + result, (t) => {
+    const { trial, child } = fixture(t)
+    trial.unavailable = t.mock.fn()
+    if (result === 'timeout') t.mock.timers.tick(7500)
+    else {
+      child.stdout.write('ready virtual\n')
+      trial.reply('playbackfailed')
+      if (result === 'no return') t.mock.timers.tick(2500)
+      else trial.reply('playbackend')
+      if (result === 'cancelled') trial.stop()
+    }
+    assert.equal(trial.unavailable.mock.callCount(), 0)
+    assert.ok(child.stdin.writableEnded)
+    child.emit('close', result === 'display still active' ? 2 : 0)
+    assert.equal(
+      trial.unavailable.mock.callCount(),
+      Number(['timeout', 'rejected'].includes(result)),
+    )
+    assert.equal(trial.phase, undefined)
+  })
+}
 test('display failure returns both originals and clears every timer', (t) => {
   const { trial, child, writes } = fixture(t)
   child.stdout.write('ready 9\n')

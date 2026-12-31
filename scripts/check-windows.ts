@@ -316,11 +316,11 @@ function peer(link: Link, warning: (reason: string) => void = fail) {
 // Inject different periodic waveforms into the five real tab worklets. The
 // muted receivers measure decoded RTP energy, including independent silence.
 function testTones(senders: ReturnType<typeof peer>) {
-  const inputs = senders.map(({ video }, i) => {
+  const inputs = senders.map(({ video, slot }) => {
     const samples = new Int16Array(1920)
     for (let n = 0; n < 960; n++)
       samples[n * 2] = samples[n * 2 + 1] = Math.round(
-        7500 * Math.sin((2 * Math.PI * (8 + i) * n) / 960),
+        7500 * Math.sin((2 * Math.PI * (8 + slot) * n) / 960),
       )
     return { wc: video!.wc, bytes: new Uint8Array(samples.buffer), version: 0, enabled: false }
   })
@@ -359,7 +359,7 @@ function testTones(senders: ReturnType<typeof peer>) {
 async function checkLoad(
   senders: ReturnType<typeof peer>,
   viewers: ReturnType<typeof peer>,
-  remote?: Link,
+  remote?: { link: Link; tones?: ReturnType<typeof testTones> },
 ) {
   await Promise.all(
     viewers.map(({ video }) =>
@@ -391,7 +391,7 @@ async function checkLoad(
   const local = remote ? undefined : testTones(senders)
   const read = () => viewers.map((v) => v.metrics as Record<string, number>)
   try {
-    await until('five audio streams', () => read().every((m) => m.audioPackets > 60)).catch((e) => {
+    await until('all audio streams', () => read().every((m) => m.audioPackets > 60)).catch((e) => {
       console.error(
         'Audio startup',
         senders.map((s) => s.metrics),
@@ -402,8 +402,8 @@ async function checkLoad(
     let last = read()
     const start = performance.now()
     for (let i = 1; i <= 60; i++) {
-      if (i === 3 || i === 5) {
-        if (remote) assert.ok(remote.send('testTone', i === 5))
+      if ((i === 3 || i === 5) && viewers.some((s) => s.slot === 2)) {
+        if (remote) assert.ok(remote.link.send('testTone', i === 5))
         else local!.toggle(2, i === 5)
       }
       // A single 43 ms FFT can mistake a playout timing adjustment for a
@@ -415,18 +415,17 @@ async function checkLoad(
       }
       const now = read()
       const audio = viewers.map((_, j) => probes.map((p) => p[j]).sort((a, b) => a - b)[2])
-      const outliers = viewers.map((_, j) =>
-        probes
-          .map((p) => p[j])
-          .filter(
-            (hz) => Math.abs(hz - (j === 2 && (i === 3 || i === 4) ? 0 : 400 + j * 50)) >= 15,
-          ),
-      )
+      const outliers = viewers.map(({ slot }, j) => {
+        const expected = slot === 2 && (i === 3 || i === 4) ? 0 : 400 + slot * 50
+        return probes.map((p) => p[j]).filter((hz) => Math.abs(hz - expected) >= 15)
+      })
       const thermal = mac ? powerMonitor.getCurrentThermalState() : 'unknown'
       console.log(
         JSON.stringify({
           seconds: i * 5,
           ...resources(),
+          timing: remote?.tones?.timing,
+          streams: remote?.tones && senders.map((s) => s.metrics),
           thermal,
           frames: now.map((m, j) => m.frames - last[j].frames),
           frozenMs: now.map((m) => m.frozenMs),
@@ -461,42 +460,26 @@ async function checkPairedLoad(link: Link) {
   assert.equal(link.windowLimit, 5, 'Both machines need capacity for five streams')
   assert.notEqual(link.peer?.mac, mac)
   const sessions = peer(link)
+  const split = process.argv.includes('--duplex') ? 3 : 5
+  const senders = sessions.filter((s) => s.slot >= split === mac)
+  const viewers = sessions.filter((s) => !senders.includes(s))
   const route = link.onData
-  let end = false,
-    ack = false
+  let end = false
   let tones: ReturnType<typeof testTones> | undefined
   link.onData = (p) => {
-    if (p.op === 'testTone' && typeof p.data === 'boolean') return tones?.toggle(2, p.data)
+    if (p.op === 'testTone' && !mac && typeof p.data === 'boolean') return tones?.toggle(2, p.data)
     if (p.op === 'testEnd') {
       end = true
       return
     }
-    if (p.op === 'testAck') {
-      ack = true
-      return
-    }
-    if (p.op === 'signal' && p.data?.value?.type === (mac ? 'answer' : 'offer')) return
+    if (p.op === 'signal' && p.data?.value?.type === 'offer')
+      assert.ok(
+        viewers.some((s) => s.slot === (p.data.slot ?? 0)),
+        'Use matching load options',
+      )
     route(p)
   }
-  if (mac) {
-    for (const s of sessions) {
-      await until('receiver ' + s.slot, () => Number((s.metrics as any).frames) > 5)
-      s.video!.wc.send('update', 'verifyPattern')
-    }
-    const positions = sessions.map(() => new Set<number>())
-    await until('five moving patterns', () =>
-      sessions.every((s, i) => {
-        const x = (s.metrics as { pattern?: number }).pattern
-        if (x !== undefined && x >= 0) positions[i].add(x)
-        return positions[i].size > 1
-      }),
-    )
-    await checkLoad([], sessions, link)
-    assert.ok(link.send('testEnd'))
-    await until('shutdown acknowledgement', () => ack)
-    return
-  }
-  for (const s of sessions) {
+  for (const s of senders) {
     // Ordinary hidden WebFrames avoid an offscreen bitmap readback of every
     // full HD paint in the main process while it also services audio IPC.
     const w = new BrowserWindow({
@@ -514,25 +497,38 @@ async function checkPairedLoad(link: Link) {
     s.share(w.webContents.mainFrame, {})
     await until('sender ' + s.slot, () => Number((s.metrics as any).frames) > 5)
   }
-  tones = testTones(sessions)
+  if (senders.length) tones = testTones(senders)
   try {
-    while (!end) {
+    for (const s of viewers) {
+      await until('receiver ' + s.slot, () => Number((s.metrics as any).frames) > 5)
+      s.video!.wc.send('update', 'verifyPattern')
+    }
+    const positions = viewers.map(() => new Set<number>())
+    await until('moving patterns', () =>
+      viewers.every((s, i) => {
+        const x = (s.metrics as { pattern?: number }).pattern
+        if (x !== undefined && x >= 0) positions[i].add(x)
+        return positions[i].size > 1
+      }),
+    )
+    if (viewers.length) await checkLoad(senders, viewers, { link, tones })
+    while (!viewers.length && !end) {
       await wait(5000)
       console.log(
         JSON.stringify({
           ...resources(),
-          timing: tones.timing,
+          timing: tones!.timing,
           streams: sessions.map((s) => s.metrics),
         }),
       )
       assert.ok(sessions.every((s) => s.video?.sender))
     }
-    // The receiver closes as soon as it sees the acknowledgement.
+    assert.ok(link.send('testEnd'))
+    await until('peer shutdown acknowledgement', () => end)
     link.onState = () => {}
-    assert.ok(link.send('testAck'))
     await wait(300)
   } finally {
-    tones.stop()
+    tones?.stop()
   }
 }
 async function until(label: string, ok: () => boolean) {

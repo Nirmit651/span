@@ -185,6 +185,7 @@ async function checkGrants(link: Link) {
   }
   desktop.drag.sample(dragged, desktop.monitor.bounds, desktop.side)
   receiving.finish(false)
+  assert.throws(() => fixtureContents(receiving), /fixture 1 closed/)
   assert.equal(desktop.drag.windowId, dragged.id)
   desktop.drag.cancel()
   console.log(
@@ -456,16 +457,26 @@ function peer(link: Link, warning: (reason: string) => void = fail, load = new L
   })
   return sessions
 }
+function fixtureContents({ video, slot }: ReturnType<typeof windowSession>) {
+  assert.ok(video && !video.wc.isDestroyed(), 'Media fixture ' + slot + ' closed during the test')
+  return video.wc
+}
 // Inject different periodic waveforms into the five real tab worklets. The
 // muted receivers measure decoded RTP energy, including independent silence.
 function testTones(senders: ReturnType<typeof peer>) {
-  const inputs = senders.map(({ video, slot }) => {
+  const inputs = senders.map((sender) => {
+    const { slot } = sender
     const samples = new Int16Array(1920)
     for (let n = 0; n < 960; n++)
       samples[n * 2] = samples[n * 2 + 1] = Math.round(
         7500 * Math.sin((2 * Math.PI * (8 + slot) * n) / 960),
       )
-    return { wc: video!.wc, bytes: new Uint8Array(samples.buffer), version: 0, enabled: false }
+    return {
+      wc: fixtureContents(sender),
+      bytes: new Uint8Array(samples.buffer),
+      version: 0,
+      enabled: false,
+    }
   })
   function toggle(i: number, enabled: boolean) {
     const input = inputs[i]
@@ -505,8 +516,8 @@ async function checkLoad(
   remote?: { link: Link; tones?: ReturnType<typeof testTones>; sampled: boolean },
 ) {
   await Promise.all(
-    viewers.map(({ video }) =>
-      video!.wc.executeJavaScript(
+    viewers.map((viewer) =>
+      fixtureContents(viewer).executeJavaScript(
         `(async()=>{
     const track=document.querySelector('video').srcObject.getAudioTracks()[0]
     const context=new AudioContext({sinkId:{type:'none'},sampleRate:48000})
@@ -529,7 +540,9 @@ async function checkLoad(
   )
   const tones = () =>
     Promise.all(
-      viewers.map(({ video }) => video!.wc.executeJavaScript('toneHz()') as Promise<number>),
+      viewers.map(
+        (viewer) => fixtureContents(viewer).executeJavaScript('toneHz()') as Promise<number>,
+      ),
     )
   const local = remote ? undefined : testTones(senders)
   const read = () => viewers.map((v) => v.metrics as Record<string, number>)
@@ -604,6 +617,8 @@ async function checkLoad(
           bufferMs: now.map((m) => m.videoBufferMs),
           audioBufferMs: now.map((m) => m.audioBufferMs),
           playoutTargetMs: now.map((m) => m.playoutTargetMs),
+          requestedVideoMs: now.map((m) => m.requestedVideoMs),
+          requestedAudioMs: now.map((m) => m.requestedAudioMs),
           jitterMs: now.map((m) => m.videoJitterMs),
           videoLost: now.map((m) => m.videoLost),
           frozenMs: now.map((m) => m.frozenMs),
@@ -759,7 +774,7 @@ async function checkPairedLoad(link: Link) {
   try {
     for (const s of viewers) {
       await until('receiver ' + s.slot, () => Number((s.metrics as any).frames) > 5)
-      s.video!.wc.send('update', 'verifyPattern')
+      fixtureContents(s).send('update', 'verifyPattern')
     }
     const positions = viewers.map(() => new Set<number>())
     await until('moving patterns', () =>
@@ -1147,6 +1162,10 @@ app
   .then(async () => {
     assert.ok(process.argv.includes('--background') && process.argv.includes('--av-test'))
     capturePolicy()
+    if (pairedLoad || process.argv.includes('--paired-sync'))
+      powerMonitor.once('suspend', () =>
+        fail('Computer sleeping. Paired playback test interrupted.'),
+      )
     if (process.argv.includes('--paired-sync')) {
       assert.ok(
         PORT === 47721 && process.argv.includes('--measure') && process.argv.includes('--pcm-test'),

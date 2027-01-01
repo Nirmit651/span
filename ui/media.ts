@@ -292,6 +292,11 @@ async function start(data: any) {
       })
     }
     if (data.audio && !stream.getAudioTracks().length) send('audioUnavailable')
+    // App and tab audio start on an independent Web Audio clock, often long
+    // after the picture. Sharing an MSID lets a late audio start hold back
+    // decoded video. The viewer joins both tracks in its single media element.
+    const soundStream =
+      data.allowAppSound || data.pcmTest ? new MediaStream(stream.getAudioTracks()) : stream
     for (const track of stream.getTracks()) {
       track.onended = () => {
         if (track.kind === 'audio') send('audioUnavailable')
@@ -304,7 +309,7 @@ async function start(data: any) {
       }
       const tx = pc.addTransceiver(track, {
         direction: 'sendonly',
-        streams: [stream],
+        streams: [track.kind === 'audio' ? soundStream : stream],
         sendEncodings:
           track.kind === 'video' && startingCapture
             ? [{ maxFramerate: currentRate(), scaleResolutionDownBy: scale }]
@@ -328,7 +333,7 @@ async function start(data: any) {
       }
     }
     if (data.allowAppSound) {
-      const tx = pc.addTransceiver('audio', { direction: 'sendonly', streams: [stream] })
+      const tx = pc.addTransceiver('audio', { direction: 'sendonly', streams: [soundStream] })
       capturedAudio = appSoundSender(tx.sender)
     }
     await negotiate()

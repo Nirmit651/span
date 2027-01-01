@@ -744,11 +744,17 @@ async function checkPairedLoad(link: Link) {
       end = true
       return
     }
-    if (p.op === 'signal' && p.data?.value?.type === 'offer')
+    if (p.op === 'signal' && p.data?.value?.type === 'offer') {
       assert.ok(
         viewers.some((s) => s.slot === (p.data.slot ?? 0)),
         'Use matching load options',
       )
+      const ids = Array.from(
+        String(p.data.value.sdp).matchAll(/^a=msid:([^\s]+)/gm),
+        (match) => match[1],
+      )
+      assert.equal(new Set(ids).size, 2, 'App sound and picture need independent stream IDs')
+    }
     route(p)
   }
   if (checkDrops) await checkEdgeFiles(link)

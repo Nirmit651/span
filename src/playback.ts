@@ -12,6 +12,8 @@ type Live = {
   virtual?: boolean
   limit: number
   members: Set<Playback>
+  keepReady: boolean
+  preparing?: NodeJS.Timeout
   closing?: NodeJS.Timeout
 }
 
@@ -42,6 +44,10 @@ export class Playback {
   get phase() {
     return this.state
   }
+  get standby() {
+    const s = this.pool.live
+    if (s?.keepReady) return s.virtual ? 'ready' : 'preparing'
+  }
   // A return acknowledgement only means the window is back. The shared
   // display helper still has to restore the desktop before the app exits.
   whenClosed() {
@@ -58,7 +64,11 @@ export class Playback {
     const extra = displays.filter((d) => !this.physical(d))
     if (extra.length > 1 || (s.id !== undefined && extra.some((d) => d.id !== s.id))) return false
     if (s.virtual && extra.length) s.id = extra[0].id
-    if (!extra.length && [...s.members].some((m) => m.state === 'playing')) return false
+    if (
+      !extra.length &&
+      ((s.keepReady && s.id !== undefined) || [...s.members].some((m) => m.state === 'playing'))
+    )
+      return false
     return s.before.every((old) =>
       displays.some(
         (d) =>
@@ -71,9 +81,28 @@ export class Playback {
       ),
     )
   }
+  // A Windows drag session may keep the display, without occupying a window slot.
+  prepare(before: Display[], limit: number, launch?: () => ChildProcessWithoutNullStreams) {
+    this.acquire(before, launch, limit, true)
+  }
+  releaseStandby() {
+    const s = this.pool.live
+    if (!s?.keepReady) return
+    s.keepReady = false
+    clearTimeout(s.preparing)
+    if (!s.members.size) this.close(s)
+  }
   start(before: Display[], launch?: () => ChildProcessWithoutNullStreams, limit = 2) {
+    this.acquire(before, launch, limit, false)
+  }
+  private acquire(
+    before: Display[],
+    launch: (() => ChildProcessWithoutNullStreams) | undefined,
+    limit: number,
+    prepare: boolean,
+  ) {
     if (
-      this.state ||
+      (!prepare && this.state) ||
       !before.length ||
       !validLimit(limit) ||
       !Number.isInteger(this.slot) ||
@@ -87,14 +116,15 @@ export class Playback {
         existing.closing ||
         !this.expected(before) ||
         existing.limit !== limit ||
-        [...existing.members].some((m) => m.slot === this.slot)
+        (!prepare && [...existing.members].some((m) => m.slot === this.slot))
       ) {
         this.warn(
           'Sharing in place. Try moving this window from Settings after the display settles.',
         )
         return
       }
-      this.join(existing)
+      if (prepare) this.hold(existing)
+      else this.join(existing)
       return
     }
     let child: ChildProcessWithoutNullStreams
@@ -107,14 +137,15 @@ export class Playback {
             { windowsHide: true },
           )
     } catch {
-      this.unavailable()
+      if (!prepare) this.unavailable()
       this.warn('Could not start the playback display. Normal window sharing is still available.')
       return
     }
-    const s: Live = { child, before, limit, members: new Set() }
+    const s: Live = { child, before, limit, members: new Set(), keepReady: false }
     this.pool.live = s
     const failed = (safe = true) => {
       if (this.pool.live !== s || s.closing) return
+      this.releaseStandby()
       for (const member of [...s.members]) {
         const pending = member.state === 'starting'
         member.stop()
@@ -138,6 +169,7 @@ export class Playback {
         )
       clearTimeout(s.closing)
       this.pool.live = undefined
+      if (!s.members.size) this.changed()
       for (const member of s.members) {
         clearTimeout(member.timer)
         member.state = undefined
@@ -154,16 +186,30 @@ export class Playback {
       if (this.pool.live !== s || s.closing || s.id !== undefined || s.virtual) return
       if (line === 'ready virtual') {
         s.virtual = true
+        clearTimeout(s.preparing)
+        if (s.keepReady) this.changed()
         for (const member of s.members) member.move(s)
         return
       }
+      if (s.keepReady) return failed()
       const id = Number(/^ready ([1-9][0-9]{0,9})$/.exec(line)?.[1])
       if (!Number.isInteger(id) || id > 0xffffffff || before.some((d) => d.id === id))
         return failed()
       s.id = id
       for (const member of s.members) member.move(s)
     })
-    this.join(s)
+    if (prepare) this.hold(s)
+    else this.join(s)
+  }
+  private hold(s: Live) {
+    if (s.keepReady) return
+    s.keepReady = true
+    if (!s.virtual)
+      s.preparing = setTimeout(() => {
+        if (this.pool.live !== s || !s.keepReady || s.virtual) return
+        this.releaseStandby()
+        this.warn('The virtual display did not start in time. Try sharing again after it closes.')
+      }, 7500)
   }
   private join(s: Live) {
     s.members.add(this)
@@ -188,6 +234,7 @@ export class Playback {
       this.changed()
     }
     if (line === 'playbackfailed' && this.state === 'moving') {
+      if (this.pool.live?.members.size === 1) this.releaseStandby()
       this.stop()
       this.retryCorner = !!this.pool.live?.virtual && this.pool.live.members.size === 1
       this.warn('Could not move this window. Restore it, exit full screen or reduce its size.')
@@ -202,6 +249,7 @@ export class Playback {
     this.state = 'returning'
     this.timer = setTimeout(() => {
       this.retryCorner = false
+      this.releaseStandby()
       this.release()
     }, 2500)
     this.write('endplayback')
@@ -210,13 +258,16 @@ export class Playback {
     const s = this.pool.live
     if (!s?.members.has(this) || s.closing) return
     clearTimeout(this.timer)
-    if (s.members.size > 1) {
+    if (s.members.size > 1 || s.keepReady) {
       s.members.delete(this)
       this.state = undefined
       this.changed()
       return
     }
     this.state = 'closing'
+    this.close(s)
+  }
+  private close(s: Live) {
     // Windows may still be inside a display change. Allow time to undo it on EOF.
     s.closing = setTimeout(
       () => s.child.kill('SIGKILL'),

@@ -408,7 +408,7 @@ function render(s: any) {
     !automatic || !sharing || !!s.playback || !!access || s.resize || s.sourceHidden,
   )
   label('placementHint', placementHint(s, sharing, windows.length, access))
-  hide('displaySetup', s.mac || !online || !s.playbackBuild || !!s.playback)
+  hide('displaySetup', s.mac || !online || !s.playbackBuild || !!s.playback || !!s.standby)
   field('checkDisplay').disabled = !s.access
   hide('driverGuide', s.displayStatus !== 'unavailable')
   label(
@@ -625,6 +625,9 @@ function renderSound(windows: SoundRow[], other: string) {
   }
 }
 function placementHint(s: any, sharing: boolean, count: number, access: string) {
+  if (s.standby === 'preparing') return 'Connecting the virtual display for Window dragging…'
+  if (s.standby === 'ready')
+    return 'Virtual display ready. Turn off Window dragging to disconnect it after the last return. Turn off this setting to bring all originals back now.'
   if (s.playback)
     return s.playback === 'playing'
       ? count > 1
@@ -637,7 +640,7 @@ function placementHint(s: any, sharing: boolean, count: number, access: string) 
     if (!s.mac)
       return s.parked
         ? 'The virtual monitor was unavailable. The original is in the corner.'
-        : 'Requires one enabled MikeTheTech virtual monitor set to Disconnect this display in Windows. Span connects it during sharing and disconnects it on the last return.'
+        : 'Set one MikeTheTech monitor to Disconnect this display in Windows. To avoid a blink with each share, choose Keep the virtual display ready when turning on Window dragging.'
     if (!sharing)
       return 'Drag a window across to keep its video playing while you switch desktops. Keep the video tab selected.'
     if (s.sourceHidden) return 'Ready for the next drop. The current window is hidden on the Mac.'
@@ -703,6 +706,8 @@ listen((op, s) => {
             ' dropped · ' +
             s.engine +
             (s.appSound ? ' · App sound · ' + s.appSound : '') +
+            (s.tabPackets !== undefined ? ' · Tab audio · ' + s.tabPackets + ' packets' : '') +
+            (s.tabSignal ? ' · Tab signal ' + s.tabSignal : '') +
             (s.audioDrains !== undefined ? ' · Audio queue drains ' + s.audioDrains : '') +
             (s.lateAudioPackets ? ' · ' + s.lateAudioPackets + ' late audio packets skipped' : '') +
             (s.freezes

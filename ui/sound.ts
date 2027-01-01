@@ -14,9 +14,11 @@ export function viewerSound(
   let current: MediaStreamTrack | undefined
   let version = 0
   let muted = false
+  let direct: GainNode | undefined
   let graph: { context: AudioContext; gain: GainNode } | undefined
   function applyMute() {
-    video.muted = !!graph || muted
+    video.muted = !!graph || !!direct || muted
+    if (direct) direct.gain.value = muted || graph ? 0 : video.volume
     if (graph) graph.gain.gain.value = muted ? 0 : video.volume
     sound.textContent = muted ? 'Unmute' : 'Mute'
   }
@@ -119,6 +121,8 @@ export function viewerSound(
     version++
     current.removeEventListener('ended', end)
     current = undefined
+    if (direct) direct.gain.value = 0
+    direct = undefined
     if (graph) muted = true
     closeGraph()
     video.muted = muted
@@ -127,10 +131,11 @@ export function viewerSound(
     sound.hidden = speaker.hidden = settings.hidden = true
     if (event) notice('Audio ended. Video is still connected.')
   }
-  return (track?: MediaStreamTrack) => {
+  return (track?: MediaStreamTrack, output?: GainNode) => {
     if (!track) return end()
     if (current || track.readyState === 'ended') return
     current = track
+    direct = output
     muted = video.muted
     sound.hidden = false
     applyMute()

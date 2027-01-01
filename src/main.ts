@@ -248,8 +248,8 @@ async function workspace() {
   const helperFailed = () => control.failed || sessions.some((s) => s.control.failed)
   const playbackBuild = existsSync(nativePath(mac ? 'playback-display' : 'input.exe'))
   const playbackOnDrop = () => playbackBuild && (saved.playbackOnDrop ?? mac) === true
-  const playback = () => sessions.find((s) => s.control.playback.phase)?.control.playback
-  const physical = (d: Electron.Display) => playback()?.physical(d) ?? true
+  const playback = control.playback
+  const physical = (d: Electron.Display) => playback.physical(d)
   const active = () => sessions.filter((s) => s.video)
   const current = () =>
     sessions[selected]?.video ? sessions[selected] : (active()[0] ?? sessions[0])
@@ -288,6 +288,7 @@ async function workspace() {
       local: interfaces().map((i) => i.ip),
       mac,
       playbackBuild,
+      standby: playback.standby,
       displayStatus,
       playbackOnDrop: playbackOnDrop(),
       moveAsideOnDrop: playbackMonitor !== undefined || saved.moveAsideOnDrop !== false,
@@ -456,6 +457,7 @@ async function workspace() {
     dragCue = undefined
   }
   function panic() {
+    playback.releaseStandby()
     disableEdgeFiles()
     closeCue()
     shareGeneration++
@@ -577,6 +579,7 @@ async function workspace() {
       if (drop && !control.shareDrag) return
       if (drop && control.directDrag && (!control.available || !shortcut || !permissions())) {
         control.shareDrag = control.directDrag = false
+        playback.releaseStandby()
         return warning('Window dragging stopped. Check permissions and the emergency shortcut.')
       }
 
@@ -758,8 +761,10 @@ async function workspace() {
       saved.playbackOnDrop = data.enabled
       if (data.enabled) playbackMonitor = undefined
       save()
-      if (!data.enabled) for (const s of sessions) s.control.playback.stop()
-      else if (data.session && data.session === current().token) current().startPlayback()
+      if (!data.enabled) {
+        playback.releaseStandby()
+        for (const s of sessions) s.control.playback.stop()
+      } else if (data.session && data.session === current().token) current().startPlayback()
     }
     if (op === 'explorer' && desk.isFocused() && !control.receiving && typeof data === 'boolean') {
       configureExplorer(data)
@@ -909,26 +914,48 @@ async function workspace() {
         control.drag.cancel()
         control.drag.lastResult = ''
         control.directDrag = control.shareDrag = false
+        playback.releaseStandby()
         if (data === true) {
           const peer = link.peer
           const canControl = control.available && shortcut && permissions()
+          const prepare = !mac && canControl && playbackOnDrop()
           const choice = await dialog
             .showMessageBox(desk, {
               message: 'What should happen when you drop a window at the paired edge?',
               detail: canControl
-                ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.'
+                ? 'Release within 24 pixels of the edge. Direct sharing lets the paired device see and control each window dropped there until disconnect. System audio stays off.' +
+                  (prepare
+                    ? '\n\nWindows may blink when a display connects or disconnects. Keeping it ready avoids switching displays on each drop and return.'
+                    : '')
                 : 'Span will ask before sharing each window. Direct control requires capture and input permissions and the release shortcut.',
+              ...(prepare
+                ? {
+                    checkboxLabel: 'Keep the virtual display ready while Window dragging is on',
+                    checkboxChecked: true,
+                  }
+                : {}),
               buttons: canControl
                 ? ['Cancel', 'Ask each time', 'Share and allow control']
                 : ['Cancel', 'Ask each time'],
               defaultId: 1,
               cancelId: 0,
             })
-            .catch(() => ({ response: 0 }))
+            .catch(() => ({ response: 0, checkboxChecked: false }))
           if (attempt !== shareGeneration || !link.online || link.peer !== peer) return state()
           control.directDrag = canControl && choice.response === 2 && control.available
           control.shareDrag = choice.response === 1 || control.directDrag
           if (control.shareDrag) dragCue = fileTarget(!!link.peer?.mac, true)
+          if (
+            control.shareDrag &&
+            prepare &&
+            choice.checkboxChecked &&
+            playbackOnDrop() &&
+            control.available &&
+            shortcut &&
+            !control.receiving &&
+            !control.portal
+          )
+            playback.prepare(screen.getAllDisplays(), link.windowLimit)
         }
       }
       if (
@@ -971,7 +998,8 @@ async function workspace() {
   }, 1500)
   const changed = (restore = true) => {
     displayStatus = ''
-    if (playback()?.expected(screen.getAllDisplays())) return state()
+    if (playback.expected(screen.getAllDisplays())) return state()
+    if (restore) playback.releaseStandby()
     if (restore) playbackMonitor = undefined
     if (restore) for (const s of sessions) s.restore()
     control.release()
@@ -994,7 +1022,8 @@ async function workspace() {
     if (draining) return event.preventDefault()
     if (quitting) return
     quitting = true
-    const closed = playback()?.whenClosed()
+    const closed = playback.whenClosed()
+    playback.releaseStandby()
     link.close()
     files.reset()
     for (const s of sessions) s.control.playback.stop()

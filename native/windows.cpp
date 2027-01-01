@@ -23,12 +23,16 @@ struct WindowIdentity {
 struct Parking : WindowIdentity {
     RECT home,corner;
     WINDOWPLACEMENT placement;
+    HMONITOR temporary;
     LONG anchor;
     HWND pressed,cover;
     bool promoted,onDisplay,retried;
     POINT pressPoint;
     bool dragging;
 } parked={};
+// Independent window helpers can share the same temporary output.
+constexpr auto sharedBrowser=L"Span.TemporaryBrowserWindow";
+constexpr UINT passivePlacement=SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER;
 // A covered primary press stays on the client-message path through release,
 // even if focus or the covering window changes during the gesture.
 bool clientGesture=false;
@@ -132,6 +136,31 @@ static bool resumeSource(){
     return false;
 }
 
+// Chrome may inherit the last browser window's monitor for New Window.
+// Only rescue ordinary windows on Span's own output, on the shared browser's UI thread.
+static BOOL CALLBACK recoverBrowserWindow(HWND w,LPARAM){
+    DWORD pid=0,cloaked=0;
+    wchar_t name[64];
+    if(w==parked.window||GetWindowThreadProcessId(w,&pid)!=parked.thread||pid!=parked.pid||
+       GetPropW(w,sharedBrowser)||GetWindow(w,GW_OWNER)||!IsWindowVisible(w)||IsIconic(w)||
+       (GetWindowLongPtrW(w,GWL_EXSTYLE)&(WS_EX_TOOLWINDOW|WS_EX_NOACTIVATE))||
+       !(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)||
+       !GetClassNameW(w,name,64)||wcscmp(name,L"Chrome_WidgetWin_1")||
+       MonitorFromWindow(w,MONITOR_DEFAULTTONULL)!=parked.temporary||
+       FAILED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked))||cloaked)return TRUE;
+    const auto home=MonitorFromRect(&parked.home,MONITOR_DEFAULTTONULL);
+    MONITORINFO m={sizeof(MONITORINFO)};
+    RECT r;
+    if(!home||home==parked.temporary||!GetMonitorInfoW(home,&m)||!GetWindowRect(w,&r))return TRUE;
+    const auto& a=m.rcWork;
+    const LONG width=std::min(r.right-r.left,a.right-a.left);
+    const LONG height=std::min(r.bottom-r.top,a.bottom-a.top);
+    if(width>0&&height>0&&parked.valid()&&!GetPropW(w,sharedBrowser))
+        SetWindowPos(w,nullptr,(a.left+a.right-width)/2,(a.top+a.bottom-height)/2,width,height,
+            SWP_ASYNCWINDOWPOS|SWP_NOACTIVATE|SWP_NOZORDER|SWP_NOOWNERZORDER);
+    return TRUE;
+}
+
 // A minimized window stops drawing. Restore only the window we moved.
 bool maintainPlacement(bool returning=false){
     HWND w=parked.window;
@@ -140,6 +169,11 @@ bool maintainPlacement(bool returning=false){
         lowerCorner();
         parked.cover=nullptr;
         return resumeSource();
+    }
+    if(!returning&&parked.temporary&&MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==parked.temporary){
+        MONITORINFO m={sizeof(MONITORINFO)};
+        if(GetMonitorInfoW(parked.temporary,&m)&&!(m.dwFlags&MONITORINFOF_PRIMARY))
+            EnumThreadWindows(parked.thread,recoverBrowserWindow,0);
     }
     // A dedicated extended display needs no corner promotion or cursor adjustment.
     if(parked.onDisplay)return true;
@@ -173,6 +207,40 @@ bool maintainPlacement(bool returning=false){
     }
     return true;
 }
+// Crossing monitors can make Chromium apply a second size change on WM_DPICHANGED.
+// Check the settled rectangle on the destination before releasing either display.
+static bool placeBrowser(HMONITOR monitor,RECT target){
+    const auto w=parked.window;
+    int matches=0;
+    for(int i=0;i<60&&parked.valid();i++){
+        RECT r;
+        if(IsIconic(w)||IsZoomed(w)||MonitorFromWindow(w,MONITOR_DEFAULTTONULL)!=monitor||
+           !GetWindowRect(w,&r))return false;
+        if(std::abs(r.left-target.left)<=2&&std::abs(r.top-target.top)<=2&&
+           std::abs(r.right-target.right)<=2&&std::abs(r.bottom-target.bottom)<=2){
+            if(++matches>=6)return true;
+        }else{
+            matches=0;
+            if(i%12==0&&!SetWindowPos(w,nullptr,target.left,target.top,target.right-target.left,
+                                       target.bottom-target.top,passivePlacement))return false;
+        }
+        Sleep(5);
+    }
+    return false;
+}
+
+static bool fitBrowser(const RECT& work,int x,int y,SIZE source,UINT fromDpi,UINT dpi){
+    if(!dpi||!fromDpi||source.cx<=0||source.cy<=0)return false;
+    LONG width=MulDiv(source.cx,dpi,fromDpi),height=MulDiv(source.cy,dpi,fromDpi);
+    // A very short restored browser can leave room for only the toolbar.
+    if(height<MulDiv(480,dpi,96)){
+        width=MulDiv(1024,dpi,96);
+        height=MulDiv(720,dpi,96);
+    }
+    const double fit=std::min({1.,double(work.right-x)/width,double(work.bottom-y)/height});
+    return placeBrowser(parked.temporary,{x,y,x+LONG(width*fit),y+LONG(height*fit)});
+}
+
 void unpark(){
     if(!parked.window)return;
     releaseAll();
@@ -191,17 +259,20 @@ void unpark(){
             for(int i=0;i<100&&parked.valid();i++){
                 if(home&&MonitorFromWindow(parked.window,MONITOR_DEFAULTTONULL)==home&&
                    (parked.placement.showCmd!=SW_SHOWMAXIMIZED||IsZoomed(parked.window))){
-                    ok=true;
+                    ok=!parked.temporary||parked.placement.showCmd==SW_SHOWMAXIMIZED||
+                        !(GetWindowLongPtrW(parked.window,GWL_STYLE)&WS_THICKFRAME)||
+                        placeBrowser(home,parked.home);
                     break;
                 }
                 Sleep(5);
             }
         }
     }else if(ok)ok=moveTo(parked.window,parked.home.left,parked.home.top);
+    if(parked.temporary&&parked.valid())RemovePropW(parked.window,sharedBrowser);
     parked={};
     std::cout<<(ok?"unparked":"restorefailed")<<std::endl;
 }
-bool park(int slot,const POINT* destination=nullptr){
+bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
     HWND w=handle();
     if(!selected.valid()||parked.window||!buttons.empty()||!keys.empty()||
        !IsWindowVisible(w)||GetAncestor(w,GA_ROOT)!=w||!(GetWindowLongPtrW(w,GWL_STYLE)&WS_CAPTION))
@@ -232,20 +303,38 @@ bool park(int slot,const POINT* destination=nullptr){
         for(int i=0;i<60&&parked.valid()&&IsZoomed(w);i++)Sleep(5);
     }
     if(destination){
+        if(temporary&&selected.browser){
+            if(!parked.valid()||!SetPropW(w,sharedBrowser,monitor)){unpark();return false;}
+            parked.temporary=monitor;
+        }
         // Keep the app's normal size when it fits. Stagger the origins so the
         // earlier share can still draw when another window joins the display.
         RECT r;
         const auto& a=m.rcWork;
         const int left=slot*24,top=(4-slot)*24;
+        const UINT fromDpi=GetDpiForWindow(w);
         if(parked.valid()&&!IsZoomed(w)&&GetWindowRect(w,&r)&&
            a.right-a.left-left>=320&&a.bottom-a.top-top>=180&&
            SetWindowPos(w,nullptr,a.left+left,a.top+top,
                std::min(r.right-r.left,a.right-a.left-left),std::min(r.bottom-r.top,a.bottom-a.top-top),
-               SWP_ASYNCWINDOWPOS|SWP_NOZORDER|SWP_NOOWNERZORDER|SWP_NOACTIVATE)){
+               passivePlacement)){
+            const SIZE source={r.right-r.left,r.bottom-r.top};
             for(int i=0;i<60&&parked.valid();i++){
-                if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor&&GetWindowRect(w,&r)&&
-                   r.left>=m.rcMonitor.left-2&&r.top>=m.rcMonitor.top-2&&
-                   r.right<=m.rcMonitor.right+2&&r.bottom<=m.rcMonitor.bottom+2)return true;
+                if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor){
+                    if(parked.temporary&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)){
+                        // MonitorFromWindow changes before Chrome acknowledges its new DPI.
+                        for(int pass=0;pass<3&&parked.valid();pass++){
+                            const UINT dpi=GetDpiForWindow(w);
+                            const bool fit=fitBrowser(a,a.left+left,a.top+top,source,fromDpi,dpi);
+                            if(GetDpiForWindow(w)!=dpi)continue;
+                            if(fit)return true;
+                            break;
+                        }
+                        break;
+                    }
+                    if(GetWindowRect(w,&r)&&r.left>=m.rcMonitor.left-2&&r.top>=m.rcMonitor.top-2&&
+                       r.right<=m.rcMonitor.right+2&&r.bottom<=m.rcMonitor.bottom+2)return true;
+                }
                 Sleep(5);
             }
         }
@@ -521,7 +610,7 @@ int main(int argc,char** argv){
             bool ok=line.size()==17&&line.back()>='0'&&line.back()<='4'&&
                 playbackDisplay::identify(output)&&playbackDisplay::center(output,point);
             if(ok&&parked.window)unpark();
-            std::cout<<(ok&&park(line.back()-'0',&point)?"playing":"playbackfailed")<<std::endl;
+            std::cout<<(ok&&park(line.back()-'0',&point,true)?"playing":"playbackfailed")<<std::endl;
             continue;
         }
         if(line=="endplayback"){

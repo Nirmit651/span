@@ -121,6 +121,28 @@ test('ordinary playback, mute, restart and track end never query or watch media 
   assert.deepEqual(calls, [])
 })
 
+test('tab playback uses one output and follows mute, speaker changes and return', async (t) => {
+  const { video, sound, attach, track, choose, speaker, contexts } = viewer(t)
+  const direct = { gain: { value: 0 } }
+  attach()
+  attach(track, direct)
+  assert.equal(video.muted, true)
+  assert.equal(direct.gain.value, video.volume)
+  sound.onclick()
+  assert.equal(direct.gain.value, 0)
+  sound.onclick()
+  await choose()
+  assert.equal(direct.gain.value, 0)
+  assert.equal(contexts[0].gain.gain.value, video.volume)
+  speaker.value = ''
+  await speaker.onchange()
+  assert.equal(direct.gain.value, video.volume)
+  assert.equal(video.muted, true)
+  attach()
+  assert.equal(direct.gain.value, 0)
+  assert.equal(video.muted, false)
+})
+
 test('without an output-only picker, only a local click can open sound settings', async (t) => {
   const { speaker, settings, calls, choose, attach } = viewer(t, false)
   assert.ok(speaker.hidden && !settings.hidden)

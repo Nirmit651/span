@@ -1,10 +1,11 @@
 import { TAB_DELAY_MS } from '../src/playout.ts'
 
-// The Web Audio graph feeds only the outgoing WebRTC track, never a local speaker.
-export async function appTrack() {
+// Capture and silent tests have no speaker. Live tab playback uses the
+// output device's clock, without handing a local track to a remote video player.
+export async function appTrack(playback = false) {
   const context = new AudioContext({
     sampleRate: 48000,
-    sinkId: { type: 'none' },
+    ...(playback ? { latencyHint: 'interactive' } : { sinkId: { type: 'none' } }),
   } as AudioContextOptions)
   try {
     await context.audioWorklet.addModule('pcm.js')
@@ -15,11 +16,17 @@ export async function appTrack() {
     })
     const out = context.createMediaStreamDestination()
     input.connect(out)
+    const output = playback ? context.createGain() : undefined
+    if (output) {
+      output.gain.value = 0
+      input.connect(output).connect(context.destination)
+    }
     const track = out.stream.getAudioTracks()[0]
     let drains = 0
     input.port.onmessage = () => drains++
     return {
       track,
+      output,
       get drains() {
         return drains
       },
@@ -34,6 +41,7 @@ export async function appTrack() {
         input.port.postMessage(tab ? 'tab' : null)
       },
       close() {
+        output?.disconnect()
         input.port.close()
         track.stop()
         void context.close()

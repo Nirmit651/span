@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
-export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
+export function windowsTestBrowser(name: string, area: Electron.Rectangle, short = false) {
   const executable = browserPath(name)
   if (!executable) throw Error('Test browser unavailable: ' + name)
   const dir = mkdtempSync(join(tmpdir(), 'span-video-'))
@@ -21,7 +21,7 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
       '--no-first-run',
       '--no-default-browser-check',
       '--window-position=' + (area.x + 55) + ',' + (area.y + 55),
-      '--window-size=760,500',
+      short ? '--window-size=1052,322' : '--window-size=760,500',
       url.href,
     ],
     { stdio: 'ignore', timeout: 75000 },
@@ -29,6 +29,92 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
   const closed = new Promise<void>((resolve) => child.once('close', () => resolve()))
   return {
     title,
+    async size(id: number) {
+      if (!child.pid || child.exitCode !== null || !Number.isSafeInteger(id))
+        throw Error('Invalid browser fixture')
+      const { stdout } = await promisify(execFile)(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `
+        $ErrorActionPreference = 'Stop'
+        Add-Type -Name Bounds -Namespace Span -MemberDefinition '
+          [StructLayout(LayoutKind.Sequential)] public struct Rect { public int x,y,right,bottom; }
+          [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+          [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr w);
+          [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w,out Rect r);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint pid);'
+        [void][Span.Bounds]::SetThreadDpiAwarenessContext([IntPtr](-4))
+        $w=[IntPtr]${id}
+        $owner=[uint32]0
+        [void][Span.Bounds]::GetWindowThreadProcessId($w,[ref]$owner)
+        $r=New-Object Span.Bounds+Rect
+        if ($owner -ne ${child.pid} -or ![Span.Bounds]::GetWindowRect($w,[ref]$r)) { throw 'Missing fixture' }
+        @($r.right-$r.x)
+        @($r.bottom-$r.y)
+        [Span.Bounds]::GetDpiForWindow($w)
+      `,
+        ],
+        { windowsHide: true, timeout: 12000 },
+      )
+      const [width, height, dpi] = stdout.trim().split(/\s+/).map(Number)
+      if (!(width > 0 && height > 0 && dpi > 0)) throw Error('Missing browser dimensions')
+      return { width, height, dpi }
+    },
+    openSecond() {
+      const other = new URL(url)
+      other.hash = 'Span-' + randomUUID()
+      const second = spawn(executable, ['--user-data-dir=' + dir, '--new-window', other.href], {
+        stdio: 'ignore',
+      })
+      second.on('error', console.error)
+      return other.hash.slice(1)
+    },
+    async checkSecond(shared: number, other: number) {
+      if (!child.pid || child.exitCode !== null || ![shared, other].every(Number.isSafeInteger))
+        throw Error('Invalid browser placement fixture')
+      // Recreate Chrome inheriting the monitor even when this browser version
+      // happened to open its second window on a physical display.
+      await promisify(execFile)(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          `
+        $ErrorActionPreference = 'Stop'
+        Add-Type -Name Placement -Namespace Span -MemberDefinition '
+          [StructLayout(LayoutKind.Sequential)] public struct Rect { public int x,y,right,bottom; }
+          [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w,out Rect r);
+          [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr w,out uint pid);
+          [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr w,uint flags);
+          [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr w,IntPtr z,int x,int y,int width,int height,uint flags);'
+        $shared = [IntPtr]${shared}
+        $other = [IntPtr]${other}
+        $owner = [uint32]0
+        foreach ($w in $shared,$other) {
+          [void][Span.Placement]::GetWindowThreadProcessId($w,[ref]$owner)
+          if ($owner -ne ${child.pid}) { throw 'Unexpected browser fixture owner' }
+        }
+        $screen = [Span.Placement]::MonitorFromWindow($shared,0)
+        $r = New-Object Span.Placement+Rect
+        if (!$screen.ToInt64() -or ![Span.Placement]::GetWindowRect($shared,[ref]$r)) { throw 'Missing shared browser' }
+        if (![Span.Placement]::SetWindowPos($other,[IntPtr]::Zero,$r.x,$r.y,600,390,0x214)) { throw 'Cannot place second fixture' }
+        if ([Span.Placement]::MonitorFromWindow($other,0) -ne $screen) { throw 'Missing overlap' }
+        for ($i=0; $i -lt 60; $i++) {
+          Start-Sleep -Milliseconds 50
+          if ([Span.Placement]::MonitorFromWindow($shared,0) -ne $screen) { throw 'Shared window moved' }
+          $current = [Span.Placement]::MonitorFromWindow($other,0)
+          if ($current.ToInt64() -and $current -ne $screen) { exit 0 }
+        }
+        throw 'New browser window stranded on the temporary display'
+      `,
+        ],
+        { windowsHide: true, timeout: 15000 },
+      )
+    },
     openChooser(url: string, fail: () => void) {
       const panel = spawn(executable, ['--user-data-dir=' + dir, ...panelArgs(url)], {
         stdio: 'ignore',

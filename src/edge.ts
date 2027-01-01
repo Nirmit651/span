@@ -223,8 +223,10 @@ export class Control {
       }
       if (line === 'parkfailed')
         this.warn('This window could not move aside. Keep it open while sharing.')
-      if (line === 'restorefailed')
+      if (line === 'restorefailed') {
+        if (this.playback.phase) this.playback.releaseStandby()
         this.warn('Could not move the original back. Reposition it on this computer.')
+      }
       if (line === 'resizefailed')
         this.warn(
           'Resize unavailable. Focus the original and check that it is resizable and not maximized.',

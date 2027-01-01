@@ -12,7 +12,8 @@ import {
   stripePosition,
   TAB_DELAY_MS,
 } from '../src/playout.ts'
-import { appSoundSender } from './app-audio.ts'
+import { appSoundSender, appTrack } from './app-audio.ts'
+import { tabReceiver, tabSender } from './tab-stream.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
 import { directSDP, KeyState, locate, viewerPointer, type Action } from '../src/input.ts'
@@ -25,6 +26,8 @@ let stream: MediaStream | undefined,
   sender = false,
   started = false
 let capturedAudio: ReturnType<typeof appSoundSender> | undefined
+let outgoingTab: ReturnType<typeof tabSender> | undefined
+let incomingTab: ReturnType<typeof tabReceiver> | undefined
 let testSoundVersion = 0
 let lastAudioPackets = 0
 let remoteAudio: MediaStreamTrack | undefined
@@ -53,7 +56,8 @@ let granted = false,
 let message = 'Connecting…'
 const access = document.getElementById('access')!
 const reserve = playoutReserve(pc)
-const senderDelay = () => (independentAudio && soundActive ? (tabSound ? TAB_DELAY_MS : 80) : 0)
+const senderDelay = () =>
+  (independentAudio || incomingTab?.active) && soundActive ? (tabSound ? TAB_DELAY_MS : 80) : 0
 let interactiveUntil = 0
 const canBuffer = () =>
   !sender &&
@@ -92,11 +96,18 @@ function notice(s: string) {
   updateViewer()
 }
 const sound = viewerSound(video, notice, () => send('outputSettings'))
+function tabOutput(track?: MediaStreamTrack, output?: GainNode) {
+  sound()
+  if (track) sound(track, output)
+  // Only the generated load fixtures inspect the worklet's samples.
+  if (avTest) Object.assign(window, { testTabTrack: track })
+}
 const showOriginal = document.querySelector<HTMLButtonElement>('#showOriginal')!
 const requestSound = document.querySelector<HTMLButtonElement>('#requestSound')!
 const returnSound = document.querySelector<HTMLButtonElement>('#returnSound')!
 returnSound.onclick = () => {
   returnSound.blur()
+  incomingTab?.clear()
   send('returnSound')
 }
 showOriginal.onclick = () => {
@@ -178,7 +189,8 @@ pc.ontrack = (event) => {
     ).catch(() => stop('Audio probe unavailable'))
   if (event.track.kind === 'audio') {
     remoteAudio = event.track
-    remoteAudio.enabled = soundActive
+    remoteAudio.enabled = soundActive && !incomingTab?.active
+    if (incomingTab?.active) return
   }
   // A track may arrive without an MSID, or in a different stream. Never
   // replace the picture with an audio-only stream (or lose the audio).
@@ -200,6 +212,7 @@ video.onclick = () => {
 }
 window.onpagehide = () => {
   capture?.cancel()
+  incomingTab?.clear()
   recovery.close()
   capturedAudio?.close()
   stream?.getTracks().forEach((t) => t.stop())
@@ -275,6 +288,16 @@ async function start(data: any) {
   if (started) return
   started = true
   sender = data.sender
+  if (!sender)
+    incomingTab = tabReceiver(
+      pc,
+      tabOutput,
+      () => {
+        notice('Tab audio interrupted. Request sound again.')
+        send('audioUnavailable')
+      },
+      () => appTrack(!avTest || !video.muted),
+    )
   frameRate = data.frameRate ?? 60
   avTest = data.avTest === true
   traceStartup = avTest && !sender && data.traceStartup === true
@@ -377,6 +400,7 @@ async function start(data: any) {
     if (data.allowAppSound) {
       const tx = pc.addTransceiver('audio', { direction: 'sendonly', streams: [soundStream] })
       capturedAudio = appSoundSender(tx.sender)
+      outgoingTab = tabSender(pc, (version) => send('audioUnavailable', version))
     }
     await negotiate()
   }
@@ -384,7 +408,8 @@ async function start(data: any) {
 listen(async (op, data) => {
   try {
     if (op === 'pcm' && sender) {
-      capturedAudio?.write(data.version, data.bytes, data.queuedAt)
+      if (outgoingTab?.version) outgoingTab.write(data.version, data.bytes, data.queuedAt)
+      else capturedAudio?.write(data.version, data.bytes, data.queuedAt)
       send('audioAck', data.version)
       return
     }
@@ -392,6 +417,14 @@ listen(async (op, data) => {
     if (op === 'appSound' && sender) {
       try {
         if (!capturedAudio) throw Error()
+        const pcm = outgoingTab?.select(
+          data.enabled && data.tab && !data.testRtp ? data.version : 0,
+        )
+        if (pcm) {
+          await capturedAudio.set(data.version, false)
+          if (!avTest) send('appAudio', { version: pcm, pcm: true })
+          return
+        }
         if (await capturedAudio.set(data.version, data.enabled, data.tab)) {
           if (avTest) testSoundVersion = data.version
           else send('appAudio', data.version)
@@ -406,7 +439,8 @@ listen(async (op, data) => {
       if (message === 'Waiting for sound approval…') notice('')
     }
     if (op === 'tabSound' && !sender) {
-      tabSound = data === true
+      tabSound = data === true || typeof data === 'number'
+      void incomingTab?.select(typeof data === 'number' ? data : 0)
       returnSound.hidden = !tabSound
     }
     if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
@@ -425,7 +459,7 @@ listen(async (op, data) => {
       else if (message === 'Sound stayed on the original computer.') notice('')
       // Stopping capture cannot recall packets already queued at the viewer.
       // Silence the receiver too, without changing the listener's mute setting.
-      if (remoteAudio) remoteAudio.enabled = soundActive
+      if (remoteAudio) remoteAudio.enabled = soundActive && !incomingTab?.active
       if (!soundActive) sound()
       if (!soundActive || !canBuffer()) reserve.reset()
     }
@@ -480,6 +514,7 @@ listen(async (op, data) => {
     }
     if (op === 'end') {
       capture?.cancel()
+      incomingTab?.clear()
       recovery.close()
       capturedAudio?.close()
       stream?.getTracks().forEach((t) => t.stop())
@@ -522,6 +557,7 @@ setInterval(async () => {
   if (latency !== undefined) metric.captureToDisplay = latency
   report.forEach((r) => {
     if (!sender && r.type === 'inbound-rtp') {
+      if (r.kind === 'audio' && incomingTab?.active) return
       if ((r.kind === 'video' || r.kind === 'audio') && Number.isFinite(r.jitter))
         metric[r.kind + 'JitterMs'] = Math.round(r.jitter * 10000) / 10
       if (r.kind === 'video') {
@@ -580,8 +616,10 @@ setInterval(async () => {
         metric.frozenMs = Math.round(1000 * r.totalFreezesDuration)
     }
   })
+  if (incomingTab?.active) Object.assign(metric, incomingTab.stats)
+  if (outgoingTab?.version) Object.assign(metric, outgoingTab.stats)
   if (canBuffer()) {
-    const audioMs = soundActive ? Number(metric.audioBufferMs) : NaN
+    const audioMs = incomingTab?.active ? 0 : soundActive ? Number(metric.audioBufferMs) : NaN
     metric.playoutTargetMs =
       frameRate >= 60
         ? reserve.followSound(Number(metric.fps), audioMs, senderDelay())

@@ -35,10 +35,19 @@ import {
 } from '../src/window-session.ts'
 
 const duplex = process.argv.includes('--duplex')
+const tabStream = process.argv.includes('--tab-stream')
+const tabSpeaker = process.argv.includes('--tab-speaker')
+if (tabSpeaker)
+  assert.ok(
+    tabStream &&
+      duplex &&
+      process.argv.includes('--in-process') &&
+      !process.argv.includes('--paired-load'),
+  )
 const loadRecovery = duplex && process.argv.includes('--load-recovery')
 const longSoak = process.argv.includes('--long-soak')
 const soak = duplex || longSoak || process.argv.includes('--soak')
-const soakSeconds = longSoak ? 900 : 300
+const soakSeconds = longSoak ? 900 : tabStream && !process.argv.includes('--soak') ? 60 : 300
 const pairedLoad = process.argv.includes('--paired-load')
 const checkDrops = process.argv.includes('--edge-files')
 // The fixture uses its own single-instance lock, separate from a running Span.
@@ -465,8 +474,9 @@ function fixtureContents({ video, slot }: ReturnType<typeof windowSession>) {
   return video.wc
 }
 // Inject different periodic waveforms into the five real tab worklets. The
-// muted receivers measure decoded RTP energy, including independent silence.
+// muted receivers measure each output, including independent silence.
 function testTones(senders: ReturnType<typeof peer>) {
+  const silence = new Uint8Array(3840)
   const inputs = senders.map((sender) => {
     const { slot } = sender
     const samples = new Int16Array(1920)
@@ -484,7 +494,14 @@ function testTones(senders: ReturnType<typeof peer>) {
   function toggle(i: number, enabled: boolean) {
     const input = inputs[i]
     input.enabled = enabled
-    input.wc.send('update', 'appSound', { version: ++input.version, enabled, tab: true })
+    // Keep the output under analysis attached during the ten-second silent interval.
+    if (tabStream && input.version) return
+    input.wc.send('update', 'appSound', {
+      version: ++input.version,
+      enabled,
+      tab: true,
+      testRtp: !tabStream,
+    })
   }
   inputs.forEach((_, i) => toggle(i, true))
   const started = performance.now()
@@ -504,8 +521,12 @@ function testTones(senders: ReturnType<typeof peer>) {
     for (let n = 0; n < Math.min(TAB_PACKET_LIMIT, due); n++) {
       timing.sent++
       for (const { wc, bytes, version, enabled } of inputs)
-        if (enabled && !wc.isDestroyed())
-          wc.send('update', 'pcm', { version, bytes, queuedAt: Date.now() })
+        if ((tabStream || enabled) && !wc.isDestroyed())
+          wc.send('update', 'pcm', {
+            version,
+            bytes: enabled ? bytes : silence,
+            queuedAt: Date.now(),
+          })
     }
     const next = started + blocks * 20
     timer = setTimeout(feed, Math.max(0, next - performance.now()))
@@ -518,13 +539,71 @@ async function checkLoad(
   viewers: ReturnType<typeof peer>,
   remote?: { link: Link; tones?: ReturnType<typeof testTones>; sampled: boolean },
 ) {
+  const speaker = tabSpeaker && viewers.find((s) => s.slot === 0)
+  if (speaker) {
+    speaker.receive('soundActive', { token: speaker.token, value: false, tab: true })
+    await fixtureContents(speaker).executeJavaScript(
+      "document.querySelector('video').volume=.25;document.querySelector('video').muted=false",
+    )
+  }
   // testTones starts tab audio directly, so mirror its route on each viewer.
-  for (const s of viewers) s.receive('soundActive', { token: s.token, value: true, tab: true })
+  for (const s of viewers)
+    s.receive('soundActive', {
+      token: s.token,
+      value: true,
+      tab: true,
+      pcm: tabStream ? 1 : undefined,
+    })
+  const read = () => viewers.map((v) => v.metrics as Record<string, number>)
+  const local = remote ? undefined : testTones(senders)
+  if (tabStream) await until('tab receiver ready', () => read().every((m) => m.tabPackets > 0))
+  // Measure the player's default output before adding any analyser or clicking Unmute.
+  if (speaker) {
+    const wc = fixtureContents(speaker)
+    let heard = 0
+    for (let i = 0; i < 20; i++) {
+      await wait(100)
+      if (wc.isCurrentlyAudible() && !wc.isAudioMuted()) heard++
+    }
+    console.log('Tab speaker audible checks', heard, 'of 20')
+    await wc.executeJavaScript("document.querySelector('#sound').click()", true)
+    assert.ok(heard >= 5, 'Viewer has samples but no audible output')
+    await until('muted speaker', () => !wc.isCurrentlyAudible())
+  }
   await Promise.all(
     viewers.map((viewer) =>
       fixtureContents(viewer).executeJavaScript(
         `(async()=>{
-    const track=document.querySelector('video').srcObject.getAudioTracks()[0]
+    const track=${tabStream} ? window.testTabTrack : document.querySelector('video').srcObject.getAudioTracks()[0]
+    // A short click can fall between frequency probes. Check every sample on
+    // the generated viewer track, without opening any input or output device.
+    if (${tabStream}) {
+      const reader=new MediaStreamTrackProcessor({track,maxBufferSize:32}).readable.getReader()
+      const wave=window.tabWave={samples:0,jumps:0,gaps:0}
+      let previous=0,zero=0
+      const scan=async()=>{
+        for (;;) {
+          const {value,done}=await reader.read()
+          if (done) return
+          const data=new Float32Array(value.numberOfFrames)
+          value.copyTo(data,{format:'f32-planar',planeIndex:0})
+          value.close()
+          for(const s of data){
+            if (!wave.samples && Math.abs(s)<.03) continue
+            if(!wave.samples) wave.firstLevel=Math.abs(s)
+            else if(Math.abs(s-previous)>.11) {
+              wave.firstJumpAt ??= wave.samples
+              wave.jumps++
+            }
+            wave.samples++
+            previous=s
+            zero=Math.abs(s)<.001?zero+1:0
+            if(zero===48) wave.gaps++
+          }
+        }
+      }
+      scan().catch(()=>wave.error=true)
+    }
     const context=new AudioContext({sinkId:{type:'none'},sampleRate:48000})
     await context.resume()
     const analyser=context.createAnalyser()
@@ -549,10 +628,9 @@ async function checkLoad(
         (viewer) => fixtureContents(viewer).executeJavaScript('toneHz()') as Promise<number>,
       ),
     )
-  const local = remote ? undefined : testTones(senders)
-  const read = () => viewers.map((v) => v.metrics as Record<string, number>)
+  const packets = (m: Record<string, number>) => (tabStream ? m.tabPackets : m.audioPackets)
   try {
-    await until('all audio streams', () => read().every((m) => m.audioPackets > 60)).catch((e) => {
+    await until('all audio streams', () => read().every((m) => packets(m) > 60)).catch((e) => {
       console.error(
         'Audio startup',
         senders.map((s) => s.metrics),
@@ -635,7 +713,10 @@ async function checkLoad(
           freezes: now.map((m) => m.freezes),
           lost: now.map((m) => m.audioLost),
           concealed: now.map((m) => m.audioConcealments),
-          drains: senders.map((s) => (s.metrics as Record<string, number>).audioDrains),
+          tabPackets: tabStream ? now.map((m) => m.tabPackets) : undefined,
+          drains: tabStream
+            ? now.map((m) => m.audioDrains)
+            : senders.map((s) => (s.metrics as Record<string, number>).audioDrains),
         }),
       )
       assert.notEqual(thermal, 'critical')
@@ -643,14 +724,27 @@ async function checkLoad(
         assert.ok(
           m.frames > last[j].frames &&
             m.presented > last[j].presented &&
-            m.audioPackets > last[j].audioPackets,
+            packets(m) > packets(last[j]),
           'Stream stalled ' + j,
         )
         assert.ok(outliers[j].length < 2, 'Wrong audio ' + j)
+        if (tabStream) {
+          assert.equal(m.audioDrains, 0, 'Tab audio drained ' + j)
+          assert.equal(m.audioLost, 0, 'Missing tab audio packets ' + j)
+        }
       }
       last = now
     }
     if (remote) remote.sampled = true
+    if (tabStream) {
+      for (const viewer of viewers) {
+        const wave = await fixtureContents(viewer).executeJavaScript('window.tabWave')
+        console.log('Tab waveform', viewer.slot, JSON.stringify(wave))
+        assert.ok(!wave.error && wave.samples >= 48000 * (soakSeconds - 1))
+        assert.equal(wave.jumps, 0, 'Tab audio discontinuity ' + viewer.slot)
+        assert.equal(wave.gaps, viewer.slot === 2 ? 1 : 0, 'Unexpected silence ' + viewer.slot)
+      }
+    }
     if (loadRecovery)
       assert.ok(recovered, 'Expected unchanged HD capture and encoder recovery from 15 to 24 fps')
     // Decoding can continue through repeated visible freezes. Check actual
@@ -837,9 +931,9 @@ async function checkPairedLoad(link: Link) {
     tones?.stop()
   }
 }
-async function until(label: string, ok: () => boolean) {
+async function until(label: string, ok: () => boolean | Promise<boolean>) {
   const start = Date.now()
-  while (!ok()) {
+  while (!(await ok())) {
     if (Date.now() - start > 18000) throw Error('Timed out: ' + label)
     await wait(60)
   }
@@ -926,7 +1020,41 @@ async function checkWindowsPlacement(
     .sort((a, b) => b.bounds.x + b.bounds.width - a.bounds.x - a.bounds.width)[0].workArea
   // Keep normal Chromium occlusion handling enabled on the source.
   const name = process.argv.find((arg) => arg.startsWith('--browser='))?.slice(10)
-  const browser = name ? windowsTestBrowser(name, area) : undefined
+  const short = virtual && process.argv.includes('--short-browser')
+  const ready = process.argv.includes('--ready-display')
+  if (ready) assert.ok(virtual && name, 'Use --ready-display with --playback-display and a browser')
+  const display = sender.control.playback
+  // Windows can enumerate an output before Electron delivers display-added.
+  // Check the live layout on events and between them, including refresh rates.
+  const layout = () =>
+    screen
+      .getAllDisplays()
+      .map(({ id, bounds, scaleFactor, displayFrequency, rotation }) =>
+        JSON.stringify([
+          id,
+          bounds,
+          scaleFactor,
+          displayFrequency,
+          rotation,
+          screen.getPrimaryDisplay().id === id,
+        ]),
+      )
+      .sort()
+  const baseline = layout()
+  let samples = 0
+  const layouts = new Set<string>()
+  const sample = () => {
+    layouts.add(JSON.stringify(layout()))
+    samples++
+  }
+  let monitor: NodeJS.Timeout | undefined
+  function stopMonitoring() {
+    clearInterval(monitor)
+    screen.off('display-added', sample)
+    screen.off('display-removed', sample)
+    screen.off('display-metrics-changed', sample)
+  }
+  const browser = name ? windowsTestBrowser(name, area, short) : undefined
   const original = browser
     ? undefined
     : new BrowserWindow({ x: area.x + 18, y: area.y + 18, width: 760, height: 500 })
@@ -983,9 +1111,29 @@ async function checkWindowsPlacement(
     }
     assert.ok(source, 'Disposable test window unavailable')
     const id = Number(source.id.split(':')[1])
+    const home = browser && virtual ? await browser.size(id) : undefined
     sender.control.warn = console.warn
     sender.control.start()
     await until('helper ready', () => sender.control.available)
+    if (ready) {
+      display.prepare(screen.getAllDisplays(), sender.control.link.windowLimit)
+      await until(
+        'display prepared before sharing',
+        () => display.standby === 'ready' && screen.getAllDisplays().length === ids.length + 1,
+      )
+      assert.equal(display.phase, undefined)
+      assert.equal(screen.getPrimaryDisplay().id, primary)
+      assert.ok(display.expected(screen.getAllDisplays()))
+      assert.deepEqual(
+        layout().filter((entry) => baseline.includes(entry)),
+        baseline,
+      )
+      sample()
+      screen.on('display-added', sample)
+      screen.on('display-removed', sample)
+      screen.on('display-metrics-changed', sample)
+      monitor = setInterval(sample, 40)
+    }
     sender.share(
       source,
       {},
@@ -993,6 +1141,17 @@ async function checkWindowsPlacement(
       virtual ? 'playback' : 'aside',
     )
     await placement()
+    if (browser && home) {
+      const moved = await browser.size(id)
+      console.log('Browser size before and during playback', home, moved)
+      if (short) {
+        assert.ok((home.height * 96) / home.dpi < 480)
+        assert.ok((moved.height * 96) / moved.dpi >= 480, 'Browser toolbar occupies the picture')
+        assert.ok(Math.abs(moved.width / moved.height - 1024 / 720) < 0.02)
+      } else {
+        assert.ok(Math.abs(moved.width / moved.height - home.width / home.height) < 0.02)
+      }
+    }
     const initial = viewer.video
     initial!.wc.send('update', 'verifyPattern')
     await motion(browser ? name + ' after picker share' : 'after drop')
@@ -1085,9 +1244,59 @@ async function checkWindowsPlacement(
     }
     cover.destroy()
     if (!original) {
+      if (browser && virtual) {
+        const tag = browser.openSecond()
+        let otherId = 0
+        await until('second browser window', async () => {
+          const window = (await sources()).find((s) => s.name.startsWith(tag + ' '))
+          otherId = Number(window?.id.split(':')[1])
+          return !!otherId && otherId !== id
+        })
+        await browser.checkSecond(id, otherId)
+        await motion('new browser window returned to the physical desktop')
+        assert.equal(viewer.video, initial)
+        assert.equal(sender.control.playback.phase, 'playing')
+      }
       viewer.finish()
       await until('browser returned', () => !sender.video && !sender.control.parked)
+      if (ready && browser && home) {
+        await until('display ready for another share', () => !display.phase)
+        assert.equal(display.standby, 'ready')
+        assert.deepEqual(await browser.size(id), home)
+        assert.ok(display.expected(screen.getAllDisplays()))
+        sender.share(source, {}, undefined, 'playback')
+        await placement()
+        viewer.video!.wc.send('update', 'verifyPattern')
+        await motion('second share on the same display')
+        viewer.finish()
+        await until(
+          'second browser return',
+          () => !sender.video && !sender.control.parked && !display.phase,
+        )
+        assert.equal(display.standby, 'ready')
+        assert.ok(display.expected(screen.getAllDisplays()))
+        sample()
+        stopMonitoring()
+        console.log('Prepared display layout samples', samples, 'distinct layouts', [...layouts])
+        assert.ok(samples > 50)
+        assert.equal(layouts.size, 1)
+        display.releaseStandby()
+        await display.whenClosed()
+      }
       if (virtual) await release()
+      if (ready) {
+        assert.deepEqual(layout(), baseline)
+        console.log('Two Chrome shares and returns, no display changes between setup and shutdown')
+      }
+      if (browser && home) {
+        const returned = await browser.size(id)
+        console.log('Restored browser size', returned)
+        assert.equal(returned.dpi, home.dpi)
+        assert.ok(
+          Math.abs(returned.width - home.width) <= 2 &&
+            Math.abs(returned.height - home.height) <= 2,
+        )
+      }
       return
     }
     assert.equal(original.isAlwaysOnTop(), !virtual)
@@ -1156,6 +1365,8 @@ async function checkWindowsPlacement(
     original.destroy()
     await until('actual closure', () => !sender.video && !viewer.video)
   } finally {
+    stopMonitoring()
+    display.releaseStandby()
     sender.finish()
     sender.control.playback.stop()
     await sender.control.playback.whenClosed()

@@ -6,7 +6,7 @@ import { Playback } from '../src/playback.ts'
 
 const screen = { id: 5, bounds: { x: 0, y: 0, width: 1512, height: 982 }, scaleFactor: 2 }
 const extra = { ...screen, id: 9, bounds: { ...screen.bounds, x: 1512, y: 982 } }
-function fixture(t, limit = 2) {
+function fixture(t, limit = 2, prepare = false) {
   t.mock.timers.enable({ apis: ['setTimeout'] })
   const writes = [],
     warnings = []
@@ -20,7 +20,8 @@ function fixture(t, limit = 2) {
     stdout: new PassThrough(),
     kill: t.mock.fn(),
   })
-  trial.start([screen], () => child, limit)
+  if (prepare) trial.prepare([screen], limit, () => child)
+  else trial.start([screen], () => child, limit)
   return { trial, child, writes, warnings }
 }
 test('temporary screen is isolated from arrangement and returned before shutdown', async (t) => {
@@ -182,6 +183,99 @@ test('one virtual Windows output serves multiple slots and rejects replacement d
   assert.ok(child.stdin.writableEnded)
   child.emit('close', 0)
 })
+test('Window dragging keeps one virtual display through independent drops and returns', async (t) => {
+  const { trial, child, writes, warnings } = fixture(t, 5, true)
+  const extended = [screen, extra]
+  const launch = () => assert.fail('Unexpected display switch')
+  assert.equal(trial.standby, 'preparing')
+  assert.equal(trial.phase, undefined)
+  child.stdout.write('ready virtual\n')
+  assert.equal(trial.standby, 'ready')
+  assert.ok(trial.expected(extended))
+  assert.deepEqual(writes, [])
+  const slots = Array.from(
+    { length: 5 },
+    (_, i) =>
+      new Playback(
+        (line) => writes.push(line),
+        assert.fail,
+        () => {},
+        trial,
+        i,
+      ),
+  )
+  for (let round = 0; round < 2; round++) {
+    for (const [i, slot] of slots.entries()) {
+      slot.start(extended, launch, 5)
+      assert.equal(writes.at(-1), 'playbackvirtual ' + i)
+      slot.reply('playing')
+    }
+    for (const slot of slots) {
+      slot.stop()
+      slot.reply('playbackend')
+      assert.equal(slot.phase, undefined)
+    }
+    t.mock.timers.tick(20000)
+    assert.equal(child.stdin.writableEnded, false)
+    assert.equal(trial.physical(extra), false)
+    assert.equal(trial.expected([screen]), false)
+    assert.equal(trial.expected([screen, { ...extra, id: 11 }]), false)
+  }
+  const closed = trial.whenClosed()
+  trial.releaseStandby()
+  trial.releaseStandby()
+  assert.equal(child.stdin.read().toString(), 'release\n')
+  child.emit('close', 0)
+  await closed
+  assert.equal(trial.whenClosed(), undefined)
+  assert.deepEqual(warnings, [])
+})
+test('turning off dragging waits for the last original, including a drop during startup', (t) => {
+  const { trial, child, writes } = fixture(t, 2, true)
+  trial.start([screen], assert.fail)
+  assert.deepEqual(writes, [])
+  child.stdout.write('ready virtual\n')
+  trial.reply('playing')
+  trial.releaseStandby()
+  trial.stop()
+  assert.equal(child.stdin.writableEnded, false)
+  trial.reply('playbackend')
+  assert.equal(child.stdin.writableEnded, true)
+  child.emit('close', 0)
+  assert.deepEqual(writes, ['playbackvirtual 0', 'endplayback'])
+})
+test('arming during an existing share reuses its display and releases it after a failed move', (t) => {
+  const { trial, child } = fixture(t)
+  child.stdout.write('ready virtual\n')
+  trial.reply('playing')
+  trial.prepare([screen, extra], 2, assert.fail)
+  trial.stop()
+  trial.reply('playbackend')
+  assert.equal(trial.standby, 'ready')
+  trial.start([screen, extra], assert.fail)
+  trial.reply('playbackfailed')
+  trial.reply('playbackend')
+  assert.ok(child.stdin.writableEnded)
+  child.emit('close', 0)
+  assert.equal(trial.standby, undefined)
+})
+for (const reason of ['cancel', 'timeout', 'crash', 'invalid']) {
+  test('idle Windows display preparation cleans up on ' + reason, (t) => {
+    const { trial, child, writes, warnings } = fixture(t, 2, true)
+    if (reason === 'cancel') trial.releaseStandby()
+    if (reason === 'timeout') t.mock.timers.tick(8000)
+    if (reason === 'invalid') child.stdout.write('ready 123\n')
+    if (reason !== 'crash') assert.ok(child.stdin.writableEnded)
+    child.emit('close', reason === 'crash' ? 1 : 0)
+    child.stdout.write('ready virtual\n')
+    t.mock.timers.tick(20000)
+    assert.equal(child.kill.mock.callCount(), 0)
+    assert.equal(trial.standby, undefined)
+    assert.equal(trial.whenClosed(), undefined)
+    assert.deepEqual(writes, [])
+    assert.equal(warnings.length, Number(reason !== 'cancel'))
+  })
+}
 test('only pending windows fall back if a virtual output cannot be attached', (t) => {
   const { trial, child } = fixture(t)
   const { second, launch } = attach(t, trial)

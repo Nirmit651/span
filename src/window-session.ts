@@ -443,7 +443,13 @@ export function windowSession(
       control.write('unpark')
     }
     if (op === 'soundActive' && !video.sender && typeof d === 'boolean') {
-      video.wc.send('update', 'tabSound', data.tab === true)
+      const pcm =
+        d &&
+        data.tab === true &&
+        Number.isSafeInteger(data.pcm) &&
+        data.pcm > 0 &&
+        data.pcm <= 0xffffffff
+      video.wc.send('update', 'tabSound', pcm ? data.pcm : data.tab === true)
       video.wc.send('update', 'soundActive', d)
     }
     if (op === 'presented' && video.sender) moveAside()
@@ -519,7 +525,8 @@ export function windowSession(
       audioWindow &&
       soundEnabled &&
       soundReady &&
-      data === soundVersion &&
+      (data === soundVersion ||
+        (tabSound && data?.pcm === true && data.version === soundVersion)) &&
       !audioPipe
     ) {
       if (sourceHidden) {
@@ -539,7 +546,12 @@ export function windowSession(
             chooserTag = ''
             tabLive = true
             status = 'Sharing one window with tab audio'
-            link.send('soundActive', { token, value: true, tab: true })
+            link.send('soundActive', {
+              token,
+              value: true,
+              tab: true,
+              pcm: data?.pcm ? version : undefined,
+            })
             state()
           },
           (failed) => {
@@ -606,6 +618,10 @@ export function windowSession(
         refresh = undefined
         warning('Video could not refresh. Bring the original into view or share the window again.')
       }
+    }
+    if (op === 'audioUnavailable' && !video.sender) {
+      link.send('returnSound', { token })
+      return
     }
     if (op === 'audioUnavailable' && video.sender) {
       if (audioWindow) {

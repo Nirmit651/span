@@ -1,4 +1,4 @@
-# Security and release gates
+# Security and trust
 
 ## Trust boundary
 
@@ -36,7 +36,7 @@ If the native input helper exits unexpectedly, Span stops sharing, disables disc
 
 ## Before distribution
 
-1. Review all lockfile changes. Run `npm ci`, `npm audit --audit-level=high`, `npm run build`, `npm test`, `npm run smoke` and `npm run package` on each supported architecture. Review Electron security updates, runtime licenses and the generated Third-party notices.txt. The packager copies the pinned Electron distribution and bundles compiled project files. Review ASAR integrity and Electron fuses before public distribution.
-2. Obtain explicit release approval. A [local development signature](distribution.md#macos) helps macOS recognize Span across rebuilds. Ad hoc builds can lose grants on each update. For distribution use an Apple Developer ID Application identity, hardened runtime and reviewed Electron entitlements. Sign nested binaries and frameworks inside out. Verify, submit with notarytool, staple and validate on a clean machine. Follow [Apple notarization](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/) and [Electron signing](https://www.electronjs.org/docs/latest/tutorial/code-signing). Use a stable identity and install path for permission continuity.
-3. On Windows obtain an appropriate code signing identity. Sign application components and installer using SHA-256 Authenticode and a trusted timestamp. Verify signatures and publisher on a clean machine. See [Microsoft SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-sign-a-file). Development directories are not signed release installers. Signing cannot guarantee scanner acceptance.
-4. Keep Gatekeeper, Defender, SmartScreen and Norton enabled. If a build is flagged, stop distribution, preserve the detection name, build hash, signing status and engine version, investigate and reproduce. After independent review and approval to send the artifact, use [Microsoft software developer submission](https://www.microsoft.com/en-us/wdsi/filesubmission) or [Norton file review](https://support.norton.com/sp/en/gb/home/current/solutions/kb20090410134005EN). Never upload private user data or keys. Do not add exclusions or relax protections.
+- Check the exact revision, dependencies, licenses, Electron fuses and native helpers. Run the [developer checks](verification.md) and verify the [published packages](distribution.md). Keep signing material, local reports and saved pairings private.
+- Mac previews are ad hoc signed and unnotarized. Warn users about the possible first-launch block. An ad hoc signature does not establish the publisher. For verified distribution, use Developer ID and Apple notarization.
+- Microsoft signs the Store MSIX after certification. An unsigned submission package is only for Partner Center. Independently distributed Windows packages need separate signing and verification.
+- If a security product flags a release, pause distribution and investigate the exact build and detection. Keep protections on. Do not add exclusions. Avoid posting sensitive information to public issues.

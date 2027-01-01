@@ -1,79 +1,80 @@
-# Packaging and the download site
+# Releasing Span
 
-Run all commands from a clean checkout at the exact revision approved for testing. Follow the [build instructions](../README.md#build) first. Use a private signing machine with the native tools and credentials for each platform. Do not put signing keys, certificates with private keys, passwords, or notarization credentials in the repository or in chat.
+The [Mac preview](#mac-preview-on-github) and [Windows Store package](#windows-microsoft-store) are separate builds. Start with a clean checkout of one reviewed commit, install the [toolchain](../README.md#build) and run `npm ci`, `npm run build` and `npm test`. Check [security](security.md) and [desktop behavior](verification.md) before publishing. Keep credentials, device profiles, test reports and build logs out of Git.
+
+## Mac preview on GitHub
+
+Use an Apple silicon Mac with Xcode Command Line Tools.
+
+```sh
+git status --short
+git rev-parse HEAD
+npm run installer -- --preview
+cd out/installers
+shasum -a 256 -c Span-0.1.0-macOS-arm64-preview.dmg.sha256
+```
+
+Update the filename when changing versions. The command ignores any private development signing identity, uses ad hoc signing and checks the installed payload in a temporary directory. It doesn't submit anything to Apple. The preview can't establish a verified publisher. A local test launch doesn't reproduce Gatekeeper's first launch after a browser download.
+
+1. Confirm the tree was clean and both CI jobs passed for the intended commit. Review the DMG, its Applications shortcut, notices, app version, architecture and checksum. Check that the archive has no local profiles or development certificates.
+2. In [GitHub Releases](https://github.com/Nirmit651/span/releases) choose **Draft a new release**. Select a new tag such as `v0.1.0-preview.1` at the exact tested commit. Use a new version and tag for each future release.
+3. Attach only the matching DMG and its `.sha256` file. Mark **pre-release**. Put the [first-launch warning and verification steps](faq.md#how-do-i-install-the-mac-preview) above the change list. Include supported systems and the matching Windows build instructions. Review the draft before publishing. See [GitHub's release guide](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository).
+4. Download the published files and compare the checksum. Test the browser download on a clean Mac. Use the specific tag link for a preview, since GitHub's latest stable release link can skip it. Update the [website](#website) separately.
+
+## Windows Microsoft Store
+
+Use the **MSIX** route. [Microsoft signs the Store package after certification](https://learn.microsoft.com/en-us/windows/apps/package-and-deploy/code-signing-options). There is no need to buy a code-signing certificate for this route. Submitting an EXE or MSI has different signing rules.
+
+### 1. Create the listing
+
+- Start at [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com/). Complete identity verification privately. Microsoft's [account guide](https://learn.microsoft.com/en-us/windows/apps/publish/prepare-developer-account) explains which account types are free. Individual is for independent personal publishing. Use Company when publishing for a business, trade or profession. You can't convert an Individual account to a Company account. Check the public publisher details before continuing.
+- In [Partner Center](https://partner.microsoft.com/dashboard), open **Apps and games**, create an **MSIX or PWA app** and [reserve an available name](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/reserve-your-apps-name). Keep the exact reserved title.
+- In **Product management → Product identity**, copy **Package/Identity/Name**, **Package/Identity/Publisher** and **Package/Properties/PublisherDisplayName**. Keep the punctuation and capitalization. The package name is different from the friendly title.
+
+### 2. Build on Windows 11 x64
+
+Install the Windows SDK including MakeAppx and the C++ build tools. In PowerShell, from the checkout, run this and paste the values at the prompts. They stay out of the source files, but publisher information is part of the package.
+
+```powershell
+$env:SPAN_STORE_NAME = Read-Host 'Package/Identity/Name'
+$env:SPAN_STORE_PUBLISHER = Read-Host 'Package/Identity/Publisher including CN='
+$env:SPAN_STORE_DISPLAY_NAME = Read-Host 'Package/Properties/PublisherDisplayName'
+$env:SPAN_STORE_TITLE = Read-Host 'Reserved product title'
+$env:SPAN_STORE_VERSION = '1.0.0.0'
+npm run installer -- --store
+```
+
+The Store version is separate from Span's preview version. Start with `1.0.0.0` for a first submission and increase one of the first three parts for updates. The first part must be positive. Leave the fourth at zero for the Store. See [Microsoft's package requirements](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/app-package-requirements).
+
+Look for the file ending in `-store-submission.msix` under `out/installers`. Packaging unpacks the MSIX, compares the payload and runs it with a disposable profile. The unsigned file is for Partner Center only. Running extracted files doesn't verify Store installation. Test an installed copy through a limited audience or a separately signed test package. Run the Windows App Certification Kit and check update, removal, local discovery and the native helper.
+
+### 3. Submit for review
+
+1. Start a [new submission](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/create-app-submission). Choose free pricing, availability, category, properties and age ratings. Upload the Store MSIX under **Packages**.
+2. Describe the second-computer requirement and local network. Provide real screenshots made with the test pattern, a support contact, and the [privacy notice](https://github.com/Nirmit651/span/blob/main/docs/privacy.md). Review the notice against the shipping build. Add the [PolyForm Noncommercial license](https://github.com/Nirmit651/span/blob/main/LICENSE.md) under [Additional license terms](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/add-additional-information) and check the final listing.
+3. Explain the restricted `runFullTrust` capability. Span is an Electron desktop app with a Win32 helper. It needs desktop window placement and capture, local network communication and user-authorized input control across applications. It runs at normal user integrity. The optional Windows virtual display requires a previously enabled driver. Span does not install that driver.
+4. Give reviewers a reproducible path. Use two computers with compatible Span versions on one private network. Pair by comparing codes. Choose **Settings → Open test pattern**, share the pattern, then return it. Control, sound and extra displays are optional. Include instructions for getting the matching peer build.
+5. Follow the [Store readiness checklist](https://learn.microsoft.com/en-us/windows/apps/publish/store-readiness-checklist). Review contact information, release timing and rights before selecting **Submit for certification**. Only replace the website's Windows build link once the public Store listing works.
 
 ## Development updates
 
 ### macOS
 
-Use one Keychain code-signing identity for development, preferably Apple Development. Run `security find-identity -p codesigning` locally. Choose the exact 40-character certificate fingerprint for your own identity. Pin it in the checkout with `git config --local span.macSigningIdentity <fingerprint>` (replace the placeholder). Only the public fingerprint goes in Git's local configuration. For a single build, `SPAN_MAC_DEV_IDENTITY` takes precedence. An invalid or unavailable configured identity stops packaging. Without a setting, development builds use ad hoc signing.
-
-Local builds from `npm run package`, `npm run package -- --stage` and `npm run installer` sign the app and its helpers with the configured identity. Keep using the same installed path. A new checkout needs its own setting. Switching from an ad hoc build can require one more Keychain approval and new Accessibility and Screen Recording grants. A stable [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) lets macOS recognize the app across rebuilds. It cannot grant permissions. A local self-signed certificate is for development on this Mac only. It does not establish publisher trust. The publisher build (`--signed`) always requires Developer ID and ignores this setting.
-
-Span links a Mac launcher against the bundled Electron framework. Packaging checks that its build UUID differs from stock Electron because [macOS uses that UUID for Local Network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Keep the same signing identity and check discovery and reconnection after replacing an installed build.
+For repeat builds, select a local Keychain code-signing identity with `security find-identity -p codesigning`. Pin its 40-character fingerprint with `git config --local span.macSigningIdentity <fingerprint>`. For one build `SPAN_MAC_DEV_IDENTITY` overrides it. Missing configuration uses an ad hoc signature. An invalid configured identity fails the build. Keep the same install path and check screen, input, Keychain and local network access after updates. The public preview ignores this identity.
 
 ### Windows
 
-Use the same checkout for repeat builds. The build checks the native sources, build recipe, compiler settings and existing helper digest before reusing `dist/input.exe`. After changing SDK files or other tools in place, force a rebuild with `npm run build -- --force-native`. Antivirus can still scan any file.
+Repeat builds reuse an unchanged native helper. With the development copy closed, `npm run package -- --refresh` updates app files in `out/Span` without replacing either executable. Native or runtime changes require full packaging. To build a development ZIP after compiling, use `node scripts/package.mjs --portable`. This is separate from Store distribution.
 
-For app code and UI changes, quit the target development copy and run `npm run package -- --refresh`. The default target is `out/Span`. For another development folder use `npm run package -- --refresh "C:\path\to\Span"`. The target must match a local record in `out/build-records` with the same Electron version and app version. Only changed app assets are replaced. Both executables stay in place. Use a full package for a changed helper, runtime, executable icon, licensing files or package metadata. Fresh packages, including `--stage`, always contain independent copies of the executables.
+### Local installers
 
-## Development installers
+`npm run installer` builds a development DMG or MSIX. `SPAN_CHECK_INSTALLER=1` enables the extraction checks for local development packages. Preview and Store builds already perform those checks. The packager uses an application file allowlist, Electron ASAR integrity, runtime fuses and separate native helpers. It includes license notices. Copy a tested build aside before rebuilding the same version.
 
-Run `npm ci`, `npm run build`, `npm test`, then `npm run installer`. This builds in a fresh temporary folder under `out`, separate from any installed development app. The packager copies an explicit list of application assets. It emits a versioned file and a SHA-256 sidecar in `out/installers`. The same version, architecture and status replace an earlier local output. To preserve a candidate, save it separately before rebuilding.
+## Optional publisher signing
 
-- **Mac** requires Xcode Command Line Tools. The development DMG uses the pinned local identity or an ad hoc signature. Both check bundle integrity. Neither establishes a trusted publisher. The DMG contains Span.app and an Applications shortcut. The signed `native/playback-display` helper uses private macOS classes. Test it on each supported macOS version. A failed start leaves sharing available on the physical display. Run `hdiutil verify` on the image. From the output directory run `shasum -a 256 -c <filename>.sha256`.
-- **Windows** requires the x64 Windows SDK with MakeAppx, including when using Zig. The Windows 11 package uses the packaged desktop app model at normal user integrity. Packaging unpacks the MSIX and compares the two executables and the complete app archive with the inputs. Use `Get-FileHash -Algorithm SHA256` and compare the result with the sidecar. An unsigned development MSIX is a packaging test. Do not install an untrusted certificate to open it. Use the unpackaged development build for local testing.
-
-- **Windows portable ZIP** runs without MSIX registration or an SDK. On Windows 11 x64, run `npm run build` and `node scripts/package.mjs --portable`. The packager extracts the ZIP, compares both executables and the app archive, then launches the extracted copy with a disposable profile. Verify the sidecar and extract the entire ZIP into its own directory before launching `Span.exe`. It is unsigned. A checksum alone cannot identify the publisher. Keep OS and antivirus protections enabled.
-
-All three packages use [Electron ASAR integrity](https://www.electronjs.org/docs/latest/tutorial/asar-integrity) for the application code and UI. Packaging compares each archived file with its source and embeds the header hash in the Mac bundle or Windows executable before signing. The [runtime fuses](https://www.electronjs.org/docs/latest/tutorial/fuses) restrict loading to the archive and disable RunAsNode, NODE_OPTIONS and Node inspector arguments. Helpers live in the separate `native` resources directory so launching them needs no temporary extraction. Keep publisher signature checks for the runtime and helpers. Unpackaged development copies still support the separate refresh workflow.
-
-The desktop CI workflow extracts each installer, launches the extracted app with an empty profile and restarts it with the same profile to check audio. For the same checks locally, set `SPAN_CHECK_INSTALLER=1` when running `npm run installer`. The test neither registers the MSIX nor replaces the installed app. CI has read-only repository permissions and does not upload installers. A checksum identifies the file tested. Use the publisher signature to authenticate a download.
-
-## Check a signing machine
-
-After configuring the variables for your platform below, run `npm run release:check`. It lists missing prerequisites without building, signing or sending anything. macOS checks the local Developer ID identity, the presence of a notarization profile name and the Apple tools. Windows checks the current user's code signing certificate, validity dates, private key, exact publisher, timestamp URL format and SDK tools. The check cannot verify the notarization account, the timestamp service or publisher trust. Test those on the authorized signed build.
-
-## Apple Developer ID
-
-Use an [Apple Developer ID Application certificate](https://developer.apple.com/help/glossary/developer-id-certificate/) with the private key in Keychain. A DMG uses the Application identity. An Installer identity is for a signed PKG. Check the available identities locally with `security find-identity -v -p codesigning`.
-
-```sh
-export SPAN_MAC_IDENTITY="Developer ID Application: Your Organization (TEAMID1234)"
-npm run installer -- --signed
-```
-
-The signing path uses a secure timestamp, hardened runtime and inside-out signatures for input, framework libraries and tools, helper apps, frameworks and Span. Only the Electron applications get the JIT entitlement. The first image is marked unnotarized. Test the signed app's launch, capture and helper permissions before submission. Reuse the same certificate identity, bundle ID and installation location across updates.
-
-**Only after authorization to send the build to Apple**, create a local Keychain profile using `xcrun notarytool store-credentials` and follow Apple's [notarization instructions](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution). The following command builds a fresh signed DMG, submits it to Apple, waits, staples the ticket and checks Gatekeeper. This does not publish a GitHub release.
-
-```sh
-export SPAN_NOTARY_PROFILE="span-notary"
-npm run installer -- --signed --notarize
-```
-
-On a clean Mac, open the downloaded image, drag Span into Applications and launch it. Verify the publisher, permissions, pairing and helper after an upgrade. Remove Span by quitting it and moving the app to Trash. Forget paired devices first if also removing trust.
-
-## Windows Authenticode
-
-Use a trusted code signing certificate accessible to SignTool through the current user's Personal store. Confirm the subject and thumbprint locally with `Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert`. Set the publisher to the exact subject of your certificate. Confirm the timestamp endpoint with your certificate provider. The following are placeholders.
-
-```powershell
-$env:SPAN_WIN_THUMBPRINT = '<certificate thumbprint without spaces>'
-$env:SPAN_WIN_PUBLISHER = '<exact subject including CN=>'
-$env:SPAN_TIMESTAMP_URL = '<provider RFC 3161 endpoint>'
-npm run installer -- --signed
-```
-
-[SignTool](https://learn.microsoft.com/en-us/windows/win32/seccrypto/signtool) uses the thumbprint to select a certificate. Both file and timestamp digests are SHA-256. The app and helper are signed before packaging. The final MSIX is signed and verified too. Preserve the package identity and publisher on upgrades and increment the version. Review the [MSIX manifest](../packaging/AppxManifest.xml) before the first release. On a clean Windows 11 PC, open the signed MSIX with App Installer and check the publisher. Test install, launch, local networking, helper control, upgrade and removal from Settings → Apps → Installed apps.
+- **Mac** — Set `SPAN_MAC_IDENTITY` to a Developer ID Application identity and `SPAN_NOTARY_PROFILE` to a local notarytool Keychain profile. Run `npm run release:check`. When authorized to send the build to Apple, `npm run installer -- --signed --notarize` signs nested code, submits the DMG, staples the ticket and checks it. Follow [Apple's notarization guidance](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution/). The experimental virtual display helper uses private APIs. Confirm acceptance on each supported OS.
+- **Windows outside the Store** — Use SignTool with a certificate in the current user's Personal store. Set `SPAN_WIN_THUMBPRINT`, `SPAN_WIN_PUBLISHER` and `SPAN_TIMESTAMP_URL`, run `npm run release:check`, then `npm run installer -- --signed`. Verify the timestamp and publisher on a clean machine.
 
 ## Website
 
-Open [site/index.html](../site/index.html) locally or run `npm run site:test -- --preview` to check five viewport sizes and generate local PNG previews in `out`. The demo uses static files, including two original generated landscape images. It never requests device access. No external fonts, tracking or API keys are needed.
-
-The site links to the repository and [GitHub Releases](https://github.com/Nirmit651/span/releases). When the first signed installers are available, update the availability message and verify the download links. The site and desktop releases are independent.
-
-After approval to publish the website, choose **Settings → Pages → Source → GitHub Actions** in GitHub and run **Actions → Publish Span website → Run workflow** on main. The [manual workflow](../.github/workflows/pages.yml) exports only `site/` and uses the GitHub Pages environment. See [GitHub's Pages documentation](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages). Changes to main alone never trigger it.
-
-Before distributing any desktop release, complete the [security checklist](security.md), run the [physical tests](verification.md), review licenses, and obtain release approval. A valid signature or a passing CI job alone does not establish release readiness.
+Run `npm run site:test -- --preview` to check the demo and layout at five sizes. Review the local images in `out`. Verify the published release tag before running **Actions → Publish Span website → Run workflow** on main. The [manual workflow](../.github/workflows/pages.yml) exports only `site/`. It never uploads local builds.

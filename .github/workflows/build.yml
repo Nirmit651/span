@@ -178,6 +178,22 @@ jobs:
       - name: Build and verify the development installer without publishing
         run: node scripts/package.mjs --installer
         timeout-minutes: 4
+      - name: Check a Store submission with a fictional publisher
+        if: runner.os == 'Windows'
+        env:
+          SPAN_STORE_NAME: Example.Span
+          SPAN_STORE_PUBLISHER: CN=Example
+          SPAN_STORE_DISPLAY_NAME: Example
+          SPAN_STORE_TITLE: Span
+          SPAN_STORE_VERSION: '1.0.0.0'
+        run: node scripts/package.mjs --installer --store
+        timeout-minutes: 4
+      - name: Check the Apple silicon preview without a developer identity
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
+        env:
+          SPAN_MAC_DEV_IDENTITY: deliberately-invalid
+        run: node scripts/package.mjs --installer --preview
+        timeout-minutes: 4
       - name: Extract and run the portable Windows build
         if: runner.os == 'Windows'
         run: node scripts/package.mjs --portable

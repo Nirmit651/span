@@ -214,14 +214,43 @@ function dmg(root, file, signed, notarize) {
   run('hdiutil', 'verify', file)
 }
 
-function msix(root, app, file, version, signed) {
-  const makeappx = sdk('makeappx')
-  const publisher = signed ? env.SPAN_WIN_PUBLISHER : 'CN=Span Development'
-  const xml = readFileSync('packaging/AppxManifest.xml', 'utf8')
-    .replace('@VERSION@', version + '.0')
-    .replace('@PUBLISHER@', () =>
-      publisher.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;'),
+export function windowsManifest(version, signed, store, settings = env) {
+  const fields = {
+    NAME: 'Span.Workspace',
+    PUBLISHER: signed ? settings.SPAN_WIN_PUBLISHER : 'CN=Span Development',
+    DISPLAY_NAME: 'Span',
+    TITLE: 'Span',
+    VERSION: version + '.0',
+  }
+  if (store) {
+    if (signed) throw Error('Store builds use Microsoft signing')
+    for (const field of Object.keys(fields)) {
+      const key = 'SPAN_STORE_' + field
+      const value = settings[key]
+      if (!value?.trim() || value !== value.trim() || /[\p{Cc}]/u.test(value))
+        throw Error('Check ' + key + ' against Partner Center')
+      fields[field] = value
+    }
+    if (!/^[A-Za-z0-9.-]{3,50}$/.test(fields.NAME) || !/^CN=.+/.test(fields.PUBLISHER))
+      throw Error('Check SPAN_STORE_NAME and SPAN_STORE_PUBLISHER against Partner Center')
+    if (
+      !/^[1-9]\d{0,4}\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.0$/.test(fields.VERSION) ||
+      fields.VERSION.split('.').some((n) => Number(n) > 65535)
     )
+      throw Error('Use a Store version such as 1.0.0.0 with the fourth part reserved for Microsoft')
+  }
+  return readFileSync('packaging/AppxManifest.xml', 'utf8').replace(/@([A-Z_]+)@/g, (_, key) =>
+    fields[key]
+      .replaceAll('&', '&amp;')
+      .replaceAll('"', '&quot;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;'),
+  )
+}
+
+function msix(root, app, file, version, signed, store) {
+  const xml = windowsManifest(version, signed, store)
+  const makeappx = sdk('makeappx')
   writeFileSync(join(app, 'AppxManifest.xml'), xml)
   for (const size of [44, 50, 150])
     cpSync('assets/span-' + size + '.png', join(app, 'Assets', 'span-' + size + '.png'))
@@ -291,14 +320,17 @@ function checkPayload(root, file) {
   console.log('Verified clean launch and sound restart from the extracted package')
 }
 
-export async function makeInstaller(root, app, version, signed, notarize, portable = false) {
-  const status = portable
-    ? 'portable-unsigned'
-    : !signed
-      ? 'development'
-      : mac && !notarize
-        ? 'unnotarized'
-        : 'signed'
+export async function makeInstaller(
+  root,
+  app,
+  version,
+  { signed, notarize, portable, preview, store },
+) {
+  let status = 'development'
+  if (store) status = 'store-submission'
+  else if (preview) status = 'preview'
+  else if (portable) status = 'portable-unsigned'
+  else if (signed) status = mac && !notarize ? 'unnotarized' : 'signed'
   const name =
     ['Span', version, mac ? 'macOS' : 'Windows', process.arch, status].join('-') +
     (mac ? '.dmg' : portable ? '.zip' : '.msix')
@@ -306,10 +338,16 @@ export async function makeInstaller(root, app, version, signed, notarize, portab
   if (mac) dmg(root, file, signed, notarize)
   else {
     if (portable) portableZip(root, app, file)
-    else msix(root, app, file, version, signed)
+    else msix(root, app, file, version, signed, store)
     checkWindowsPayload(app, join(root, 'unpacked'))
   }
-  if (portable || env.GITHUB_ACTIONS === 'true' || env.SPAN_CHECK_INSTALLER === '1')
+  if (
+    preview ||
+    store ||
+    portable ||
+    env.GITHUB_ACTIONS === 'true' ||
+    env.SPAN_CHECK_INSTALLER === '1'
+  )
     checkPayload(root, file)
   const hash = createHash('sha256')
   for await (const data of createReadStream(file)) hash.update(data)

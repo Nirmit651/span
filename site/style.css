@@ -752,6 +752,17 @@ details p {
 #download img {
   margin-bottom: 18px;
 }
+#download p {
+  max-width: 38em;
+}
+#download .install-note {
+  font-size: 15px;
+  line-height: 1.6;
+}
+.install-note a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 footer {
   padding: 38px 0;
   gap: 28px;

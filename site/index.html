@@ -10,7 +10,7 @@
     />
     <title>Span — One workspace for Mac and Windows</title>
     <link rel="icon" href="span.png" />
-    <link rel="stylesheet" href="style.css?v=2" />
+    <link rel="stylesheet" href="style.css?v=3" />
     <script src="demo.js?v=2" defer></script>
   </head>
   <body id="top">
@@ -285,7 +285,7 @@
           <details>
             <summary>What do I need?</summary>
             <p>
-              The alpha targets Apple silicon Macs on macOS 14 or later and Windows 11 x64 PCs. Both
+              The preview supports Apple silicon Macs on macOS 14 or later and Windows 11 x64 PCs. Both
               machines need Span and a shared private network. Mac window capture requires Screen
               &amp; System Audio Recording permission. Control requires Accessibility.
             </p>
@@ -294,8 +294,8 @@
             <summary>Does my app actually move?</summary>
             <p>
               The original computer runs the app and sends a live view of the chosen window. Keep
-              both computers awake. The original can reappear for clicks. Minimizing it can freeze
-              or end the stream.
+              both computers awake. Some apps pause when minimized. Use Window placement to keep
+              the original drawing in the background.
             </p>
           </details>
           <details>
@@ -308,10 +308,26 @@
           <details>
             <summary>What about audio and files?</summary>
             <p>
-              Dragging a window leaves audio on the source. Manual sharing offers system audio,
-              including other apps. Support varies. To move files, use Send files, accept the
-              transfer, then drag them out or copy them. A single drag across screens is still in
-              development.
+              Sound stays on the source by default. Click Request sound in the viewer and select
+              the playing browser tab on the other computer. To copy files, drop them into Span
+              and accept them on the receiving computer.
+            </p>
+          </details>
+          <details>
+            <summary>Why does my Windows display blink?</summary>
+            <p>
+              Connecting or disconnecting a virtual monitor can briefly blank the screen. With
+              temporary placement enabled, choose Keep the virtual display ready when turning on
+              Window dragging. Span can then reuse that monitor for later shares.
+            </p>
+          </details>
+          <details>
+            <summary>Will my Mac show a security warning?</summary>
+            <p>
+              It may block the first launch. Apple hasn't notarized this preview. If you trust
+              the download and macOS can't verify the developer, try opening Span, then go to
+              System Settings → Privacy &amp; Security → Open Anyway. This may be unavailable on a
+              managed Mac. Stop if macOS reports damage or malware.
             </p>
           </details>
           <details>
@@ -325,7 +341,7 @@
           <details>
             <summary>Is Span ready for everyday use?</summary>
             <p>
-              Span is in alpha. Focus, pointer smoothness and video playback can vary. Protected
+              Span is in preview. Focus, pointer smoothness and video playback can vary. Protected
               content and some menus or dialogs may be unavailable. Try it with disposable content
               first.
             </p>
@@ -334,24 +350,30 @@
       </section>
       <section id="download">
         <img src="span.png" alt="" width="72" height="72" />
-        <h2>Get Span <em>for free.</em></h2>
+        <h2>Get the <em>preview.</em></h2>
         <p>
-          Span is in alpha. You can build it from source today. <br />Signed installers aren’t
-          available yet. They’ll appear on GitHub Releases.
+          Free for noncommercial use. Install Span on both computers.
+          <br />The Windows version is available from source while we prepare for the Microsoft Store.
         </p>
         <div class="actions">
-          <a class="cta" href="https://github.com/Nirmit651/span/releases"
-            ><svg><use href="#github" /></svg>GitHub Releases<svg><use href="#external" /></svg
+          <a class="cta" href="https://github.com/Nirmit651/span/releases/tag/v0.1.0-preview.1"
+            ><svg><use href="#apple" /></svg>Mac preview<svg><use href="#external" /></svg
           ></a>
           <a class="guide" href="https://github.com/Nirmit651/span#build"
-            >Build from source <svg><use href="#external" /></svg
+            ><svg><use href="#win" /></svg>Build for Windows <svg><use href="#external" /></svg
           ></a>
         </div>
+        <p class="install-note">
+          Apple silicon, macOS 14 or later. Apple hasn't notarized this preview.
+          <br />Your Mac may block the first launch.
+          <a href="https://github.com/Nirmit651/span/blob/main/docs/faq.md#how-do-i-install-the-mac-preview">Check the download and open Span</a>
+        </p>
       </section>
     </main>
     <footer class="wrap">
       <a class="brand" href="#top"><img src="span.png" alt="" />Span</a
-      ><a href="https://github.com/Nirmit651/span/blob/main/ROADMAP.md">Roadmap</a
+      ><a href="https://github.com/Nirmit651/span/blob/main/docs/privacy.md">Privacy</a
+      ><a href="https://github.com/Nirmit651/span/blob/main/LICENSE.md">License</a
       ><a href="https://github.com/Nirmit651/span/issues">Report an issue</a>
     </footer>
   </body>

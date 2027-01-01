@@ -43,6 +43,8 @@ for (const file of [
   cpSync('ui/' + file, 'dist/' + file)
 if (process.argv.includes('--media-only')) process.exit(0)
 if (process.platform === 'darwin') {
+  // Otherwise clang uses the build Mac's OS as the minimum for all three helpers.
+  process.env.MACOSX_DEPLOYMENT_TARGET = '14.0'
   execFileSync(
     'clang++',
     [

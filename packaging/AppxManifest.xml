@@ -4,10 +4,10 @@
  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
  IgnorableNamespaces="uap uap10 rescap">
-  <Identity Name="Span.Workspace" Version="@VERSION@" ProcessorArchitecture="x64" Publisher="@PUBLISHER@"/>
+  <Identity Name="@NAME@" Version="@VERSION@" ProcessorArchitecture="x64" Publisher="@PUBLISHER@"/>
   <Properties>
-    <DisplayName>Span</DisplayName>
-    <PublisherDisplayName>Span</PublisherDisplayName>
+    <DisplayName>@TITLE@</DisplayName>
+    <PublisherDisplayName>@DISPLAY_NAME@</PublisherDisplayName>
     <Logo>Assets\span-50.png</Logo>
   </Properties>
   <Dependencies>
@@ -16,7 +16,7 @@
   <Resources><Resource Language="en-us"/></Resources>
   <Applications>
     <Application Id="Span" Executable="Span.exe" uap10:RuntimeBehavior="packagedClassicApp" uap10:TrustLevel="mediumIL">
-      <uap:VisualElements DisplayName="Span" Description="Share a live window between Mac and Windows"
+      <uap:VisualElements DisplayName="@TITLE@" Description="Share a live window between Mac and Windows"
         Square150x150Logo="Assets\span-150.png" Square44x44Logo="Assets\span-44.png" BackgroundColor="transparent"/>
     </Application>
   </Applications>

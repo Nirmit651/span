@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { extractFile } from '@electron/asar'
-import { archiveApp, macDevelopmentIdentity } from '../scripts/installer.mjs'
+import { archiveApp, macDevelopmentIdentity, windowsManifest } from '../scripts/installer.mjs'
 import { nativePath } from '../src/native-path.ts'
 
 test('installer integrity covers the app while native helpers stay at fixed paths', async (t) => {
@@ -42,6 +42,46 @@ test('a configured development fingerprint is exact and cannot request ad hoc si
   for (const invalid of ['', '-', 'Span Local Development', 'a'.repeat(39)]) {
     process.env[key] = invalid
     assert.throws(macDevelopmentIdentity, /fingerprint/)
+  }
+})
+
+test('Store packages require their own identity and a valid Store version', () => {
+  const store = {
+    SPAN_STORE_NAME: 'Example.Span',
+    SPAN_STORE_PUBLISHER: 'CN=Example & Co',
+    SPAN_STORE_DISPLAY_NAME: 'A < B',
+    SPAN_STORE_TITLE: 'Span "Preview"',
+    SPAN_STORE_VERSION: '1.0.1.0',
+  }
+  const render = (overrides) => windowsManifest('0.1.0', false, true, { ...store, ...overrides })
+  const xml = render()
+  assert.match(xml, /Name="Example.Span" Version="1.0.1.0"/)
+  assert.match(xml, /Publisher="CN=Example &amp; Co"/)
+  assert.ok(xml.includes('<PublisherDisplayName>A &lt; B</PublisherDisplayName>'))
+  assert.equal(xml.split('Span &quot;Preview&quot;').length, 3)
+  assert.doesNotMatch(xml, /Development|@[A-Z_]+@/)
+  for (const key of Object.keys(store)) assert.throws(() => render({ [key]: '' }))
+  for (const version of ['0.1.0.0', '1.0.0.1', '1.0.0', '1.65536.0.0', '1.03.0.0'])
+    assert.throws(() => render({ SPAN_STORE_VERSION: version }), /version/)
+  assert.throws(() => render({ SPAN_STORE_NAME: 'invalid name' }))
+  assert.throws(() => render({ SPAN_STORE_PUBLISHER: 'Example' }))
+  assert.throws(() => windowsManifest('0.1.0', true, true, store))
+  assert.match(windowsManifest('0.1.0', false, false, store), /Publisher="CN=Span Development"/)
+})
+
+test('public package modes reject mixed signing or staging flags before packaging', () => {
+  for (const mode of ['--preview', '--store']) {
+    for (const flag of ['--signed', '--stage', '--portable']) {
+      const result = spawnSync(
+        process.execPath,
+        ['scripts/package.mjs', '--installer', mode, flag],
+        {
+          encoding: 'utf8',
+        },
+      )
+      assert.equal(result.status, 1)
+      assert.match(result.stderr, /Invalid installer flags/)
+    }
   }
 })
 

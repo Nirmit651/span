@@ -1,4 +1,4 @@
-// Development-only, unprivileged process. Private classes never load in the
+// Isolated, unprivileged process. Private classes never load in the
 // input helper or Electron. A broken ABI can terminate only this process.
 #import <AppKit/AppKit.h>
 #include <poll.h>

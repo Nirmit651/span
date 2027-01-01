@@ -22,7 +22,7 @@ test('installer integrity covers the app while native helpers stay at fixed path
     hashes.push(await archiveApp(source, res))
     const archive = join(res, 'app.asar')
     assert.equal(extractFile(archive, 'dist/main.cjs').toString(), text)
-    for (const name of ['input', 'service.node', 'input.exe']) {
+    for (const name of ['input', 'service.node', 'playback-display', 'input.exe']) {
       assert.equal(nativePath(name, join(archive, 'dist')), join(res, 'native', name))
       assert.equal(nativePath(name, dist), join(dist, name))
     }

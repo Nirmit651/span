@@ -167,8 +167,7 @@ export function signMac(app, signed, developmentIdentity = '-') {
   }
   const resources = join(app, 'Contents/Resources')
   const dist = join(resources, existsSync(join(resources, 'app.asar')) ? 'native' : 'app/dist')
-  const playback = join(dist, 'playback-display')
-  if (existsSync(playback)) sign(playback, false, 'dev.span.workspace.playback-display')
+  sign(join(dist, 'playback-display'), false, 'dev.span.workspace.playback-display')
   sign(join(dist, 'input'), false, 'dev.span.workspace.input')
   sign(join(dist, 'service.node'), false, 'dev.span.workspace.service')
   const frameworks = join(app, 'Contents/Frameworks')
@@ -247,9 +246,21 @@ function msix(root, app, file, version, signed) {
   if (signed) for (const name of executables) signWindows(join(app, name))
   run(makeappx, 'pack', '/d', app, '/p', file, '/h', 'SHA256')
   if (signed) signWindows(file)
+  run(makeappx, 'unpack', '/p', file, '/d', join(root, 'unpacked'))
+}
+
+// Windows 11 includes bsdtar. Archive only the freshly staged app, never the
+// sibling probe profile, unpacked source or an existing install.
+function portableZip(root, app, file) {
+  const tar = join(env.SystemRoot, 'System32', 'tar.exe')
   const check = join(root, 'unpacked')
-  run(makeappx, 'unpack', '/p', file, '/d', check)
-  for (const name of [...executables, 'resources/app.asar']) {
+  mkdirSync(check)
+  run(tar, '-a', '-cf', file, '-C', app, '.')
+  run(tar, '-xf', file, '-C', check)
+}
+
+function checkWindowsPayload(app, check) {
+  for (const name of ['Span.exe', 'resources/native/input.exe', 'resources/app.asar']) {
     if (!readFileSync(join(app, name)).equals(readFileSync(join(check, name))))
       throw Error('Installer payload changed: ' + name)
   }
@@ -269,6 +280,9 @@ function checkPayload(root, file) {
       run('hdiutil', 'detach', mount)
     }
     run('codesign', '--verify', '--deep', '--strict', join(folder, 'Span.app'))
+    const display = join(folder, 'Span.app/Contents/Resources/native/playback-display')
+    run('codesign', '--verify', '--strict', display)
+    run(display, '--probe')
   }
   const exe = join(folder, mac ? 'Span.app/Contents/MacOS/Span' : 'Span.exe')
   const args = ['--user-data-dir=' + join(root, 'clean-profile'), '--span-test']
@@ -277,15 +291,26 @@ function checkPayload(root, file) {
   console.log('Verified clean launch and sound restart from the extracted package')
 }
 
-export async function makeInstaller(root, app, version, signed, notarize) {
-  const status = !signed ? 'development' : mac && !notarize ? 'unnotarized' : 'signed'
+export async function makeInstaller(root, app, version, signed, notarize, portable = false) {
+  const status = portable
+    ? 'portable-unsigned'
+    : !signed
+      ? 'development'
+      : mac && !notarize
+        ? 'unnotarized'
+        : 'signed'
   const name =
     ['Span', version, mac ? 'macOS' : 'Windows', process.arch, status].join('-') +
-    (mac ? '.dmg' : '.msix')
+    (mac ? '.dmg' : portable ? '.zip' : '.msix')
   const file = join(root, name)
   if (mac) dmg(root, file, signed, notarize)
-  else msix(root, app, file, version, signed)
-  if (env.GITHUB_ACTIONS === 'true' || env.SPAN_CHECK_INSTALLER === '1') checkPayload(root, file)
+  else {
+    if (portable) portableZip(root, app, file)
+    else msix(root, app, file, version, signed)
+    checkWindowsPayload(app, join(root, 'unpacked'))
+  }
+  if (portable || env.GITHUB_ACTIONS === 'true' || env.SPAN_CHECK_INSTALLER === '1')
+    checkPayload(root, file)
   const hash = createHash('sha256')
   for await (const data of createReadStream(file)) hash.update(data)
   const dest = resolve('out/installers', basename(file))

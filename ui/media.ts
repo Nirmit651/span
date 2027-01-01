@@ -33,6 +33,9 @@ let verifyPattern = false
 let avTest = false
 let measurePulses = false
 const presentation = presentationTimes()
+let traceStartup = false
+let connectedAt: number | undefined
+let lastFrame: VideoFrameCallbackMetadata | undefined
 let listenTest = false
 let generated = 0
 let controlEnabled = false
@@ -102,7 +105,22 @@ const audioTimes = playoutTimes()
 let prevBytes = 0,
   prevTime = 0
 let latency: number | undefined
-function measureFrame(_: number, m: VideoFrameCallbackMetadata) {
+function measureFrame(now: number, m: VideoFrameCallbackMetadata) {
+  if (traceStartup) {
+    const gap = lastFrame && m.presentationTime - lastFrame.presentationTime
+    if (!lastFrame || m.presentedFrames <= 5 || (gap && gap >= 250)) {
+      // Keep network arrival, decode and compositor intervals separate. No pixels
+      // or device identifiers are included in these synthetic-test diagnostics.
+      send('startupFrame', {
+        connectedAt,
+        now,
+        previous: lastFrame,
+        frame: m,
+        dropped: video.getVideoPlaybackQuality().droppedVideoFrames,
+      })
+    }
+    lastFrame = m
+  }
   if (avTest) presentation.observe(m)
   recovery.frame(m.receiveTime ?? m.presentationTime)
   if (!pictureReady && !recovery.waiting) {
@@ -120,6 +138,7 @@ video.requestVideoFrameCallback(measureFrame)
 const stop = (reason = '') => send('stop', reason)
 document.getElementById('stop')!.onclick = () => stop()
 pc.onconnectionstatechange = () => {
+  if (traceStartup && pc.connectionState === 'connected') connectedAt ??= performance.now()
   recovery.change(pc.connectionState, !sender)
   if (pc.connectionState === 'connected' && startingCapture && !warmup) {
     warmup = window.setTimeout(() => {
@@ -240,6 +259,7 @@ async function start(data: any) {
   sender = data.sender
   frameRate = data.frameRate ?? 60
   avTest = data.avTest === true
+  traceStartup = avTest && !sender && data.traceStartup === true
   // Continuous-tone load tests have no flashes. Avoid a synchronous GPU
   // readback on every decoded frame while measuring their playback.
   measurePulses = avTest && !data.videoOnly
@@ -247,6 +267,7 @@ async function start(data: any) {
   listenTest = avTest && data.listenTest === true && !sender
   if (listenTest) {
     video.volume = 0.1
+    if (data.speakerTest) video.muted = false
     document.title = 'Span • Speaker check'
     document.getElementById('stop')!.textContent = 'End test'
   }

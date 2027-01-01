@@ -283,6 +283,8 @@ export async function lanTest(connected?: (link: Link) => Promise<void>) {
       }
     }
     if (op === 'signal') link.send('signal', data)
+    if (op === 'startupFrame' && sender === rx.wc && avTest && measure)
+      console.log('Frame timing', JSON.stringify(data))
     if (op === 'stop') finish(1, data || 'Test cancelled')
     if (op === 'metrics' && videoOnly && data.audioPackets !== undefined)
       return finish(1, 'Unexpected audio track')

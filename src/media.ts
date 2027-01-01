@@ -42,8 +42,11 @@ if (
 const measureAv = avTest && process.argv.includes('--measure')
 const switchTest = avTest && process.argv.includes('--switch-test')
 const backgroundTest = avTest && process.argv.includes('--background')
+const speakerTest =
+  avTest && process.argv.includes('--speaker-test') && !process.argv.includes('--lan-test')
 const listenTest =
-  avTest && process.argv.includes('--listen-test') && !process.argv.includes('--lan-test')
+  speakerTest ||
+  (avTest && process.argv.includes('--listen-test') && !process.argv.includes('--lan-test'))
 if (mac && backgroundTest) app.setActivationPolicy('prohibited')
 export function resources() {
   const rows = app.getAppMetrics()
@@ -179,10 +182,18 @@ export function mediaPanel(
       synthetic,
       avTest,
       listenTest,
+      speakerTest,
       videoOnly,
       pcmTest: listenTest || (avTest && process.argv.includes('--pcm-test')),
       delayMs: process.argv.includes('--delay-audio') ? 200 : 0,
-      measure: process.argv.includes('--lan-test') && process.argv.includes('--measure'),
+      // The throughput benchmark intentionally starts at full resolution.
+      // A paired sync run must exercise the same initial encoding as a real share.
+      measure:
+        process.argv.includes('--lan-test') &&
+        process.argv.includes('--measure') &&
+        !process.argv.includes('--paired-sync'),
+      traceStartup:
+        avTest && process.argv.includes('--lan-test') && process.argv.includes('--measure'),
     })
     if (queued) signal(queued)
   }
@@ -277,6 +288,11 @@ export async function smoke(native: boolean) {
   const host = mediaPanel(frame ? fixture.webContents.mainFrame : source, frame, !native && !frame),
     client = mediaPanel()
   if (listenTest) client.w.once('closed', () => finish(1, 'Listening check closed'))
+  let audible = false
+  if (speakerTest)
+    client.wc.on('audio-state-changed', () => {
+      if (client.wc.isCurrentlyAudible() && !client.wc.isAudioMuted()) audible = true
+    })
   const verifyInput = (native || frame) && input
   let restoredForClick = false
   let checkingMinimize = false
@@ -418,6 +434,10 @@ export async function smoke(native: boolean) {
       return
     }
     if (!presented) return finish(1, 'Missing first displayed frame notification')
+    if (speakerTest)
+      return audible
+        ? finish(0, 'Verified moving video, five matched tones and audible viewer output')
+        : finish(1, 'Matched tones but Chromium never reported audible viewer output')
     if (switchTest)
       return finish(0, 'Verified silent start, audio on, off and restart with moving video')
     if (checkResume && resume === 'playing') {

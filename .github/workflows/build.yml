@@ -175,3 +175,7 @@ jobs:
       - name: Build and verify the development installer without publishing
         run: node scripts/package.mjs --installer
         timeout-minutes: 4
+      - name: Extract and run the portable Windows build
+        if: runner.os == 'Windows'
+        run: node scripts/package.mjs --portable
+        timeout-minutes: 4

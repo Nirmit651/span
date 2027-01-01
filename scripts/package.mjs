@@ -17,7 +17,8 @@ const require = createRequire(import.meta.url)
 const pkg = require('../package.json')
 const mac = process.platform === 'darwin'
 const refresh = process.argv[2] === '--refresh'
-const installer = process.argv.includes('--installer')
+const portable = process.argv.includes('--portable')
+const installer = portable || process.argv.includes('--installer')
 const stage = process.argv.includes('--stage')
 const signed = process.argv.includes('--signed')
 const notarize = process.argv.includes('--notarize')
@@ -29,7 +30,10 @@ if (
   (!refresh &&
     process.argv
       .slice(2)
-      .some((a) => !['--stage', '--installer', '--signed', '--notarize'].includes(a))) ||
+      .some(
+        (a) => !['--stage', '--installer', '--portable', '--signed', '--notarize'].includes(a),
+      )) ||
+  (portable && (process.platform !== 'win32' || process.argv.length !== 3)) ||
   (stage && installer) ||
   (signed && !installer) ||
   (notarize && (!signed || !mac))
@@ -38,9 +42,9 @@ if (
 const { signMac, macDevelopmentIdentity, makeInstaller, validate, archiveApp, lockRuntime } =
   await import('./installer.mjs')
 if (installer) validate(signed, notarize)
-const devIdentity = mac && !installer ? macDevelopmentIdentity() : '-'
+const devIdentity = mac && !signed ? macDevelopmentIdentity() : '-'
 // Never ship local diagnostics, test logs or stale files from a different build.
-const helpers = mac ? ['input', 'service.node'] : ['input.exe']
+const helpers = mac ? ['input', 'service.node', 'playback-display'] : ['input.exe']
 const appFiles = [
   'main.cjs',
   'preload.cjs',
@@ -62,7 +66,6 @@ const appFiles = [
   'tide.svg',
   'span.png',
   ...helpers,
-  ...(mac && !installer ? ['playback-display'] : []),
 ]
 const prefix = mac ? 'Contents/Resources/app/' : 'resources/app/'
 const inventory = [
@@ -234,7 +237,7 @@ if (installer) {
     stdio: 'inherit',
     timeout: 90000,
   })
-  await makeInstaller(root, out, version, signed, notarize)
+  await makeInstaller(root, out, version, signed, notarize, portable)
   rmSync(root, { recursive: true })
 } else {
   const record = await recordBuild(out, 'out/build-records', ...buildInfo)

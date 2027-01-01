@@ -137,6 +137,10 @@ if (mac) {
     cpSync(join(runtime, file), join(res, file))
   const plist = join(staging, 'Contents/Info.plist')
   const set = (key, value) => execFileSync('plutil', ['-replace', key, '-string', value, plist])
+  // Electron ships descriptions for hardware inputs that Span never requests.
+  const defaults = JSON.parse(execFileSync('plutil', ['-convert', 'json', '-o', '-', plist]))
+  for (const key of ['NSCameraUsageDescription', 'NSMicrophoneUsageDescription'])
+    if (Object.hasOwn(defaults, key)) execFileSync('plutil', ['-remove', key, plist])
   // Renaming Electron preserves the stock Mach-O UUID shared by unrelated apps.
   const bin = join(staging, 'Contents/MacOS')
   const launcher = join(bin, 'Span')

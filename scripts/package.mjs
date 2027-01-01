@@ -137,10 +137,31 @@ if (mac) {
     cpSync(join(runtime, file), join(res, file))
   const plist = join(staging, 'Contents/Info.plist')
   const set = (key, value) => execFileSync('plutil', ['-replace', key, '-string', value, plist])
-  // Electron treats a binary still named Electron as a development runtime.
-  // That skips packaged-only features such as Finder Services.
+  // Renaming Electron preserves the stock Mach-O UUID shared by unrelated apps.
   const bin = join(staging, 'Contents/MacOS')
-  renameSync(join(bin, 'Electron'), join(bin, 'Span'))
+  const launcher = join(bin, 'Span')
+  const stock = join(bin, 'Electron')
+  execFileSync('clang', [
+    '-O2',
+    '-arch',
+    process.arch === 'arm64' ? 'arm64' : 'x86_64',
+    '-mmacosx-version-min=13.0',
+    'native/span-main.c',
+    '-F',
+    join(staging, 'Contents/Frameworks'),
+    '-framework',
+    'Electron Framework',
+    '-Wl,-rpath,@executable_path/../Frameworks',
+    '-o',
+    launcher,
+  ])
+  const uuid = (file) =>
+    execFileSync('dwarfdump', ['--uuid', file], { encoding: 'utf8' }).match(
+      /^UUID: ([\da-f-]+)/i,
+    )?.[1]
+  const id = uuid(launcher)
+  if (!id || id === uuid(stock)) throw Error('Missing unique Span launcher UUID')
+  rmSync(stock)
   set('CFBundleExecutable', 'Span')
   set('CFBundleName', 'Span')
   set('CFBundleDisplayName', 'Span')

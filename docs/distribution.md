@@ -10,6 +10,8 @@ Use one Keychain code-signing identity for development, preferably Apple Develop
 
 Local builds from `npm run package`, `npm run package -- --stage` and `npm run installer` sign the app and its helpers with the configured identity. Keep using the same installed path. A new checkout needs its own setting. Switching from an ad hoc build can require one more Keychain approval and new Accessibility and Screen Recording grants. A stable [designated requirement](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements/) lets macOS recognize the app across rebuilds. It cannot grant permissions. A local self-signed certificate is for development on this Mac only. It does not establish publisher trust. The publisher build (`--signed`) always requires Developer ID and ignores this setting.
 
+Span links a Mac launcher against the bundled Electron framework. Packaging checks that its build UUID differs from stock Electron because [macOS uses that UUID for Local Network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy). Keep the same signing identity and check discovery and reconnection after replacing an installed build.
+
 ### Windows
 
 Use the same checkout for repeat builds. The build checks the native sources, build recipe, compiler settings and existing helper digest before reusing `dist/input.exe`. After changing SDK files or other tools in place, force a rebuild with `npm run build -- --force-native`. Antivirus can still scan any file.

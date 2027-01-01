@@ -1,7 +1,28 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { playoutReserve, playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
+import {
+  playoutReserve,
+  playoutTimes,
+  presentationTimes,
+  stripePosition,
+  TAB_DELAY_MS,
+} from '../src/playout.ts'
+
+test('tab playback aligns the picture in small steps and releases the delay on input', () => {
+  const video = { track: { kind: 'video' }, jitterBufferTarget: null }
+  const audio = { track: { kind: 'audio' }, jitterBufferTarget: null }
+  const reserve = playoutReserve({ getReceivers: () => [video, audio] })
+  for (let i = 1; i <= 24; i++) {
+    reserve.tabFrame()
+    assert.equal(video.jitterBufferTarget, Math.min(TAB_DELAY_MS, i * 20))
+  }
+  assert.equal(video.jitterBufferTarget, TAB_DELAY_MS)
+  assert.equal(audio.jitterBufferTarget, null)
+  assert.equal(reserve.followSound(60, 40, TAB_DELAY_MS), 400)
+  reserve.reset()
+  assert.equal(video.jitterBufferTarget, null)
+})
 
 test('sustained jitter during motion builds a bounded, reversible audio and video reserve', () => {
   const audio = { jitterBufferTarget: null }

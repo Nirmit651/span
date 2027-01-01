@@ -1,9 +1,10 @@
 // Both capture paths deliver interleaved PCM16 at 48 kHz in 20 ms packets.
 // Pull on the audio clock so a late renderer tick doesn't split the waveform.
 const packet = 960
-const capacity = packet * 10
 const reserve = 48 * 92
-const tabReserve = 48 * 128
+// This standalone worklet's delay is checked against TAB_DELAY_MS in pcm.test.
+const tabReserve = 48 * 360
+const capacity = tabReserve + packet * 4
 const fade = 48 * 2
 
 class PCM extends AudioWorkletProcessor {
@@ -29,9 +30,8 @@ class PCM extends AudioWorkletProcessor {
           // Capture jitter can coincide with a delayed batch from the panel.
           // Target the peak fill so a recurring delay doesn't compound it.
           const batched = this.tab && this.high - this.low >= 48 * 48
-          const target = batched ? 48 * 160 : tabReserve
           const error = this.tab
-            ? Math.min(this.low - 48 * 8, this.high - target)
+            ? Math.min(this.low - 48 * 8, this.high - tabReserve)
             : this.low - Math.max(48 * 8, Math.min(this.low, 48 * 32))
           this.rate = 1 + Math.max(batched ? -0.004 : -0.002, Math.min(0.002, error / 48000))
           this.low = capacity

@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { AudioPackets, audioMode } from '../src/audio.ts'
+import { TAB_DELAY_MS, TAB_PACKET_LIMIT } from '../src/playout.ts'
 import { appSoundSender } from '../ui/app-audio.ts'
 import { pulseSource } from '../ui/av.ts'
 
@@ -151,13 +152,36 @@ test('split native audio joins on stereo boundaries and slow renderers skip stal
   assert.deepEqual(sent, [1, 2, 3, 4, 5, 6, 9].map(chunk))
 })
 
-test('a delayed five-packet send and three tab capture packets fit before the first ack', () => {
+test('a tab accepts a 340 ms batch before the first ack and still bounds pending packets', () => {
   const packets = new AudioPackets('tab')
   const sent = []
   const push = (n) => packets.push(Buffer.alloc(3840, n), (data) => sent.push(data[0]))
-  for (let n = 1; n <= 9; n++) push(n)
-  assert.deepEqual(sent, [1, 2, 3, 4, 5, 6, 7, 8])
+  for (let n = 1; n <= TAB_PACKET_LIMIT + 1; n++) push(n)
+  assert.ok(sent.length >= 17 && sent.length <= 22)
+  assert.deepEqual(
+    sent,
+    Array.from({ length: TAB_PACKET_LIMIT }, (_, i) => i + 1),
+  )
   packets.ack()
-  push(10)
-  assert.equal(sent.at(-1), 10)
+  push(42)
+  assert.equal(sent.at(-1), 42)
+})
+
+test('only active tab packets still inside the playout delay can catch up', async (t) => {
+  t.mock.method(Date, 'now', () => 1000)
+  const { pipe, sender } = audioFixture(t)
+  const audio = appSoundSender(sender, async () => pipe)
+  await audio.set(1, true, true)
+  audio.write(1, 'caught up', 660)
+  audio.write(1, 'stale', 1000 - TAB_DELAY_MS - 1)
+  assert.equal(audio.diagnostics().late, 1)
+  await audio.set(2, true)
+  audio.write(1, 'previous tab', 999)
+  audio.write(2, 'late app', 660)
+  audio.write(2, 'current app', 990)
+  assert.deepEqual(
+    pipe.write.mock.calls.map((c) => c.arguments[0]),
+    ['caught up', 'current app'],
+  )
+  audio.close()
 })

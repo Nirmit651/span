@@ -236,7 +236,15 @@ app
           }
           await panel.executeJavaScript('deliver(' + n + ')')
         }
-        if (i === rounds - 1) await wait(40)
+        if (i === rounds - 1) {
+          // The last tick delivers a whole burst. Wait for every renderer write.
+          const deadline = performance.now() + 250
+          while (
+            performance.now() < deadline &&
+            (await sender.executeJavaScript('window.stats.writes')) < rounds * 200
+          )
+            await wait(10)
+        }
       } else await wait(4000)
       output = await sender.executeJavaScript('window.stats')
       const elapsedMs = Math.round(performance.now() - clock)
@@ -259,7 +267,9 @@ app
       output.samples > rounds * 192000 - 88000 &&
         !output.error &&
         !output.rejected &&
-        (!uneven || (received === rounds * 200 && !quiet && !jumps)) &&
+        (!uneven ||
+          (received === rounds * 200 && output.writes === received && !quiet && !jumps)) &&
+        output.drains === 0 &&
         output.gaps === 0 &&
         output.jumps === 0 &&
         sent + pending.length === received

@@ -1,3 +1,8 @@
+// Tab capture can arrive in a single burst after a 340 ms browser stall.
+// Allow two extra 20 ms packets in flight before the renderer acknowledges.
+export const TAB_DELAY_MS = 360
+export const TAB_PACKET_LIMIT = TAB_DELAY_MS / 20 + 2
+
 // Disposable fixtures only. On some 10-bit Windows displays the decoded
 // background and stripe both saturate green and blue. Red still separates them.
 export function stripePosition(pixels: Uint8ClampedArray) {
@@ -111,6 +116,12 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
   }
   return {
     reset,
+    // Build the tab delay across displayed frames. A single large jump
+    // otherwise freezes the picture when sound starts or a drag ends.
+    tabFrame() {
+      if (!audioTarget && videoTarget < TAB_DELAY_MS)
+        apply(Math.min(TAB_DELAY_MS, videoTarget + 20), 0)
+    },
     // A single window can run at 60 fps and still have a separate PCM clock.
     // Match that clock without carrying over the multi-window jitter reserve.
     followSound(fps: number, audioMs: number, senderDelay: number) {

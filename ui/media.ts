@@ -5,7 +5,13 @@ import {
   captureSizing,
   startupScale,
 } from './capture.ts'
-import { playoutReserve, playoutTimes, presentationTimes, stripePosition } from '../src/playout.ts'
+import {
+  playoutReserve,
+  playoutTimes,
+  presentationTimes,
+  stripePosition,
+  TAB_DELAY_MS,
+} from '../src/playout.ts'
 import { appSoundSender } from './app-audio.ts'
 import { MediaRecovery } from '../src/recovery.ts'
 import { viewerSound } from './sound.ts'
@@ -47,12 +53,17 @@ let granted = false,
 let message = 'Connecting…'
 const access = document.getElementById('access')!
 const reserve = playoutReserve(pc)
-const senderDelay = () => (independentAudio && soundActive ? (tabSound ? 128 : 80) : 0)
+const senderDelay = () => (independentAudio && soundActive ? (tabSound ? TAB_DELAY_MS : 80) : 0)
+let interactiveUntil = 0
 const canBuffer = () =>
   !sender &&
   (frameRate < 60 || senderDelay() > 0) &&
   pictureReady &&
-  !granted &&
+  (!granted ||
+    (tabSound &&
+      soundActive &&
+      pressedPointer === undefined &&
+      performance.now() >= interactiveUntil)) &&
   !desktopControl &&
   !recovery.waiting
 function updateViewer() {
@@ -134,6 +145,7 @@ function measureFrame(now: number, m: VideoFrameCallbackMetadata) {
     updateViewer()
     send('presented')
   }
+  if (tabSound && soundActive && canBuffer()) reserve.tabFrame()
   latency =
     m.captureTime !== undefined && m.expectedDisplayTime >= m.captureTime
       ? Math.round(m.expectedDisplayTime - m.captureTime)
@@ -415,7 +427,7 @@ listen(async (op, data) => {
       // Silence the receiver too, without changing the listener's mute setting.
       if (remoteAudio) remoteAudio.enabled = soundActive
       if (!soundActive) sound()
-      if (!canBuffer()) reserve.reset()
+      if (!soundActive || !canBuffer()) reserve.reset()
     }
     if (op === 'returnHint')
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
@@ -588,7 +600,13 @@ setInterval(async () => {
   send('metrics', metric)
 }, 1000)
 function input(a: Action) {
-  if (!sender && controlEnabled) send('input', a)
+  if (sender || !controlEnabled) return
+  // While watching a controllable tab, follow its audio until actual input.
+  if (a.type !== 'reset') {
+    interactiveUntil = performance.now() + 1500
+    if (reserve.videoTarget || reserve.audioTarget) reserve.reset()
+  }
+  send('input', a)
 }
 for (const type of ['down', 'move', 'up'] as const)
   video.addEventListener('pointer' + type, (e) => {

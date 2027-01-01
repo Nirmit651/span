@@ -21,6 +21,7 @@ import { networkInterfaces } from 'node:os'
 import { setTimeout as wait } from 'node:timers/promises'
 import { Control } from '../src/edge.ts'
 import { LoadGuard } from '../src/capacity.ts'
+import { TAB_PACKET_LIMIT } from '../src/playout.ts'
 import { browserPath, tabBridge } from '../src/tab-audio.ts'
 import { identity, Link, PORT } from '../src/link.ts'
 import { lanTest } from '../src/lan-test.ts'
@@ -496,11 +497,11 @@ function testTones(senders: ReturnType<typeof peer>) {
     timing.elapsedMs = Math.round(now - started)
     previous = now
     // A real capture clock continues while a JS timer is late. Deliver the
-    // completed blocks in order, respecting the tab bridge's eight-packet cap.
+    // completed blocks in order, respecting the tab bridge's packet cap.
     const blocks = Math.floor((now - started) / 20) + 1
     const due = blocks - timing.sent - timing.skipped
-    timing.skipped += Math.max(0, due - 8)
-    for (let n = 0; n < Math.min(8, due); n++) {
+    timing.skipped += Math.max(0, due - TAB_PACKET_LIMIT)
+    for (let n = 0; n < Math.min(TAB_PACKET_LIMIT, due); n++) {
       timing.sent++
       for (const { wc, bytes, version, enabled } of inputs)
         if (enabled && !wc.isDestroyed())

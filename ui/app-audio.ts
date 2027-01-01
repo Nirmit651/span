@@ -1,3 +1,5 @@
+import { TAB_DELAY_MS } from '../src/playout.ts'
+
 // The Web Audio graph feeds only the outgoing WebRTC track, never a local speaker.
 export async function appTrack() {
   const context = new AudioContext({
@@ -50,6 +52,7 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
   let lastSignal = -Infinity
   let lastPacket = -Infinity
   let late = 0
+  let maxAge = 100
   let pipe: Awaited<ReturnType<typeof appTrack>> | undefined
   function close() {
     active = false
@@ -63,6 +66,7 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
       active = false
       lastPacket = lastSignal = -Infinity
       late = 0
+      maxAge = tab ? TAB_DELAY_MS : 100
       // Keep the RTP clock running on silence after the first opt-in. Detaching
       // and reattaching made Chromium buffer progressively more video.
       if (pipe) {
@@ -94,8 +98,8 @@ export function appSoundSender(sender: RTCRtpSender, create = appTrack) {
     },
     write(version: number, bytes: Uint8Array, queuedAt?: number) {
       if (!active || current !== version || !pipe) return
-      // Both clocks are local. Never replay queued PCM after a renderer stall.
-      if (queuedAt !== undefined && Math.abs(Date.now() - queuedAt) > 100) {
+      // A delayed packet is useful only while the same source is buffered.
+      if (queuedAt !== undefined && Math.abs(Date.now() - queuedAt) > maxAge) {
         late++
         return
       }

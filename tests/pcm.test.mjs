@@ -2,18 +2,21 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
+import { TAB_DELAY_MS } from '../src/playout.ts'
 import { tab44100 } from '../ui/tab-44100.ts'
 import { dueCaptureBlocks } from '../scripts/capture-clock.ts'
 
 test('a late synthetic clock catches up without sending withheld blocks early', () => {
-  const ticks = [374, 399, 400, 433, 434, 437, 439, 440, 442, 479, 481, 1599, 1600]
+  const ticks = [
+    374, 399, 400, 433, 434, 437, 439, 440, 442, 479, 481, 767, 768, 799, 800, 1599, 1600,
+  ]
   assert.deepEqual(
     ticks.map(dueCaptureBlocks),
-    [374, 399, 400, 433, 433, 433, 433, 440, 442, 473, 481, 1593, 1600],
+    [374, 399, 400, 433, 433, 433, 433, 440, 442, 473, 481, 767, 767, 767, 800, 1567, 1600],
   )
   let last = 0
   for (let n = 1; n <= 1600; n++) {
-    if (n <= 400 || n % 40 < 34) last = n
+    if (n <= 400 || (n % 40 < 34 && n % 400 <= 367)) last = n
     assert.equal(dueCaptureBlocks(n), last)
   }
 })
@@ -114,7 +117,8 @@ for (const [name, interval, burst, tab] of [
       const [l, r] = render()
       for (let i = 0; i < l.length; i++) {
         peak = Math.max(peak, Math.abs(l[i] - lastL), Math.abs(r[i] - lastR))
-        if (frame >= 48 * (tab ? 135 : 100)) minimum = Math.min(minimum, l[i] ** 2 + r[i] ** 2)
+        if (frame >= 48 * (tab ? TAB_DELAY_MS + 3 : 100))
+          minimum = Math.min(minimum, l[i] ** 2 + r[i] ** 2)
         lastL = l[i]
         lastR = r[i]
       }
@@ -128,6 +132,30 @@ for (const [name, interval, burst, tab] of [
     }
   })
 }
+
+test('tab audio starts at the advertised delay and keeps phase across 320 and 340 ms gaps', () => {
+  const { send, render, events } = graph()
+  send('tab')
+  let n = 0,
+    previous = 0,
+    first
+  for (let frame = 0; frame < 48000 * 6; frame += 128) {
+    while (n * 960 <= frame) {
+      if ((n >= 50 && frame < 65 * 960) || (n >= 150 && frame < 166 * 960)) break
+      send(tones[n++ % 2])
+    }
+    const [left, right] = render()
+    for (let i = 0; i < left.length; i++) {
+      const now = frame + i
+      if (left[i] || right[i]) first ??= now
+      assert.ok(Math.abs(left[i] - previous) < 0.04)
+      previous = left[i]
+      if (now >= (TAB_DELAY_MS + 3) * 48) assert.ok(left[i] ** 2 + right[i] ** 2 > 0.23)
+    }
+  }
+  assert.equal(first, 48 * TAB_DELAY_MS)
+  assert.deepEqual(events, [])
+})
 
 test('recurring tab batches leave room for a 170 ms delivery gap', () => {
   const { send, render, events } = graph()
@@ -143,7 +171,7 @@ test('recurring tab batches leave room for a 170 ms delivery gap', () => {
       send(tones[packet++ % 2])
     }
     const [l, r] = render()
-    if (frame >= 48 * 135)
+    if (frame >= 48 * (TAB_DELAY_MS + 3))
       assert.ok(
         l.every((v, i) => v * v + r[i] * r[i] > 0.23),
         'audio gap at ' + frame / 48 + ' ms',
@@ -198,14 +226,14 @@ test('resumed tab capture withstands batches after a single interruption', () =>
   const { send, render, events } = graph()
   send('tab')
   send(tones[0])
-  for (let i = 0; i < 90; i++) render()
+  for (let i = 0; i < 160; i++) render()
   assert.deepEqual(events, ['drained'])
   let packet = 0
   for (let frame = 0; frame < 48000 * 6; frame += 128) {
     // The browser delivers a single block and then the other four at once.
     while ((packet + (packet % 5 ? 4 - (packet % 5) : 0)) * 960 <= frame) send(tones[packet++ % 2])
     const [l, r] = render()
-    if (frame >= 48 * 135)
+    if (frame >= 48 * (TAB_DELAY_MS + 3))
       assert.ok(
         l.every((v, i) => v * v + r[i] * r[i] > 0.23),
         'resumed tab has another gap at ' + frame,

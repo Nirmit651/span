@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { nativePath } from './native-path.ts'
+import { TAB_PACKET_LIMIT } from './playout.ts'
 import type { WebContents } from 'electron'
 
 export type AudioMode = 'local' | 'application' | 'system'
@@ -13,8 +14,7 @@ export class AudioPackets {
   private outstanding = 0
   private readonly limit: number
   constructor(source: 'app' | 'tab' = 'app') {
-    // Browser capture can deliver three packets together after a sender stall.
-    this.limit = source === 'tab' ? 8 : 6
+    this.limit = source === 'tab' ? TAB_PACKET_LIMIT : 6
   }
   push(data: Buffer, send: (bytes: Buffer) => void) {
     const bytes = 3840

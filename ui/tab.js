@@ -1,4 +1,5 @@
 import { tab44100 } from './tab-44100.ts'
+import { TAB_PACKET_LIMIT } from '../src/playout.ts'
 
 const token = location.hash.slice(1)
 history.replaceState(null, '', '/')
@@ -53,7 +54,7 @@ function addRoute(id, label) {
     if (
       routes.has(id) &&
       socket.readyState === WebSocket.OPEN &&
-      socket.bufferedAmount < 8 * routes.size * frame.length
+      socket.bufferedAmount < TAB_PACKET_LIMIT * routes.size * frame.length
     )
       socket.send(frame)
   }
@@ -82,8 +83,8 @@ function addRoute(id, label) {
     try {
       reader = new MediaStreamTrackProcessor({
         track: audio,
-        // The 44.1 kHz source can deliver 128 frames at a time instead of 10 ms.
-        maxBufferSize: rate === 44100 ? 48 : 12,
+        // A capture callback can be as small as 128 frames.
+        maxBufferSize: Math.ceil((rate * 0.02 * TAB_PACKET_LIMIT) / 128),
       }).readable.getReader()
       while (routes.has(id)) {
         const { value, done } = await reader.read()

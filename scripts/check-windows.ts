@@ -35,7 +35,9 @@ import {
 
 const duplex = process.argv.includes('--duplex')
 const loadRecovery = duplex && process.argv.includes('--load-recovery')
-const soak = duplex || process.argv.includes('--soak')
+const longSoak = process.argv.includes('--long-soak')
+const soak = duplex || longSoak || process.argv.includes('--soak')
+const soakSeconds = longSoak ? 900 : 300
 const pairedLoad = process.argv.includes('--paired-load')
 const checkDrops = process.argv.includes('--edge-files')
 // The fixture uses its own single-instance lock, separate from a running Span.
@@ -574,7 +576,7 @@ async function checkLoad(
     let reduced = false,
       recovered = false
     const start = performance.now()
-    for (let i = 1; i <= 60; i++) {
+    for (let i = 1; i <= soakSeconds / 5; i++) {
       if ((i === 3 || i === 5) && viewers.some((s) => s.slot === 2)) {
         if (remote) assert.ok(remote.link.send('testTone', i === 5))
         else local!.toggle(2, i === 5)
@@ -651,7 +653,7 @@ async function checkLoad(
     if (loadRecovery)
       assert.ok(recovered, 'Expected unchanged HD capture and encoder recovery from 15 to 24 fps')
     // Decoding can continue through repeated visible freezes. Check actual
-    // presentation and account for startup separately from the five minutes.
+    // presentation and account for startup separately from the steady run.
     for (const [j, m] of last.entries()) {
       const startup = first[j]
       assert.ok(
@@ -669,7 +671,7 @@ async function checkLoad(
       const frozen = m.frozenMs - first[j].frozenMs
       assert.ok(
         frozen >= 0 && frozen <= 3000,
-        'Stream ' + j + ' frozen for ' + frozen + ' ms in five minutes',
+        'Stream ' + j + ' frozen for ' + frozen + ' ms in ' + soakSeconds + ' seconds',
       )
     }
   } finally {
@@ -1438,4 +1440,7 @@ app
   .catch(fail)
 // The paired marker test has separate connection and measurement deadlines.
 if (!process.argv.includes('--paired-sync'))
-  setTimeout(() => fail('Multi-window test timed out'), pairedLoad ? 670000 : soak ? 420000 : 90000)
+  setTimeout(
+    () => fail('Multi-window test timed out'),
+    pairedLoad ? 370000 + soakSeconds * 1000 : soak ? 120000 + soakSeconds * 1000 : 90000,
+  )

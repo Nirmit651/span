@@ -47,8 +47,14 @@ let granted = false,
 let message = 'Connecting…'
 const access = document.getElementById('access')!
 const reserve = playoutReserve(pc)
+const senderDelay = () => (independentAudio && soundActive ? (tabSound ? 128 : 80) : 0)
 const canBuffer = () =>
-  !sender && frameRate < 60 && pictureReady && !granted && !desktopControl && !recovery.waiting
+  !sender &&
+  (frameRate < 60 || senderDelay() > 0) &&
+  pictureReady &&
+  !granted &&
+  !desktopControl &&
+  !recovery.waiting
 function updateViewer() {
   const waiting = recovery.waiting
   if (!canBuffer()) reserve.reset()
@@ -409,6 +415,7 @@ listen(async (op, data) => {
       // Silence the receiver too, without changing the listener's mute setting.
       if (remoteAudio) remoteAudio.enabled = soundActive
       if (!soundActive) sound()
+      if (!canBuffer()) reserve.reset()
     }
     if (op === 'returnHint')
       document.getElementById('stop')!.textContent = data ? 'Release to return' : 'Return window'
@@ -562,15 +569,19 @@ setInterval(async () => {
     }
   })
   if (canBuffer()) {
-    metric.playoutTargetMs = reserve.sample(
-      Number(metric.fps),
-      Number(metric.videoJitterMs),
-      Number(metric.audioConcealments),
-      Number(metric.frozenMs),
-      Number(metric.videoBufferMs),
-      soundActive ? Number(metric.audioBufferMs) : NaN,
-      independentAudio ? (tabSound ? 128 : 80) : 0,
-    )
+    const audioMs = soundActive ? Number(metric.audioBufferMs) : NaN
+    metric.playoutTargetMs =
+      frameRate >= 60
+        ? reserve.followSound(Number(metric.fps), audioMs, senderDelay())
+        : reserve.sample(
+            Number(metric.fps),
+            Number(metric.videoJitterMs),
+            Number(metric.audioConcealments),
+            Number(metric.frozenMs),
+            Number(metric.videoBufferMs),
+            audioMs,
+            senderDelay(),
+          )
     metric.requestedAudioMs = reserve.audioTarget
     metric.requestedVideoMs = reserve.videoTarget
   }

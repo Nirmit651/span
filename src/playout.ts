@@ -96,13 +96,28 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
   }
   const step = (current: number, goal: number) =>
     Math.max(current - 25, Math.min(goal, current + 50))
-  function reset() {
+  function clearHistory() {
     noisy = direction = alignment = alignFor = remaining = recovery = 0
     previousGaps = previousFrozen = NaN
+  }
+  function reset() {
+    clearHistory()
     apply(0, 0)
+  }
+  function pictureDelay(fps: number, audioMs: number, senderDelay: number) {
+    return fps >= 8 && senderDelay && Number.isFinite(audioMs)
+      ? Math.min(400, Math.round((audioMs + senderDelay) / 25) * 25)
+      : 0
   }
   return {
     reset,
+    // A single window can run at 60 fps and still have a separate PCM clock.
+    // Match that clock without carrying over the multi-window jitter reserve.
+    followSound(fps: number, audioMs: number, senderDelay: number) {
+      clearHistory()
+      apply(step(videoTarget, pictureDelay(fps, audioMs, senderDelay)), 0)
+      return videoTarget
+    },
     get audioTarget() {
       return audioTarget
     },
@@ -126,10 +141,7 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
       // Receive stats exclude the PCM queue. Let the picture follow independent
       // audio without also asking the audio track to wait.
       const delta = videoMs - audioMs - senderDelay
-      const picture =
-        moving && senderDelay && Number.isFinite(audioMs)
-          ? Math.min(400, Math.round((audioMs + senderDelay) / 25) * 25)
-          : 0
+      const picture = pictureDelay(fps, audioMs, senderDelay)
       const skew =
         moving && Number.isFinite(delta) && (delta >= 120 || (!picture && delta <= -120))
           ? Math.sign(delta)

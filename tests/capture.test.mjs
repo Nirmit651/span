@@ -12,8 +12,9 @@ import { videoRate } from '../src/capacity.ts'
 test('startup caps both capture and encoding, then restores the current budget', () => {
   assert.equal(startupScale({}), 1)
   assert.equal(startupScale({ width: 1280, height: 720 }), 1)
-  assert.equal(startupScale({ width: 1920, height: 1080 }), 2)
-  assert.equal(startupScale({ width: 1080, height: 1920 }), 2)
+  assert.equal(startupScale({ width: 1920, height: 1080 }), 3)
+  assert.equal(startupScale({ width: 1080, height: 1920 }), 3)
+  assert.equal(startupScale({ width: 3840, height: 2160 }), 6)
   for (const [target, initial] of [
     [60, 30],
     [40, 30],

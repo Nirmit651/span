@@ -50,10 +50,10 @@ export function captureRecovery(
 export function captureRate(target: number, starting: boolean) {
   return starting ? Math.min(30, target) : target
 }
-// A full-HD first keyframe can saturate WebRTC's initial bitrate for a
-// second. Keep small windows sharp, then remove scaling once connected.
+// A full-HD first keyframe can hold up the next frame for two seconds on
+// the LAN. Keep smaller sources sharp and limit only the large initial burst.
 export function startupScale({ width = 0, height = 0 }: MediaTrackSettings) {
-  return width * height > 1280 * 720 ? Math.sqrt((width * height) / (960 * 540)) : 1
+  return width * height > 1280 * 720 ? Math.sqrt((width * height) / (640 * 360)) : 1
 }
 // A single cooldown lasts about 19 seconds plus up to four seconds of stagger.
 // Changing even the capture fps can interrupt frames. Reduce only the encoder first.

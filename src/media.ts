@@ -428,7 +428,7 @@ export async function smoke(native: boolean) {
         return switchSound(true, 3)
       }
     }
-    const required = measureAv ? 50 : 5
+    const required = measureAv ? 50 : speakerTest ? 10 : 5
     if (avTest && !videoOnly && pulses < required) {
       stage = 'matching audio and video markers (' + pulses + '/' + required + ')'
       return
@@ -436,7 +436,7 @@ export async function smoke(native: boolean) {
     if (!presented) return finish(1, 'Missing first displayed frame notification')
     if (speakerTest)
       return audible
-        ? finish(0, 'Verified moving video, five matched tones and audible viewer output')
+        ? finish(0, 'Verified moving video, ten matched tones and audible viewer output')
         : finish(1, 'Matched tones but Chromium never reported audible viewer output')
     if (switchTest)
       return finish(0, 'Verified silent start, audio on, off and restart with moving video')

@@ -88,6 +88,24 @@ test('independent PCM timing follows the audio queue without feeding back anothe
   assert.equal(reserve.videoTarget, 0)
 })
 
+test('full rate follows independent sound without holding audio or carrying over a jitter reserve', () => {
+  const video = { track: { kind: 'video' }, jitterBufferTarget: null }
+  const audio = { track: { kind: 'audio' }, jitterBufferTarget: null }
+  const reserve = playoutReserve({ getReceivers: () => [audio, video] })
+  for (let i = 0; i < 6; i++) reserve.sample(30, 18)
+  assert.equal(audio.jitterBufferTarget, 150)
+  assert.equal(reserve.followSound(60, 48, 80), 125)
+  assert.equal(audio.jitterBufferTarget, null)
+  assert.equal(video.jitterBufferTarget, 125)
+  assert.equal(reserve.followSound(60, 48, 128), 175)
+  assert.equal(reserve.followSound(4, 48, 128), 150)
+  reserve.reset()
+  assert.equal(video.jitterBufferTarget, null)
+  assert.equal(reserve.followSound(60, NaN, 128), 0)
+  assert.equal(reserve.followSound(60, 50, 0), 0)
+  assert.equal(reserve.sample(30, 2), 0)
+})
+
 test('a real interruption keeps a moving viewer buffered across quiet stretches only', () => {
   const track = { jitterBufferTarget: null }
   const reserve = playoutReserve({ getReceivers: () => [track] })

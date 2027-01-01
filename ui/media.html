@@ -25,7 +25,12 @@
     <button id="sound" title="Mute or unmute on this computer" hidden>Mute</button>
     <select id="speaker" aria-label="Audio output on this computer" hidden>
       <option value="">Default speaker</option>
+      <option value="current" hidden disabled>Selected speaker</option>
+      <option value="choose">Choose speaker…</option>
     </select>
+    <button id="outputSettings" title="Open this computer’s sound settings" hidden>
+      Sound settings
+    </button>
     <button id="stop">Return window</button>
   </header>
   <video autoplay playsinline></video>

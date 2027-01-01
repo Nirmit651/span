@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { screen } from 'electron'
+import { screen, shell } from 'electron'
 import { appAudio, audioMode, type AudioMode } from './audio.ts'
 import { browserPath, tabAudio } from './tab-audio.ts'
 import { viewerBounds, type Drop } from './drag.ts'
@@ -489,6 +489,15 @@ export function windowSession(
 
   function ipc(sender: Electron.WebContents, op: string, data: any) {
     if (!video || sender !== video.wc) return
+    if (op === 'outputSettings') {
+      if (!video.sender && !crossing() && video.w.isFocused()) {
+        const url = mac
+          ? 'x-apple.systempreferences:com.apple.Sound-Settings.extension'
+          : 'ms-settings:apps-volume'
+        void shell.openExternal(url).catch(() => warning('Could not open sound settings.'))
+      }
+      return
+    }
     if (
       !video.sender &&
       !crossing() &&

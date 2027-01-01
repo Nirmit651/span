@@ -94,6 +94,9 @@ jobs:
         timeout-minutes: 2
       - run: npm run av
         timeout-minutes: 2
+      - name: Reject input device discovery and verify playback with permissions denied
+        run: npx --no-install electron scripts/check-output.cjs
+        timeout-minutes: 1
       - name: Check playback marker controls offscreen
         run: npx --no-install electron scripts/check-markers.cjs
         timeout-minutes: 1

@@ -96,6 +96,8 @@ export const sources = () =>
   desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: 0, height: 0 } })
 export function capturePolicy() {
   const s = session.defaultSession
+  // Electron's "media" permission covers microphone and camera. Deny it on
+  // both the permission check and request paths, even for an approved share.
   const permitted = (wc: WebContents | null, permission: string) =>
     !!wc &&
     ((permission === 'display-capture' && captures.has(wc)) ||

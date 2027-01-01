@@ -80,7 +80,7 @@ function notice(s: string) {
   message = s
   updateViewer()
 }
-const sound = viewerSound(video, notice)
+const sound = viewerSound(video, notice, () => send('outputSettings'))
 const showOriginal = document.querySelector<HTMLButtonElement>('#showOriginal')!
 const requestSound = document.querySelector<HTMLButtonElement>('#requestSound')!
 const returnSound = document.querySelector<HTMLButtonElement>('#returnSound')!

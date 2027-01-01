@@ -109,26 +109,42 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
     get videoTarget() {
       return videoTarget
     },
-    sample(fps: number, jitter: number, gaps = NaN, frozen = NaN, videoMs = NaN, audioMs = NaN) {
+    sample(
+      fps: number,
+      jitter: number,
+      gaps = NaN,
+      frozen = NaN,
+      videoMs = NaN,
+      audioMs = NaN,
+      senderDelay = 0,
+    ) {
       const moving = fps >= 8
       const interrupted = gaps > previousGaps || frozen - previousFrozen >= 250
       previousGaps = gaps
       previousFrozen = frozen
       noisy = moving && jitter >= 12 ? noisy + 1 : 0
-      // Only match the slower track if it stayed behind for two consecutive reports.
-      const delta = videoMs - audioMs
-      const skew = moving && Number.isFinite(delta) && Math.abs(delta) >= 120 ? Math.sign(delta) : 0
+      // Receive stats exclude the PCM queue. Let the picture follow independent
+      // audio without also asking the audio track to wait.
+      const delta = videoMs - audioMs - senderDelay
+      const picture =
+        moving && senderDelay && Number.isFinite(audioMs)
+          ? Math.min(400, Math.round((audioMs + senderDelay) / 25) * 25)
+          : 0
+      const skew =
+        moving && Number.isFinite(delta) && (delta >= 120 || (!picture && delta <= -120))
+          ? Math.sign(delta)
+          : 0
       if (skew && skew === direction) {
         // A brief audio backlog can unwind while the decoder is still adding
         // video delay. Avoid pushing the picture further back during that burst.
         alignment =
           skew > 0
-            ? Math.min(600, Math.floor(videoMs / 50) * 50)
+            ? Math.min(600, Math.floor((videoMs - senderDelay) / 50) * 50)
             : -Math.min(250, Math.round(audioMs / 50) * 50)
         alignFor = 15
       } else alignFor = moving && Number.isFinite(delta) ? Math.max(0, alignFor - 1) : 0
       direction = skew
-      const target = Math.max(videoTarget, audioTarget)
+      const target = Math.max(picture ? 0 : videoTarget, audioTarget)
       // Protect against repeat bursts without keeping the peak delay for two minutes.
       if (moving && interrupted && (target || noisy >= 2 || alignFor)) {
         recovery = 30
@@ -143,7 +159,7 @@ export function playoutReserve(pc: Pick<RTCPeerConnection, 'getReceivers'>) {
       const base = !moving || remaining <= 6 ? 0 : recovery && !alignFor ? 350 : 150
       const correction = alignFor ? alignment : 0
       apply(
-        step(videoTarget, Math.max(base, -correction)),
+        step(videoTarget, Math.max(picture, base, -correction)),
         step(audioTarget, Math.max(base, correction)),
       )
       return Math.max(videoTarget, audioTarget)

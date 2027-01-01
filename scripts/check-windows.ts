@@ -515,6 +515,8 @@ async function checkLoad(
   viewers: ReturnType<typeof peer>,
   remote?: { link: Link; tones?: ReturnType<typeof testTones>; sampled: boolean },
 ) {
+  // testTones starts tab audio directly, so mirror its route on each viewer.
+  for (const s of viewers) s.receive('soundActive', { token: s.token, value: true, tab: true })
   await Promise.all(
     viewers.map((viewer) =>
       fixtureContents(viewer).executeJavaScript(

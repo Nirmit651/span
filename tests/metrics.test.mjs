@@ -69,6 +69,25 @@ test('a brief audio backlog cannot hold the picture indefinitely and a late pict
   assert.equal(reserve.videoTarget + reserve.audioTarget, 0)
 })
 
+test('independent PCM timing follows the audio queue without feeding back another audio delay', () => {
+  const reserve = playoutReserve({ getReceivers: () => [] })
+  const play = (audio, lead, fps = 24) => reserve.sample(fps, 3, 0, 0, 30, audio, lead)
+  for (let i = 0; i < 12; i++) play(70, 128)
+  assert.equal(reserve.videoTarget, 200)
+  assert.equal(reserve.audioTarget, 0)
+  assert.equal(play(70, 80), 175)
+  assert.equal(play(70, 80), 150)
+  for (let i = 0; i < 12; i++) play(650, 128)
+  assert.equal(reserve.videoTarget, 400)
+  assert.equal(reserve.audioTarget, 0)
+  for (let i = 0; i < 16; i++) play(NaN, 128)
+  assert.equal(reserve.videoTarget, 0)
+  assert.equal(play(70, 128, 2), 0)
+  assert.equal(play(70, 128), 50)
+  reserve.reset()
+  assert.equal(reserve.videoTarget, 0)
+})
+
 test('a real interruption keeps a moving viewer buffered across quiet stretches only', () => {
   const track = { jitterBufferTarget: null }
   const reserve = playoutReserve({ getReceivers: () => [track] })

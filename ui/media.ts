@@ -22,6 +22,8 @@ let capturedAudio: ReturnType<typeof appSoundSender> | undefined
 let testSoundVersion = 0
 let lastAudioPackets = 0
 let remoteAudio: MediaStreamTrack | undefined
+let independentAudio = false
+let tabSound = false
 let soundActive = true
 let pictureReady = false
 let lastSignal = performance.now()
@@ -144,6 +146,7 @@ pc.ontrack = (event) => {
   // A track may arrive without an MSID, or in a different stream. Never
   // replace the picture with an audio-only stream (or lose the audio).
   if (video.srcObject instanceof MediaStream) {
+    independentAudio = !event.streams.includes(video.srcObject)
     if (!video.srcObject.getTracks().includes(event.track)) video.srcObject.addTrack(event.track)
     return
   }
@@ -363,7 +366,10 @@ listen(async (op, data) => {
       requestSound.hidden = false
       if (message === 'Waiting for sound approval…') notice('')
     }
-    if (op === 'tabSound' && !sender) returnSound.hidden = data !== true
+    if (op === 'tabSound' && !sender) {
+      tabSound = data === true
+      returnSound.hidden = !tabSound
+    }
     if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
     if (op === 'soundActive' && !sender) {
       requestSound.hidden = true
@@ -542,6 +548,7 @@ setInterval(async () => {
       Number(metric.frozenMs),
       Number(metric.videoBufferMs),
       soundActive ? Number(metric.audioBufferMs) : NaN,
+      independentAudio ? (tabSound ? 128 : 80) : 0,
     )
     metric.requestedAudioMs = reserve.audioTarget
     metric.requestedVideoMs = reserve.videoTarget

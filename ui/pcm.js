@@ -28,10 +28,12 @@ class PCM extends AudioWorkletProcessor {
         if (++this.count === 50) {
           // Capture jitter can coincide with a delayed batch from the panel.
           // Target the peak fill so a recurring delay doesn't compound it.
+          const batched = this.tab && this.high - this.low >= 48 * 48
+          const target = batched ? 48 * 160 : tabReserve
           const error = this.tab
-            ? Math.min(this.low - 48 * 8, this.high - tabReserve)
+            ? Math.min(this.low - 48 * 8, this.high - target)
             : this.low - Math.max(48 * 8, Math.min(this.low, 48 * 32))
-          this.rate = 1 + Math.max(-0.002, Math.min(0.002, error / 48000))
+          this.rate = 1 + Math.max(batched ? -0.004 : -0.002, Math.min(0.002, error / 48000))
           this.low = capacity
           this.high = 0
           this.count = 0

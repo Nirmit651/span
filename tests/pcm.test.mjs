@@ -129,6 +129,29 @@ for (const [name, interval, burst, tab] of [
   })
 }
 
+test('recurring tab batches leave room for a 170 ms delivery gap', () => {
+  const { send, render, events } = graph()
+  send('tab')
+  let packet = 0
+  for (let frame = 0; frame < 48000 * 18; frame += 128) {
+    while (packet * 960 <= frame) {
+      // The first four seconds are steady. Hold the final four packets
+      // of each 400 ms interval, then delay one larger batch at 16 s.
+      const slot = packet % 20
+      if (packet >= 200 && slot >= 16 && (packet + 19 - slot) * 960 > frame) break
+      if (packet >= 792 && packet < 800 && frame < 799 * 960 + 480) break
+      send(tones[packet++ % 2])
+    }
+    const [l, r] = render()
+    if (frame >= 48 * 135)
+      assert.ok(
+        l.every((v, i) => v * v + r[i] * r[i] > 0.23),
+        'audio gap at ' + frame / 48 + ' ms',
+      )
+  }
+  assert.deepEqual(events, [])
+})
+
 test('a stop flushes pending sound and a single packet plays and fades to silence', () => {
   const { send, render, events } = graph()
   send(tones[0])

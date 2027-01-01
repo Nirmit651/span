@@ -55,9 +55,11 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
         Add-Type -Name TestWindow -Namespace Span -MemberDefinition '
           [DllImport("user32.dll")] public static extern bool ShowWindowAsync(IntPtr w, int mode);
           [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+          [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr w);
           [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr w);'
         # Electron can still report focus after the OS foreground has changed.
-        $hadFocus = [Span.TestWindow]::GetForegroundWindow().ToInt64() -eq ${cover}
+        $before = [Span.TestWindow]::GetForegroundWindow().ToInt64()
+        $hadFocus = $before -eq ${cover}
         # ShowWindowAsync only queues the request. Verify the test window before
         # each attempt and wait for Windows to report it minimized.
         for ($attempt = 0; $attempt -lt 2; $attempt++) {
@@ -69,10 +71,16 @@ export function windowsTestBrowser(name: string, area: Electron.Rectangle) {
               for ($j = 0; $j -lt 150; $j++) {
                 Start-Sleep -Milliseconds 20
                 if (![Span.TestWindow]::IsIconic($p.MainWindowHandle)) {
-                  Start-Sleep -Milliseconds 200
-                  $after = [Span.TestWindow]::GetForegroundWindow().ToInt64()
-                  if ($hadFocus -and $after -ne ${cover}) { throw 'Native cover lost foreground on restore' }
-                  Write-Output "Native foreground: cover before=$hadFocus cover after=$($after -eq ${cover}) original after=$($after -eq ${id})"
+                  $elapsed = 0
+                  foreach ($delay in 200,300) {
+                    Start-Sleep -Milliseconds $delay
+                    $elapsed += $delay
+                    $after = [Span.TestWindow]::GetForegroundWindow().ToInt64()
+                    Write-Output "Native foreground: ms=$elapsed cover before=$hadFocus cover after=$($after -eq ${cover}) unchanged=$($before -eq $after) original after=$($after -eq ${id})"
+                    if (![Span.TestWindow]::IsWindowVisible($p.MainWindowHandle) -or [Span.TestWindow]::IsIconic($p.MainWindowHandle)) { throw 'Restored browser is hidden' }
+                    if ($hadFocus -and $after -ne ${cover}) { throw 'Native cover lost foreground on restore' }
+                    if ($before -ne ${id} -and $after -eq ${id}) { throw 'Minimized browser took foreground on restore' }
+                  }
                   exit 0
                 }
               }

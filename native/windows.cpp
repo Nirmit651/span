@@ -13,6 +13,7 @@ HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
 struct WindowIdentity {
     HWND window;
     DWORD thread,pid;
+    bool browser;
     bool valid() const {
         DWORD owner=0;
         return window&&window==handle()&&thread&&
@@ -118,6 +119,19 @@ bool lowerCorner(){
     return true;
 }
 
+// Chromium can activate itself when restoring directly from the taskbar.
+// Queue both requests together, only for the minimized browser we verified.
+static bool resumeSource(){
+    HWND w=selected.window;
+    if(!selected.valid()||!IsWindowVisible(w))return false;
+    if(!IsIconic(w))return true;
+    const bool hide=selected.browser&&GetForegroundWindow()!=w;
+    if(hide&&!ShowWindowAsync(w,SW_HIDE))return false;
+    if(ShowWindowAsync(w,SW_SHOWNOACTIVATE))return true;
+    if(hide&&selected.valid())ShowWindowAsync(w,SW_SHOWMINNOACTIVE);
+    return false;
+}
+
 // A minimized window stops drawing. Restore only the window we moved.
 bool maintainPlacement(bool returning=false){
     HWND w=parked.window;
@@ -125,7 +139,7 @@ bool maintainPlacement(bool returning=false){
     if(IsIconic(w)){
         lowerCorner();
         parked.cover=nullptr;
-        return ShowWindowAsync(w,SW_SHOWNOACTIVATE)!=FALSE;
+        return resumeSource();
     }
     // A dedicated extended display needs no corner promotion or cursor adjustment.
     if(parked.onDisplay)return true;
@@ -138,10 +152,11 @@ bool maintainPlacement(bool returning=false){
     HWND above=GetAncestor(WindowFromPoint(sample),GA_ROOT);
     HWND foreground=GetForegroundWindow();
     RECT bounds;
-    // A full-screen app can have a separate, nonactivating surface above it.
-    // Bound retries by the focused window, even if the surface changes.
+    // A topmost surface can cover the strip without taking foreground.
+    // Check the origin too so staggered parked windows don't fight each other.
     bool covered=above&&above!=w&&foreground&&foreground!=w&&
-        (above==foreground||(GetWindowRect(foreground,&bounds)&&PtInRect(&bounds,sample)));
+        (above==foreground||(GetWindowRect(foreground,&bounds)&&PtInRect(&bounds,sample))||
+         (topmost(above)&&GetWindowRect(above,&bounds)&&PtInRect(&bounds,{r.left,r.top})));
     if(parked.cover!=foreground)parked.cover=nullptr;
     bool promote=!topmost(w);
     if((promote||(covered&&(!parked.cover||!parked.retried)))&&
@@ -200,7 +215,7 @@ bool park(int slot,const POINT* destination=nullptr){
     if(!destination&&m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
         return false;
     if(IsIconic(w)){
-        if(!ShowWindowAsync(w,SW_SHOWNOACTIVATE))return false;
+        if(!resumeSource())return false;
         for(int i=0;i<60&&selected.valid()&&IsIconic(w);i++)Sleep(5);
     }
     if(std::strcmp(sourceState(),"visible"))return false;
@@ -549,6 +564,7 @@ int main(int argc,char** argv){
                 }
             }
             if(app)CloseHandle(app);
+            selected.browser=name!=nullptr;
             if(name)std::cout<<"browser "<<target<<" "<<name<<std::endl;
         }
     }

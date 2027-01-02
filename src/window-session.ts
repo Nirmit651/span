@@ -67,7 +67,7 @@ export function windowSession(
   }
   let arrival: number | undefined
   let parkOnDisplay = false
-  let resumeAfterShow: 'playback' | 'aside' | undefined
+  let resumeOnMinimize: 'playback' | 'aside' | undefined
   if (!mac)
     control.playback.unavailable = () => {
       if (video?.sender && !control.failed && !control.parked && !resizeWindow && host.shortcut())
@@ -156,7 +156,12 @@ export function windowSession(
         : enabled
           ? 'Sharing one window with app audio'
           : 'Sharing one window'
-    video.wc.send('update', 'appSound', { version: ++soundVersion, enabled, tab: tabSound })
+    video.wc.send('update', 'appSound', {
+      version: ++soundVersion,
+      enabled,
+      tab: tabSound,
+      move: moveApp,
+    })
     link.send('soundActive', { token, value: enabled && !tabSound, tab: tabSound, canReturn: true })
     if (returning && !enabled) {
       asked = false
@@ -208,7 +213,7 @@ export function windowSession(
     viewerId = 0
     arrival = undefined
     parkOnDisplay = false
-    resumeAfterShow = undefined
+    resumeOnMinimize = undefined
     clearTimeout(deadline)
     clearInterval(watch)
     if (notify) link.send('stop', { token })
@@ -298,11 +303,11 @@ export function windowSession(
           link.send('sourceHidden', { token, value: hidden })
           state()
         }
-        // Show original is temporary. Only a real minimize of that same window
-        // can resume its earlier placement. Never reveal a cloaked desktop.
+        // Retry once after Show original or a failed display move. A cloaked
+        // desktop, stale source or explicit stop must never re-show the window.
         if (
           minimized &&
-          resumeAfterShow &&
+          resumeOnMinimize &&
           !control.parked &&
           !control.playback.phase &&
           control.available &&
@@ -310,8 +315,8 @@ export function windowSession(
           !resizeWindow &&
           !crossing()
         ) {
-          const mode = resumeAfterShow
-          resumeAfterShow = undefined
+          const mode = resumeOnMinimize
+          resumeOnMinimize = undefined
           if (mode === 'playback') startPlayback(true)
           else control.write(parkCommand())
         }
@@ -379,6 +384,7 @@ export function windowSession(
     // The window helper may still be starting. Queue placement after its
     // target command. The native helper checks Accessibility before moving.
     parkOnDisplay = false
+    if (!mac && !recoverMinimize) resumeOnMinimize = 'playback'
     desktop.release()
     control.playback.start(screen.getAllDisplays(), undefined, link.windowLimit)
     return true
@@ -465,13 +471,13 @@ export function windowSession(
       !blockedVideo()
     ) {
       parkOnDisplay = false
-      if (!mac) resumeAfterShow = control.playback.phase === 'playing' ? 'playback' : 'aside'
+      if (!mac) resumeOnMinimize = control.playback.phase === 'playing' ? 'playback' : 'aside'
       control.write('unpark')
     }
     if (op === 'soundActive' && !video.sender && typeof d === 'boolean') {
       const pcm =
         d &&
-        data.tab === true &&
+        (data.tab === true || data.canReturn === true) &&
         Number.isSafeInteger(data.pcm) &&
         data.pcm > 0 &&
         data.pcm <= 0xffffffff
@@ -552,7 +558,7 @@ export function windowSession(
       soundEnabled &&
       soundReady &&
       (data === soundVersion ||
-        (tabSound && data?.pcm === true && data.version === soundVersion)) &&
+        ((tabSound || moveApp) && data?.pcm === true && data.version === soundVersion)) &&
       !audioPipe
     ) {
       if (sourceHidden) {
@@ -596,7 +602,11 @@ export function windowSession(
               control.write('minimizeChooser ' + audioWindow + ' ' + tag)
           },
         )
-      } else audioPipe = appAudio(video.wc, audioWindow, soundVersion, moveApp)
+      } else {
+        if (moveApp && data?.pcm)
+          link.send('soundActive', { token, value: true, canReturn: true, pcm: soundVersion })
+        audioPipe = appAudio(video.wc, audioWindow, soundVersion, moveApp)
+      }
       return
     }
     if (op === 'audioAck' && data === soundVersion) return audioPipe?.ack()
@@ -686,13 +696,13 @@ export function windowSession(
     }
     if (op === 'park' && control.available && shortcut && !control.playback.phase) {
       parkOnDisplay = false
-      resumeAfterShow = undefined
+      resumeOnMinimize = undefined
       if (!value) control.write('unpark')
       if (value && !control.parked && !resizeWindow) control.write(parkCommand())
     }
     if (op === 'resize' && !control.parked && !control.playback.phase) {
       resizeWindow = value && control.available && shortcut
-      if (resizeWindow) resumeAfterShow = undefined
+      if (resizeWindow) resumeOnMinimize = undefined
     }
   }
   return {
@@ -736,7 +746,7 @@ export function windowSession(
     },
     restore() {
       parkOnDisplay = false
-      resumeAfterShow = undefined
+      resumeOnMinimize = undefined
       if (video?.sender) control.write('unpark')
     },
     snapshot() {

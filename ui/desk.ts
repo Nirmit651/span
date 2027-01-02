@@ -719,8 +719,8 @@ listen((op, s) => {
             ' dropped · ' +
             s.engine +
             (s.appSound ? ' · App sound · ' + s.appSound : '') +
-            (s.tabPackets !== undefined ? ' · Tab audio · ' + s.tabPackets + ' packets' : '') +
-            (s.tabSignal ? ' · Tab signal ' + s.tabSignal : '') +
+            (s.tabPackets !== undefined ? ' · Buffered audio · ' + s.tabPackets + ' packets' : '') +
+            (s.tabSignal ? ' · Audio signal ' + s.tabSignal : '') +
             (s.audioDrains !== undefined ? ' · Audio queue drains ' + s.audioDrains : '') +
             (s.lateAudioPackets ? ' · ' + s.lateAudioPackets + ' late audio packets skipped' : '') +
             (s.freezes

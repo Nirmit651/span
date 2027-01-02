@@ -20,6 +20,7 @@ test('Windows setup keeps the runtime together with per-user desktop and Start s
   assert.deepEqual([...files.values()].sort(), ['Span.exe', 'resources/app.asar'])
   assert.equal(xml.includes(app), false)
   assert.match(xml, /InstallScope="perUser" InstallPrivileges="limited"/)
+  assert.match(xml, /<MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage=/)
   assert.match(xml, /<Icon Id="SpanIcon.ico" SourceFile="Span.ico"/)
   assert.match(xml, /Id="LocalAppDataFolder"><Directory Id="APPDIR" Name="Span"/)
   for (const folder of ['DesktopFolder', 'ProgramMenuFolder'])

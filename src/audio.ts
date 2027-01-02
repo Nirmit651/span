@@ -38,7 +38,8 @@ export function appAudio(wc: WebContents, windowId: number, version: number, mov
     move ? '--move-audio' : '--app-audio',
     String(windowId),
   ])
-  const packets = new AudioPackets()
+  // Moved sound can catch up on the receiver's audio clock after a renderer stall.
+  const packets = new AudioPackets(move ? 'tab' : 'app')
   let active = true
   function close() {
     if (!active) return

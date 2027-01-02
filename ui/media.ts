@@ -32,7 +32,7 @@ let testSoundVersion = 0
 let lastAudioPackets = 0
 let remoteAudio: MediaStreamTrack | undefined
 let independentAudio = false
-let tabSound = false
+let bufferedSound = false
 let soundActive = true
 let pictureReady = false
 let lastSignal = performance.now()
@@ -57,14 +57,14 @@ let message = 'Connecting…'
 const access = document.getElementById('access')!
 const reserve = playoutReserve(pc)
 const senderDelay = () =>
-  (independentAudio || incomingTab?.active) && soundActive ? (tabSound ? TAB_DELAY_MS : 80) : 0
+  (independentAudio || incomingTab?.active) && soundActive ? (bufferedSound ? TAB_DELAY_MS : 80) : 0
 let interactiveUntil = 0
 const canBuffer = () =>
   !sender &&
   (frameRate < 60 || senderDelay() > 0) &&
   pictureReady &&
   (!granted ||
-    (tabSound &&
+    (bufferedSound &&
       soundActive &&
       pressedPointer === undefined &&
       performance.now() >= interactiveUntil)) &&
@@ -156,7 +156,7 @@ function measureFrame(now: number, m: VideoFrameCallbackMetadata) {
     updateViewer()
     send('presented')
   }
-  if (tabSound && soundActive && canBuffer()) reserve.tabFrame()
+  if (bufferedSound && soundActive && canBuffer()) reserve.tabFrame()
   latency =
     m.captureTime !== undefined && m.expectedDisplayTime >= m.captureTime
       ? Math.round(m.expectedDisplayTime - m.captureTime)
@@ -293,7 +293,7 @@ async function start(data: any) {
       pc,
       tabOutput,
       () => {
-        notice('Tab audio interrupted. Request sound again.')
+        notice('Audio interrupted. Request sound again.')
         send('audioUnavailable')
       },
       () => appTrack(!avTest || !video.muted),
@@ -418,7 +418,8 @@ listen(async (op, data) => {
       try {
         if (!capturedAudio) throw Error()
         const pcm = outgoingTab?.select(
-          data.enabled && data.tab && !data.testRtp ? data.version : 0,
+          data.enabled && (data.tab || data.move) && !data.testRtp ? data.version : 0,
+          data.move === true,
         )
         if (pcm) {
           await capturedAudio.set(data.version, false)
@@ -439,7 +440,7 @@ listen(async (op, data) => {
       if (message === 'Waiting for sound approval…') notice('')
     }
     if (op === 'tabSound' && !sender) {
-      tabSound = data === true || typeof data === 'number'
+      bufferedSound = data === true || typeof data === 'number'
       void incomingTab?.select(typeof data === 'number' ? data : 0)
     }
     if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
@@ -447,7 +448,7 @@ listen(async (op, data) => {
       requestSound.hidden = true
       if (message === 'Waiting for sound approval…') notice('')
       soundActive = data === true || data === 'app'
-      returnSound.hidden = !tabSound && data !== 'app'
+      returnSound.hidden = !bufferedSound && data !== 'app'
       lastSignal = performance.now()
       if (!soundActive)
         notice(
@@ -455,7 +456,8 @@ listen(async (op, data) => {
             ? 'Sound stayed on the original computer.'
             : 'Waiting for tab selection…',
         )
-      else if (tabSound) notice('Playing tab audio here')
+      else if (bufferedSound)
+        notice(data === 'app' ? 'Playing app audio here' : 'Playing tab audio here')
       else if (message === 'Sound stayed on the original computer.') notice('')
       // Stopping capture cannot recall packets already queued at the viewer.
       // Silence the receiver too, without changing the listener's mute setting.

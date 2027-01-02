@@ -43,7 +43,7 @@ export function msiSource(app, version) {
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Span" Manufacturer="Span" Language="1033" Version="${version}" UpgradeCode="0AEA9658-83CD-4BD3-9EDE-4B6D38700E84">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" InstallPrivileges="limited" Platform="x64" />
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Span is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of Span is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="medium" />
     <Icon Id="SpanIcon.ico" SourceFile="Span.ico" />
     <Property Id="ARPPRODUCTICON" Value="SpanIcon.ico" />

@@ -131,6 +131,9 @@ test('moving app sound requests a graceful route restore and rejects late packet
   assert.deepEqual(spawn.calls[0].arguments[1], ['--move-audio', '42'])
   const helper = spawn.calls[0].result
   helper.stderr.write('ready\n')
+  helper.stdout.write(Buffer.alloc(17 * 3840))
+  assert.equal(wc.send.mock.callCount(), 17, 'keep all of a 340 ms batch')
+  wc.send.mock.resetCalls()
   pipe.close()
   assert.ok(helper.stdin.writableEnded)
   helper.stdout.write(Buffer.alloc(3840))

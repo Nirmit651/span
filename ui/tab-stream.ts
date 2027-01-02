@@ -1,7 +1,7 @@
 import { TAB_DELAY_MS, TAB_PACKET_LIMIT } from '../src/playout.ts'
 import { appTrack } from './app-audio.ts'
 
-// One channel per shared window. A browser selection has its own version, so
+// One channel per shared window. Each sound selection has its own version, so
 // packets in flight on a previous selection cannot play after Return sound.
 const label = 'span-tab-pcm-v1'
 const headerSize = 8
@@ -12,11 +12,13 @@ export function tabSender(pc: RTCPeerConnection, failed: (version: number) => vo
   const packet = new Uint8Array(packetSize)
   const header = new DataView(packet.buffer)
   let supported = false,
+    appSupported = false,
     version = 0,
     sent = 0,
     skipped = 0
   channel.onmessage = ({ data }) => {
     if (data === 'ready') supported = true
+    if (data === 'app-pcm') appSupported = true
   }
   function fail() {
     if (version) failed(version)
@@ -30,9 +32,12 @@ export function tabSender(pc: RTCPeerConnection, failed: (version: number) => vo
     get stats() {
       return { tabPackets: sent, lateAudioPackets: skipped }
     },
-    select(id: number) {
-      // Older viewers never acknowledge the channel. Keep their existing RTP path.
-      version = supported && channel.readyState === 'open' && id === id >>> 0 ? id : 0
+    select(id: number, app = false) {
+      // Older viewers know only how to select PCM for a browser tab.
+      version =
+        supported && (!app || appSupported) && channel.readyState === 'open' && id === id >>> 0
+          ? id
+          : 0
       sent = skipped = 0
       header.setUint32(0, version)
       return version
@@ -103,8 +108,12 @@ export function tabReceiver(
       if (pipe.write(new Uint8Array(data, headerSize))) lastSignal = performance.now()
       received++
     }
-    if (incoming.readyState === 'open') incoming.send('ready')
-    else incoming.onopen = () => incoming.send('ready')
+    const ready = () => {
+      incoming.send('ready')
+      incoming.send('app-pcm')
+    }
+    if (incoming.readyState === 'open') ready()
+    else incoming.onopen = ready
   }
   return {
     clear,

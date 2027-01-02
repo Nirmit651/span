@@ -14,7 +14,7 @@ The [connection code](../src/link.ts) exchanges session setup over this channel.
 
 **Choose.** The picker and a title-bar drop identify a particular source window. The main process checks the source and limits capture to the selected window. The app doesn't migrate the process or open a second signed-in copy. A separate dialog may stay on the source.
 
-**Place.** Many apps stop drawing when minimized. Span can leave the source partly visible, move it to an existing extended display or use temporary placement. It saves the original bounds for return. A new physical or virtual monitor can change the display scale. Span accounts for that scale when moving a short browser window to a usable size.
+**Place.** Many apps stop drawing when minimized. Span can leave the source partly visible, move it to an existing extended display or use temporary placement. It saves the original bounds for return. A new physical or virtual monitor can change the display scale. When a resizable Windows app adjusts to the temporary display’s scale, Span fits it to the new work area. It also gives unusually short browsers enough room below the toolbar. On return, it restores the normal window size before maximizing again.
 
 - [Windows placement](../native/windows.cpp) can connect an existing, enabled MikeTheTech monitor. The optional ready setting keeps that monitor connected across drags. Span checks the display layout and leaves the physical primary in place. New, unshared browser windows can be brought back to the physical screen.
 - [Mac temporary placement](../native/playback-display.mm) uses dynamically loaded, undocumented virtual display APIs. This is experimental. An OS update can change or remove them. Span can also use an existing extended display.
@@ -29,7 +29,7 @@ With **Show original**, the Windows sender remembers whether it had moved that w
 
 By default sound stays at the source. For a browser tab, the sender opens a local chooser and the browser asks which tab to share. The chooser page uses a temporary loopback address and a single-use token. It sends audio from the selected tab to Span on that same computer.
 
-On matching builds, the [tab stream](../ui/tab-stream.ts) sends numbered 20 ms packets of 48 kHz stereo audio. The viewer briefly buffers them to smooth uneven delivery and adjusts picture timing for playback. This adds latency. Late packets and packets from a previous selection are discarded. **Return sound** stops the route while leaving the video running. App and system audio have broader capture scopes.
+On compatible builds, [buffered playback](../ui/tab-stream.ts) carries tab sound and desktop app sound moved to the viewer. It sends numbered 20 ms packets of 48 kHz stereo audio. The viewer briefly buffers them to smooth uneven delivery and adjusts picture timing for playback. This adds latency. Late packets and packets from a previous selection are discarded. **Return sound** stops the route while leaving the video running. App and system audio have broader capture scopes.
 
 ### Desktop audio
 

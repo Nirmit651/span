@@ -15,6 +15,7 @@ For a disposable identity, start both packaged apps with `--temporary`. Quit fro
 | `npm run smoke` and `npm run frame` | Launch and render an internal test frame. |
 | `npm run check:windows -- --crash-viewer` | Open multiple streams, lose a viewer and check the others. |
 | `npm run check:windows -- --lock-test` | Exercise the lock handlers and revocation without locking the computer. |
+| `npm run check:windows -- --duplex --in-process --tab-stream` | Check buffered tab and moved app audio with five synthetic streams in both directions. |
 | `npm run check:audio -- --capture-burst --44100` | Deliver a synthetic tab signal unevenly and check audio timing. |
 | `npm run av -- --switch-test --background` | Start, return and restart sound on the same share. |
 | `npm run av -- --video-only --background --resume-test` | Resume a paused picture with fresh frames. |
@@ -34,7 +35,9 @@ npm run check:windows -- --windows-playback --playback-display --browser=chrome 
 
 Compare with the same tests without `--ready-display`. Check that the original size and position return, the primary display stays selected and the extra monitor disconnects after the last return when dragging is off.
 
-The first command shares a desktop test window. It checks decoded motion and a click in the same viewer after **Show original** followed by minimizing the source. Also exercise a windowed WebView2 host with a local page. Count pointer down, up and click on a button. Expect exactly one of each and no event in an overlapping window. Try a local clip in a desktop player. Check play, seek and scroll while the source is on the temporary display and repeat after minimizing it.
+The first command shares a desktop test window. It checks decoded motion and a click in the same viewer after **Show original** followed by minimizing the source. It repeats the minimize check from a maximized window and verifies the normal bounds after return. Test with different display scale factors. Use a resizable player that accepts the suggested bounds from `WM_DPICHANGED`. Check that the picture fits the temporary display and that unmaximizing on return restores the original size.
+
+Also exercise a windowed WebView2 host with a local page. Count pointer down, up and click on a button. Expect exactly one of each and no event in an overlapping window. Try a local clip in a desktop player. Check play, seek and scroll while the source is on the temporary display and repeat after minimizing it.
 
 ### Desktop app sound
 

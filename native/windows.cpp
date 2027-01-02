@@ -208,7 +208,7 @@ bool maintainPlacement(bool returning=false){
     }
     return true;
 }
-// Crossing monitors can make Chromium apply a second size change on WM_DPICHANGED.
+// Per-monitor-aware apps can apply a second size change on WM_DPICHANGED.
 // Check the settled rectangle on the destination before releasing either display.
 static bool settleBounds(HMONITOR monitor,RECT target){
     const auto w=parked.window;
@@ -230,16 +230,16 @@ static bool settleBounds(HMONITOR monitor,RECT target){
     return false;
 }
 
-static bool fitBrowser(const RECT& work,int x,int y,SIZE source,UINT fromDpi,UINT dpi){
+static bool fitWindow(HMONITOR monitor,const RECT& work,int x,int y,SIZE source,UINT fromDpi,UINT dpi){
     if(!dpi||!fromDpi||source.cx<=0||source.cy<=0)return false;
     LONG width=MulDiv(source.cx,dpi,fromDpi),height=MulDiv(source.cy,dpi,fromDpi);
     // A very short restored browser can leave room for only the toolbar.
-    if(height<MulDiv(480,dpi,96)){
+    if(parked.browser&&height<MulDiv(480,dpi,96)){
         width=MulDiv(1024,dpi,96);
         height=MulDiv(720,dpi,96);
     }
     const double fit=std::min({1.,double(work.right-x)/width,double(work.bottom-y)/height});
-    return settleBounds(parked.temporary,{x,y,x+LONG(width*fit),y+LONG(height*fit)});
+    return settleBounds(monitor,{x,y,x+LONG(width*fit),y+LONG(height*fit)});
 }
 
 void unpark(){
@@ -251,26 +251,29 @@ void unpark(){
     ok=ok&&parked.valid()&&!IsIconic(parked.window);
     if(ok&&(parked.onDisplay||parked.placement.showCmd==SW_SHOWMAXIMIZED)){
         parked.placement.flags|=WPF_ASYNCWINDOWPLACEMENT;
-        ok=SetWindowPlacement(parked.window,&parked.placement)!=FALSE;
-        // A successful asynchronous request is only queued. Do not release
-        // the last virtual display until the original actually leaves it.
+        // Restore at the home DPI before maximizing. Some players cache the
+        // size at WM_DPICHANGED and ignore later updates while maximized.
+        auto back=parked.placement;
+        const bool maximize=parked.onDisplay&&back.showCmd==SW_SHOWMAXIMIZED;
+        if(maximize)back.showCmd=SW_SHOWNOACTIVATE;
+        ok=SetWindowPlacement(parked.window,&back)!=FALSE;
+        // An async request is only queued. Wait for the move before detaching.
         if(ok&&parked.onDisplay){
             const auto home=MonitorFromRect(&parked.home,MONITOR_DEFAULTTONEAREST);
             ok=false;
             for(int i=0;i<200&&parked.valid();i++){
-                if(home&&MonitorFromWindow(parked.window,MONITOR_DEFAULTTONULL)==home&&
-                   (parked.placement.showCmd!=SW_SHOWMAXIMIZED||IsZoomed(parked.window))){
-                    if(parked.placement.showCmd==SW_SHOWMAXIMIZED){
-                        // Windows can scale the restore rectangle a second time on the way home.
-                        WINDOWPLACEMENT current={sizeof(WINDOWPLACEMENT)};
-                        ok=GetWindowPlacement(parked.window,&current)&&
-                            (EqualRect(&current.rcNormalPosition,&parked.placement.rcNormalPosition)||
-                             SetWindowPlacement(parked.window,&parked.placement));
-                    }else ok=!(GetWindowLongPtrW(parked.window,GWL_STYLE)&WS_THICKFRAME)||
+                if(home&&MonitorFromWindow(parked.window,MONITOR_DEFAULTTONULL)==home&&!IsZoomed(parked.window)){
+                    ok=!(GetWindowLongPtrW(parked.window,GWL_STYLE)&WS_THICKFRAME)||
                         settleBounds(home,parked.home);
                     break;
                 }
                 Sleep(5);
+            }
+            if(maximize&&parked.valid()){
+                ok=SetWindowPlacement(parked.window,&parked.placement)&&ok;
+                for(int i=0;i<60&&parked.valid()&&!IsZoomed(parked.window);i++)Sleep(5);
+                ok=ok&&parked.valid()&&IsZoomed(parked.window)&&
+                    MonitorFromWindow(parked.window,MONITOR_DEFAULTTONULL)==home;
             }
         }
     }else if(ok)ok=moveTo(parked.window,parked.home.left,parked.home.top);
@@ -320,19 +323,20 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
         const int left=slot*24,top=(4-slot)*24;
         const UINT fromDpi=GetDpiForWindow(w);
         if(parked.valid()&&!IsZoomed(w)&&GetWindowRect(w,&r)&&
-           a.right-a.left-left>=320&&a.bottom-a.top-top>=180&&
-           SetWindowPos(w,nullptr,a.left+left,a.top+top,
+           a.right-a.left-left>=320&&a.bottom-a.top-top>=180){
+            parked.home=r; // Normal screen coordinates after leaving maximized mode.
+            if(!SetWindowPos(w,nullptr,a.left+left,a.top+top,
                std::min(r.right-r.left,a.right-a.left-left),std::min(r.bottom-r.top,a.bottom-a.top-top),
-               passivePlacement)){
+               passivePlacement)){unpark();return false;}
             const SIZE source={r.right-r.left,r.bottom-r.top};
             // A cold display attach can delay the owner's first WM_WINDOWPOSCHANGED.
             for(int i=0;i<200&&parked.valid();i++){
                 if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor){
-                    if(parked.temporary&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)){
-                        // MonitorFromWindow changes before Chrome acknowledges its new DPI.
+                    if(temporary&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)){
+                        // MonitorFromWindow can change before the app acknowledges its new DPI.
                         for(int pass=0;pass<3&&parked.valid();pass++){
                             const UINT dpi=GetDpiForWindow(w);
-                            const bool fit=fitBrowser(a,a.left+left,a.top+top,source,fromDpi,dpi);
+                            const bool fit=fitWindow(monitor,a,a.left+left,a.top+top,source,fromDpi,dpi);
                             if(GetDpiForWindow(w)!=dpi)continue;
                             if(fit)return true;
                             break;

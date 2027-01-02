@@ -390,9 +390,21 @@ async function checkGrants(link: Link) {
       assert.equal(starts, 2)
       control.playback.unavailable()
       assert.equal(writes.at(-1), 'park')
+      // The virtual move and the corner fallback both failed.
+      control.sourceStatus(1, 'hidden')
+      control.sourceStatus(2, 'minimized')
+      assert.equal(starts, 2)
+      control.sourceStatus(1, 'minimized')
+      control.sourceStatus(1, 'minimized')
+      assert.equal(starts, 3)
+      control.sourceStatus(1, 'visible')
+      s.restore()
+      control.sourceStatus(1, 'minimized')
+      assert.equal(starts, 3)
       s.finish(false)
       s.share(source, { resize: true }, undefined, 'playback')
-      assert.equal(starts, 2)
+      control.sourceStatus(1, 'minimized')
+      assert.equal(starts, 3)
       s.finish(false)
       destination = { x: -960, y: 540 }
       writes.length = 0
@@ -526,10 +538,12 @@ function testTones(senders: ReturnType<typeof peer>) {
     input.enabled = enabled
     // Keep the output under analysis attached during the ten-second silent interval.
     if (tabStream && input.version) return
+    const move = tabStream && senders[i].slot % 2 === 1
     input.wc.send('update', 'appSound', {
       version: ++input.version,
       enabled,
-      tab: true,
+      tab: !move,
+      move,
       testRtp: !tabStream,
     })
   }
@@ -576,14 +590,17 @@ async function checkLoad(
       "document.querySelector('video').volume=.25;document.querySelector('video').muted=false",
     )
   }
-  // testTones starts tab audio directly, so mirror its route on each viewer.
-  for (const s of viewers)
+  // Exercise both tab and moved app sound with the same per-window test signals.
+  for (const s of viewers) {
+    const move = tabStream && s.slot % 2 === 1
     s.receive('soundActive', {
       token: s.token,
       value: true,
-      tab: true,
+      tab: !move,
+      canReturn: move,
       pcm: tabStream ? 1 : undefined,
     })
+  }
   const read = () => viewers.map((v) => v.metrics as Record<string, number>)
   const local = remote ? undefined : testTones(senders)
   if (tabStream) await until('tab receiver ready', () => read().every((m) => m.tabPackets > 0))
@@ -1398,10 +1415,27 @@ async function checkWindowsPlacement(
     const normal = original.getBounds()
     original.maximize()
     await until('maximized', () => original.isMaximized())
-    sender.share(source, {}, undefined, virtual ? 'playback' : 'aside')
+    sender.share(source, { input: true }, undefined, virtual ? 'playback' : 'aside')
     await placement()
     viewer.video!.wc.send('update', 'verifyPattern')
     await motion('after sharing a maximized window from the picker')
+    if (virtual) {
+      const current = viewer.video
+      sender.receive('showOriginal', { token: sender.token })
+      await until(
+        'maximized on original display',
+        () =>
+          !sender.control.parked &&
+          !display.phase &&
+          original.isMaximized() &&
+          ids.includes(screen.getDisplayMatching(original.getBounds()).id),
+      )
+      original.minimize()
+      await until('minimized maximized window', () => sender.snapshot().sourceHidden)
+      await placement()
+      await motion('after minimizing a maximized original')
+      assert.equal(viewer.video, current)
+    }
     await release()
     await until('maximized again', () => !sender.control.parked && original.isMaximized())
     assert.ok(!original.isAlwaysOnTop())

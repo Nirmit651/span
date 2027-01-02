@@ -46,6 +46,23 @@ function fixture(wait) {
   return { sender, receiver, connect, deliver, messages, tracks, played, failures, out, incoming }
 }
 
+test('a moved app needs separate PCM support and discards sound after return', async () => {
+  const f = fixture()
+  f.out.onmessage({ data: 'ready' })
+  assert.equal(f.sender.select(1, true), 0)
+  assert.equal(f.sender.select(2), 2)
+  f.connect()
+  assert.equal(f.sender.select(3, true), 3)
+  await f.receiver.select(3)
+  f.sender.write(3, samples)
+  f.deliver(f.messages[0])
+  f.sender.select(0)
+  f.receiver.clear()
+  f.deliver(f.messages[0])
+  assert.deepEqual(f.played, [samples])
+  assert.deepEqual(f.failures, [])
+})
+
 test('tab sound requires viewer support and a matching selection on both ends', async () => {
   const f = fixture()
   assert.equal(f.sender.select(1), 0)

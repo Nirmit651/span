@@ -69,12 +69,14 @@ static int captureAppAudio(Id id,bool move){
     IAudioCaptureClient* reader=nullptr;
     if(!sample||FAILED(client->Initialize(AUDCLNT_SHAREMODE_SHARED,flags,200000,0,&format,nullptr))||
         FAILED(client->GetService(__uuidof(IAudioCaptureClient),reinterpret_cast<void**>(&reader)))||
-        FAILED(client->SetEventHandle(sample))||FAILED(client->Start()))return 2;
+        FAILED(client->SetEventHandle(sample)))return 2;
     _setmode(_fileno(stdout),_O_BINARY);
     static std::atomic<bool> done=false;
     std::thread([]{getchar();done=true;}).detach();
     AppRoute route;
     if(move&&(FAILED(RoInitialize(RO_INIT_MULTITHREADED))||!route.start(params.pid,done)))return 2;
+    // Route switching can outlast the capture buffer. Start with fresh samples.
+    if(done||FAILED(client->Start()))return 2;
     ULONGLONG checkRoute=GetTickCount64()+1000;
     fprintf(stderr,"ready\n");fflush(stderr);
     std::vector<BYTE> silence(8192*4);

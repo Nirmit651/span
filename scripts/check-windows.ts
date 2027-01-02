@@ -1049,7 +1049,18 @@ async function checkWindowsPlacement(
     await until('temporary display', () => screen.getAllDisplays().length === ids.length + 1)
     assert.ok(sender.control.onDisplay && sender.control.playback.phase === 'playing')
     assert.equal(screen.getPrimaryDisplay().id, primary)
-    if (original) assert.ok(!ids.includes(screen.getDisplayMatching(original.getBounds()).id))
+    if (original) {
+      const moved = original.getBounds()
+      const output = screen.getDisplayMatching(moved)
+      assert.ok(!ids.includes(output.id))
+      const work = output.workArea
+      assert.ok(moved.x >= work.x - 2 && moved.y >= work.y - 2)
+      assert.ok(moved.x + moved.width <= work.x + work.width + 2, 'Player extends past right edge')
+      assert.ok(
+        moved.y + moved.height <= work.y + work.height + 2,
+        'Player extends below work area',
+      )
+    }
   }
   async function release() {
     if (!virtual) return sender.settings('park', false)
@@ -1102,10 +1113,23 @@ async function checkWindowsPlacement(
     screen.off('display-removed', sample)
     screen.off('display-metrics-changed', sample)
   }
+  // A tall player can enforce a minimum width larger than the proportional fit.
+  const player = process.argv.includes('--tall-player')
+  if (player)
+    assert.ok(
+      virtual && !name && area.width >= 1340 && area.height >= 1190,
+      'Tall player needs a virtual display and a 1340 × 1190 work area',
+    )
   const browser = name ? windowsTestBrowser(name, area, short) : undefined
   const original = browser
     ? undefined
-    : new BrowserWindow({ x: area.x + 18, y: area.y + 18, width: 760, height: 500 })
+    : new BrowserWindow({
+        x: area.x + 18,
+        y: area.y + 18,
+        ...(player
+          ? { width: 1280, height: 1160, minWidth: 1000, minHeight: 600 }
+          : { width: 760, height: 500 }),
+      })
   const cover = new BrowserWindow({
     ...area,
     frame: false,

@@ -763,6 +763,35 @@ async function checkReceive() {
   await wc.executeJavaScript("document.querySelector('#picker').close()")
   await painted()
   assert.deepEqual(ops.splice(0), ['pick undefined'])
+  for (const mac of [false, true]) {
+    const player = {
+      ...firstShare,
+      mac,
+      peer: { ...desktop.peer, mac: !mac },
+      windows: [{ ...firstShare.windows[0], soundSession: 'first' }],
+    }
+    wc.send('update', 'state', player)
+    await painted()
+    const names = await wc.executeJavaScript(`(() => {
+      const buttons = [...document.querySelectorAll('.soundChoices button')]
+      if (!buttons.every(b => b.offsetWidth) || buttons[0].getAttribute('aria-pressed')!=='true') throw Error('Missing local route')
+      buttons[1].click()
+      return buttons.map(b => b.textContent)
+    })()`)
+    assert.deepEqual(names, [mac ? 'This Mac' : 'This PC', mac ? 'Windows PC' : 'Mac', 'Both'])
+    assert.deepEqual(ops.splice(0), ['moveAppSound first'])
+    wc.send('update', 'state', {
+      ...player,
+      windows: [{ ...player.windows[0], moveApp: true, soundEnabled: true, sourceHidden: true }],
+    })
+    await painted()
+    await wc.executeJavaScript(`(() => {
+      const [here,other,both] = document.querySelectorAll('.soundChoices button')
+      if (here.disabled || !both.disabled || other.getAttribute('aria-pressed')!=='true') throw Error('Hidden player must allow return only')
+      here.click()
+    })()`)
+    assert.deepEqual(ops.splice(0), ['appSound first'])
+  }
   const both = {
     ...firstShare,
     canShare: false,

@@ -488,9 +488,31 @@ h3 {
 }
 #windowSound span {
   flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.soundChoices {
+  display: flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: #f4f7f7;
+}
+.soundChoices button.small {
+  border: 0;
+  box-shadow: none;
+  white-space: nowrap;
+  background: transparent;
+}
+.soundChoices button.small:hover {
+  background: var(--tint);
+}
+.soundChoices button.small[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+  outline: 1px solid transparent;
 }
 #windowSound select {
   max-width: 50%;

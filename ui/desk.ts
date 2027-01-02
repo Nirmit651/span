@@ -342,7 +342,7 @@ function render(s: any) {
   hide('noShortcut', !online || s.shortcut)
   const windows = s.windows ?? []
   const sent = windows.filter((w: { sending: boolean }) => w.sending ?? sending).length
-  renderSound(online ? windows : [], other)
+  renderSound(online ? windows : [], s.mac ? 'This Mac' : 'This PC', other)
   hide('windowLimit', !online || !s.windowLimit)
   if (online && s.windowLimit)
     label(
@@ -578,9 +578,9 @@ type SoundRow = {
   canShowChooser: boolean
   sourceHidden: boolean
 }
-function renderSound(windows: SoundRow[], other: string) {
+function renderSound(windows: SoundRow[], here: string, other: string) {
   const rows = windows.filter((w) => w.soundSession)
-  const key = JSON.stringify([rows, other])
+  const key = JSON.stringify([rows, here, other])
   if (soundKey === key) return
   soundKey = key
   const list = $('windowSound')
@@ -588,7 +588,7 @@ function renderSound(windows: SoundRow[], other: string) {
   list.replaceChildren()
   if (rows.length) {
     const heading = document.createElement('strong')
-    heading.textContent = 'Sound'
+    heading.textContent = 'Play sound on'
     list.append(heading)
   }
   for (const w of rows) {
@@ -598,6 +598,35 @@ function renderSound(windows: SoundRow[], other: string) {
     name.textContent = name.title = w.label
     name.dir = 'auto'
     row.append(name)
+    const mode = w.tabSound ? 'tab' : w.moveApp ? 'move' : w.soundEnabled ? 'application' : 'local'
+    const choose = (value: string) => {
+      if (value === mode || (w.sourceHidden && value !== 'local')) return
+      const op = value === 'tab' ? 'tabSound' : value === 'move' ? 'moveAppSound' : 'appSound'
+      void call(op, { session, enabled: value !== 'local' })
+    }
+    // Browsers have a separate tab picker. Desktop players can switch in one click.
+    if (!w.canMoveSound && !w.tabSound) {
+      const choices = document.createElement('div')
+      choices.className = 'soundChoices'
+      choices.setAttribute('role', 'group')
+      choices.setAttribute('aria-label', 'Play app sound for ' + w.label)
+      for (const [value, text] of [
+        ['local', here],
+        ['move', other],
+        ['application', 'Both'],
+      ]) {
+        const button = document.createElement('button')
+        button.className = 'small'
+        button.textContent = text
+        button.setAttribute('aria-pressed', String(value === mode))
+        button.disabled = w.sourceHidden && value !== 'local'
+        button.onclick = () => choose(value)
+        choices.append(button)
+      }
+      row.append(choices)
+      list.append(row)
+      continue
+    }
     if (w.canShowChooser) {
       const show = document.createElement('button')
       show.className = 'small'
@@ -617,28 +646,28 @@ function renderSound(windows: SoundRow[], other: string) {
       )
     output.add(new Option('App → ' + other + ' only', 'move'))
     output.add(new Option('Whole app on both', 'application'))
-    output.value = w.tabSound
-      ? 'tab'
-      : w.moveApp
-        ? 'move'
-        : w.soundEnabled
-          ? 'application'
-          : 'local'
+    output.value = mode
     output.disabled = w.sourceHidden && !w.soundEnabled
     if (w.sourceHidden)
       for (const option of Array.from(output.options))
         option.disabled = !option.selected && option.value !== 'local'
-    output.onchange = () => {
-      const mode = output.value
-      const op = mode === 'tab' ? 'tabSound' : mode === 'move' ? 'moveAppSound' : 'appSound'
-      void call(op, { session, enabled: mode !== 'local' })
-    }
+    output.onchange = () => choose(output.value)
     row.append(output)
     list.append(row)
   }
 }
 function placementHint(s: any, sharing: boolean, count: number, access: string) {
   if (s.standby === 'preparing') return 'Connecting the virtual display for Window dragging…'
+  if (
+    s.standby === 'ready' &&
+    sharing &&
+    !s.parked &&
+    !s.playback &&
+    !s.resize &&
+    !s.sourceHidden &&
+    !access
+  )
+    return 'The virtual display is ready. This window is still on your desktop. Use the button below to move it.'
   if (s.standby === 'ready')
     return 'Virtual display ready. Turn off Window dragging to disconnect it after the last return. Turn off this setting to bring all originals back now.'
   if (s.playback)

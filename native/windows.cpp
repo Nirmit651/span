@@ -210,20 +210,32 @@ bool maintainPlacement(bool returning=false){
 }
 // Per-monitor-aware apps can apply a second size change on WM_DPICHANGED.
 // Check the settled rectangle on the destination before releasing either display.
-static bool settleBounds(HMONITOR monitor,RECT target){
+static bool settleBounds(HMONITOR monitor,RECT target,const RECT* work=nullptr,UINT dpi=0){
     const auto w=parked.window;
-    int matches=0;
-    for(int i=0;i<60&&parked.valid();i++){
+    const auto deadline=GetTickCount64()+(work?2000:1000);
+    ULONGLONG stable=0,retry=0;
+    RECT last={};
+    while(parked.valid()&&GetTickCount64()<deadline){
+        const auto now=GetTickCount64();
         RECT r;
         if(IsIconic(w)||IsZoomed(w)||MonitorFromWindow(w,MONITOR_DEFAULTTONULL)!=monitor||
-           !GetWindowRect(w,&r))return false;
+           !GetWindowRect(w,&r)||(dpi&&GetDpiForWindow(w)!=dpi))return false;
+        // A player may enforce a larger minimum size at the new scale.
+        // Allow it only after requesting our fit and only inside the display.
+        const bool larger=work&&retry&&r.right>=target.right-2&&r.bottom>=target.bottom-2&&
+            r.right<=work->right+2&&r.bottom<=work->bottom+2;
         if(std::abs(r.left-target.left)<=2&&std::abs(r.top-target.top)<=2&&
-           std::abs(r.right-target.right)<=2&&std::abs(r.bottom-target.bottom)<=2){
-            if(++matches>=6)return true;
+           (larger||(std::abs(r.right-target.right)<=2&&std::abs(r.bottom-target.bottom)<=2))){
+            if(!stable||!EqualRect(&last,&r))stable=now;
+            last=r;
+            if(now-stable>=100)return true;
         }else{
-            matches=0;
-            if(i%12==0&&!SetWindowPos(w,nullptr,target.left,target.top,target.right-target.left,
-                                       target.bottom-target.top,passivePlacement))return false;
+            stable=0;
+            if(now>=retry){
+                if(!SetWindowPos(w,nullptr,target.left,target.top,target.right-target.left,
+                                  target.bottom-target.top,passivePlacement))return false;
+                retry=now+200;
+            }
         }
         Sleep(5);
     }
@@ -239,7 +251,7 @@ static bool fitWindow(HMONITOR monitor,const RECT& work,int x,int y,SIZE source,
         height=MulDiv(720,dpi,96);
     }
     const double fit=std::min({1.,double(work.right-x)/width,double(work.bottom-y)/height});
-    return settleBounds(monitor,{x,y,x+LONG(width*fit),y+LONG(height*fit)});
+    return settleBounds(monitor,{x,y,x+LONG(width*fit),y+LONG(height*fit)},&work,dpi);
 }
 
 void unpark(){
@@ -334,15 +346,17 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
         if(parked.valid()&&!IsZoomed(w)&&GetWindowRect(w,&r)&&
            a.right-a.left-left>=320&&a.bottom-a.top-top>=180){
             parked.home=r; // Normal screen coordinates after leaving maximized mode.
-            if(!SetWindowPos(w,nullptr,a.left+left,a.top+top,
-               std::min(r.right-r.left,a.right-a.left-left),std::min(r.bottom-r.top,a.bottom-a.top-top),
+            // A distinct arrival position makes the final fit wait for the owner
+            // to process a second move, even if the old size already looks right.
+            const int inset=temporary&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)?8:0;
+            if(!SetWindowPos(w,nullptr,a.left+left+inset,a.top+top,
+               std::min(r.right-r.left,a.right-a.left-left-inset),std::min(r.bottom-r.top,a.bottom-a.top-top),
                passivePlacement)){unpark();return false;}
             const SIZE source={r.right-r.left,r.bottom-r.top};
             // A cold display attach can delay the owner's first WM_WINDOWPOSCHANGED.
             for(int i=0;i<200&&parked.valid();i++){
                 if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor){
-                    if(temporary&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)){
-                        // MonitorFromWindow can change before the app acknowledges its new DPI.
+                    if(inset){
                         for(int pass=0;pass<3&&parked.valid();pass++){
                             const UINT dpi=GetDpiForWindow(w);
                             const bool fit=fitWindow(monitor,a,a.left+left,a.top+top,source,fromDpi,dpi);

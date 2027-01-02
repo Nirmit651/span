@@ -29,11 +29,12 @@ Use a test desktop with one enabled, disconnected MikeTheTech monitor and a phys
 
 ```sh
 npm run check:windows -- --windows-playback --playback-display
+npm run check:windows -- --windows-playback --playback-display --tall-player
 npm run check:windows -- --windows-playback --playback-display --browser=chrome --ready-display
 npm run check:windows -- --windows-playback --playback-display --browser=chrome --ready-display --short-browser
 ```
 
-Compare with the same tests without `--ready-display`. Check that the original size and position return, the primary display stays selected and the extra monitor disconnects after the last return when dragging is off.
+The tall player test needs a physical work area of at least 1340 × 1190 logical pixels. Use a higher scale on the virtual display to test a player that enforces a minimum width. Compare the browser tests with and without `--ready-display`. Check that the original size and position return, the primary display stays selected and the extra monitor disconnects after the last return when dragging is off.
 
 The first command shares a desktop test window. It checks decoded motion and a click in the same viewer after **Show original** followed by minimizing the source. It repeats the minimize check from a maximized window and verifies the normal bounds after return. Test with different display scale factors. Use a resizable player that accepts the suggested bounds from `WM_DPICHANGED`. Check that the picture fits the temporary display and that unmaximizing on return restores the original size.
 

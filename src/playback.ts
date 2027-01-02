@@ -234,9 +234,10 @@ export class Playback {
       this.changed()
     }
     if (line === 'playbackfailed' && this.state === 'moving') {
-      if (this.pool.live?.members.size === 1) this.releaseStandby()
+      // A window can reject its new bounds even when the prepared display is healthy.
+      const s = this.pool.live
       this.stop()
-      this.retryCorner = !!this.pool.live?.virtual && this.pool.live.members.size === 1
+      this.retryCorner = !!s?.virtual && !s.keepReady && s.members.size === 1
       this.warn('Could not move this window. Restore it, exit full screen or reduce its size.')
     }
     if (line === 'playbackend' && this.state === 'returning') this.release()

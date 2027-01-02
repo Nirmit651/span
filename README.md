@@ -30,7 +30,7 @@ On Mac, grant **Screen & System Audio Recording** to share other apps and **Acce
 
 - **Move windows.** Use **Arrange** to match the edges on your desk. Enable **Window dragging**, then drag a restored window by its title bar to the shared edge and release. For view-only sharing, use the picker and leave control off.
 - **Move one tab’s sound.** Click **Request sound** in the viewer. On the sender choose the playing tab in the browser and enable **Share tab audio**. Use **Return sound** to send audio back while keeping the viewer open.
-- **Move a desktop app’s sound.** Start playback, click **Request sound** and choose the viewer only on the sender. This affects the whole app. It requires [compatible playback and setup](docs/faq.md#how-do-i-play-a-desktop-app-on-just-one-computer).
+- **Move a desktop app’s sound.** Start playback and open Span on the sender. Under **Play sound on**, choose a computer next to the player. This affects the whole app. It requires [compatible playback and setup](docs/faq.md#how-do-i-play-a-desktop-app-on-just-one-computer).
 - **Cross with the pointer.** Enable **Keyboard & mouse** on both computers. With no mouse button down, pause at the shared edge and keep moving across.
 - **Send files.** Drop selected files into Workspace or choose **Send files**. Accept them on the receiver. **Shared clipboard** is a separate opt-in on both computers. Turn it off before copying sensitive content.
 

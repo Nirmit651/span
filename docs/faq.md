@@ -34,12 +34,14 @@ For silence, check the video's mute button, viewer mute and output device, then 
 
 ## How do I play a desktop app on just one computer?
 
-Start playing something first. Click **Request sound** on the viewer. On the sending computer choose **Play on Mac only** or **Play on Windows PC only**. Other apps keep playing on the sender. All windows of the selected app may share an audio process. Use **Move one tab** for a single browser tab.
+Start playback and open Span Workspace on the computer running the player. Under **Play sound on**, choose a destination next to that app. On Windows choose **Mac** to move the sound or **This PC** to bring it back. Other apps keep playing on the sender. Choose **Both** to hear the player on both computers.
+
+You can also click **Request sound** in the viewer and approve the request on the sender. Picking a destination directly on the sender skips the request. All windows of the selected app may share an audio process. Use **Move one tab** for a single browser tab.
 
 - **From Windows 11** — Use **Settings → Optional Windows drivers → VB-CABLE setup**. Install the standard cable once from [VB-Audio](https://vb-audio.com/Cable/). If **CABLE Input** already appears in Windows Sound settings, skip installation. Leave your usual speakers as the default. Return sound before closing the player. If Windows kept the cable selected, start the player and set just that app’s output to **Default** in **Settings → System → Sound → Volume mixer**.
 - **From Mac** — Moving sound needs macOS 14.2 or later and system audio permission. The player must produce audio in the process that owns the selected window.
 
-**Keep here** leaves sound on the original computer. **Play on both** sends a copy. **Return sound** stops the audio share and leaves the picture open. **Mute** affects just the viewer. Some players use another process, force their own output or ignore changes while playing. In those cases a move may fail. Muting the app yourself can also silence the stream.
+When the viewer requests sound, the sender can choose **Keep here** to leave sound on the original computer or **Play on both** to send a copy. In the viewer, **Return sound** stops the audio share and leaves the picture open. **Mute** affects just the viewer. Some players use another process, force their own output or ignore changes while playing. In those cases a move may fail. Muting the app yourself can also silence the stream.
 
 ## What if the picture is tiny or frozen?
 

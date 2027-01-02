@@ -1379,8 +1379,11 @@ async function checkWindowsPlacement(
       return
     }
     assert.equal(original.isAlwaysOnTop(), !virtual)
+    // The helper can restore a parked window between two visibility polls.
+    let minimized = false
+    original.once('minimize', () => (minimized = true))
     original.minimize()
-    await until('minimize noticed', () => sender.snapshot().sourceHidden)
+    await until('minimize noticed', () => minimized)
     await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
     await motion('after automatic restore')
     sender.receive('showOriginal', { token: sender.token })
@@ -1462,6 +1465,7 @@ async function checkWindowsPlacement(
           original.isMaximized() &&
           ids.includes(screen.getDisplayMatching(original.getBounds()).id),
       )
+      assert.deepEqual(original.getNormalBounds(), normal, 'Show original changed normal bounds')
       original.minimize()
       await until('minimized maximized window', () => sender.snapshot().sourceHidden)
       await placement()

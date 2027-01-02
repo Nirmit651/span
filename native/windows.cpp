@@ -13,7 +13,8 @@ HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
 struct WindowIdentity {
     HWND window;
     DWORD thread,pid;
-    bool browser,restoreZoom;
+    bool browser;
+    WINDOWPLACEMENT minimized;
     bool valid() const {
         DWORD owner=0;
         return window&&window==handle()&&thread&&
@@ -306,15 +307,34 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
     // Avoid placing most of the window on a second display or changing its DPI.
     if(!destination&&m.rcMonitor.right!=GetSystemMetrics(SM_XVIRTUALSCREEN)+GetSystemMetrics(SM_CXVIRTUALSCREEN))
         return false;
+    auto before=temporary?selected.minimized:WINDOWPLACEMENT{};
     if(IsIconic(w)){
+        if(!before.length){
+            before.length=sizeof(before);
+            if(!GetWindowPlacement(w,&before))return false;
+        }
         if(!resumeSource())return false;
-        for(int i=0;i<60&&selected.valid()&&IsIconic(w);i++)Sleep(5);
     }
-    if(std::strcmp(sourceState(),"visible"))return false;
     Parking saved={selected};
     saved.placement.length=sizeof(WINDOWPLACEMENT);
-    if(!saved.valid()||!GetWindowRect(w,&saved.home)||!GetWindowPlacement(w,&saved.placement))return false;
-    if(temporary&&selected.restoreZoom)saved.placement.showCmd=SW_SHOWMAXIMIZED;
+    // IsIconic can clear while both rectangles still describe the minimized icon.
+    // Let Windows restore first. Only reapply the old workspace bounds if needed.
+    for(int i=0;;i++){
+        if(!saved.valid()||i>=100)return false;
+        if(!IsIconic(w)&&GetWindowRect(w,&saved.home)&&!IsRectEmpty(&saved.home)&&
+           MonitorFromRect(&saved.home,MONITOR_DEFAULTTONULL)&&
+           GetWindowPlacement(w,&saved.placement)&&saved.placement.showCmd!=SW_SHOWMINIMIZED)break;
+        if(i==12&&before.length&&!IsRectEmpty(&before.rcNormalPosition)&&
+           !std::strcmp(sourceState(),"visible")){
+            auto normal=before;
+            normal.showCmd=SW_SHOWNOACTIVATE;
+            normal.flags=WPF_ASYNCWINDOWPLACEMENT;
+            if(!SetWindowPlacement(w,&normal))return false;
+        }
+        Sleep(5);
+    }
+    if(std::strcmp(sourceState(),"visible"))return false;
+    if(before.flags&WPF_RESTORETOMAXIMIZED)saved.placement.showCmd=SW_SHOWMAXIMIZED;
     // Give each of the five windows its own exposed strip.
     const int x=MulDiv(16+5*slot,GetDpiForWindow(w),96);
     const int y=MulDiv(24-3*slot,GetDpiForWindow(w),96);
@@ -343,7 +363,8 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
         const auto& a=m.rcWork;
         const int left=slot*24,top=(4-slot)*24;
         const UINT fromDpi=GetDpiForWindow(w);
-        if(parked.valid()&&!IsZoomed(w)&&GetWindowRect(w,&r)&&
+        if(parked.valid()&&!IsZoomed(w)&&!IsIconic(w)&&GetWindowRect(w,&r)&&
+           MonitorFromRect(&r,MONITOR_DEFAULTTONULL)&&
            a.right-a.left-left>=320&&a.bottom-a.top-top>=180){
             parked.home=r; // Normal screen coordinates after leaving maximized mode.
             // A distinct arrival position makes the final fit wait for the owner
@@ -672,8 +693,9 @@ int main(int argc,char** argv){
         if(line=="rememberzoom"){
             // Connecting the display can itself restore a minimized app to normal size.
             WINDOWPLACEMENT p={sizeof(WINDOWPLACEMENT)};
-            selected.restoreZoom=selected.valid()&&!parked.window&&IsIconic(handle())&&
-                GetWindowPlacement(handle(),&p)&&(p.flags&WPF_RESTORETOMAXIMIZED);
+            selected.minimized={};
+            if(selected.valid()&&!parked.window&&IsIconic(handle())&&GetWindowPlacement(handle(),&p))
+                selected.minimized=p;
             continue;
         }
         if(line.starts_with("playbackvirtual ")){
@@ -683,10 +705,11 @@ int main(int argc,char** argv){
                 playbackDisplay::identify(output)&&playbackDisplay::center(output,point);
             if(ok&&parked.window)unpark();
             std::cout<<(ok&&park(line.back()-'0',&point,true)?"playing":"playbackfailed")<<std::endl;
-            selected.restoreZoom=false;
+            selected.minimized={};
             continue;
         }
         if(line=="endplayback"){
+            selected.minimized={};
             unpark();
             std::cout<<"playbackend"<<std::endl;
             continue;
@@ -699,7 +722,7 @@ int main(int argc,char** argv){
             std::cout<<(ok?"displayparked":"parkfailed")<<std::endl;
             continue;
         }
-        if(line=="unpark"){selected.restoreZoom=false;unpark();continue;}
+        if(line=="unpark"){selected.minimized={};unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("source ")){
             std::cout<<line<<" "<<sourceState()<<std::endl;

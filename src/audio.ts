@@ -4,9 +4,9 @@ import { nativePath } from './native-path.ts'
 import { TAB_PACKET_LIMIT } from './playout.ts'
 import type { WebContents } from 'electron'
 
-export type AudioMode = 'local' | 'application' | 'system'
+export type AudioMode = 'local' | 'application' | 'move' | 'system'
 export function audioMode(value: unknown): AudioMode {
-  return value === 'application' || value === 'system' ? value : 'local'
+  return value === 'application' || value === 'move' || value === 'system' ? value : 'local'
 }
 
 export class AudioPackets {
@@ -33,9 +33,9 @@ export class AudioPackets {
 
 // Only the locally selected window ID can reach the capture process. There
 // is no "try system audio instead" path on capture failure.
-export function appAudio(wc: WebContents, windowId: number, version: number) {
+export function appAudio(wc: WebContents, windowId: number, version: number, move = false) {
   const child = spawn(nativePath(process.platform === 'darwin' ? 'input' : 'input.exe'), [
-    '--app-audio',
+    move ? '--move-audio' : '--app-audio',
     String(windowId),
   ])
   const packets = new AudioPackets()
@@ -45,7 +45,12 @@ export function appAudio(wc: WebContents, windowId: number, version: number) {
     active = false
     clearTimeout(timeout)
     child.stdin.end()
-    child.kill()
+    // EOF lets the routing helper return the app to its original output.
+    if (move) {
+      const timer = setTimeout(() => child.kill(), 3000)
+      timer.unref()
+      child.once('exit', () => clearTimeout(timer))
+    } else child.kill()
   }
   function fail() {
     if (!active) return

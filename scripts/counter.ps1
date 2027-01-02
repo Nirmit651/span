@@ -158,7 +158,7 @@ if ($CheckParking) {
     $form.WindowState = 'Minimized'
     Wait-ForForm { $form.WindowState -eq 'Minimized' } 'minimizing the parked original'
     $pipe.WriteLine('source 2')
-    Expect-Line 'source 2 hidden'
+    Expect-Line 'source 2 minimized'
     $pipe.WriteLine('maintain')
     Wait-ForForm { $form.WindowState -eq 'Normal' -and $form.Bounds -eq $corner } 'resuming while parked'
     $pipe.WriteLine('source 3')

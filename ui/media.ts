@@ -441,13 +441,13 @@ listen(async (op, data) => {
     if (op === 'tabSound' && !sender) {
       tabSound = data === true || typeof data === 'number'
       void incomingTab?.select(typeof data === 'number' ? data : 0)
-      returnSound.hidden = !tabSound
     }
     if (op === 'soundDeclined' && !sender) notice('Sound stayed on the original computer.')
     if (op === 'soundActive' && !sender) {
       requestSound.hidden = true
       if (message === 'Waiting for sound approval…') notice('')
-      soundActive = data === true
+      soundActive = data === true || data === 'app'
+      returnSound.hidden = !tabSound && data !== 'app'
       lastSignal = performance.now()
       if (!soundActive)
         notice(
@@ -455,7 +455,7 @@ listen(async (op, data) => {
             ? 'Sound stayed on the original computer.'
             : 'Waiting for tab selection…',
         )
-      else if (!returnSound.hidden) notice('Playing tab audio here')
+      else if (tabSound) notice('Playing tab audio here')
       else if (message === 'Sound stayed on the original computer.') notice('')
       // Stopping capture cannot recall packets already queued at the viewer.
       // Silence the receiver too, without changing the listener's mute setting.

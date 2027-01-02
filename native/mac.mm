@@ -740,11 +740,11 @@ void probe(){
 #endif
 int main(int argc,char** argv){@autoreleasepool {
 #ifdef SPAN_AUDIO
-    if(argc==3&&std::string(argv[1])=="--app-audio"){
+    if(argc==3&&(std::string(argv[1])=="--app-audio"||std::string(argv[1])=="--move-audio")){
         char* end=nullptr;
         Id id=strtoull(argv[2],&end,10);
         if(!id||*end)return 2;
-        return captureAppAudio(id);
+        return captureAppAudio(id,std::string(argv[1])=="--move-audio");
     }
 #endif
     accessAtLaunch=AXIsProcessTrusted();

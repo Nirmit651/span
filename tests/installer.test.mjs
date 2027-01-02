@@ -7,6 +7,27 @@ import { join } from 'node:path'
 import { extractFile } from '@electron/asar'
 import { archiveApp, macDevelopmentIdentity, windowsManifest } from '../scripts/installer.mjs'
 import { nativePath } from '../src/native-path.ts'
+import { msiSource } from '../scripts/windows-msi.mjs'
+
+test('Windows setup keeps the runtime together with per-user desktop and Start shortcuts', (t) => {
+  const app = mkdtempSync(join(tmpdir(), 'span-msi-'))
+  t.after(() => rmSync(app, { recursive: true, force: true }))
+  mkdirSync(join(app, 'resources'))
+  writeFileSync(join(app, 'resources', 'app.asar'), 'data')
+  assert.throws(() => msiSource(app, '1.2.3'), /Missing Span.exe/)
+  writeFileSync(join(app, 'Span.exe'), 'exe')
+  const { xml, files } = msiSource(app, '1.2.3')
+  assert.deepEqual([...files.values()].sort(), ['Span.exe', 'resources/app.asar'])
+  assert.equal(xml.includes(app), false)
+  assert.match(xml, /InstallScope="perUser" InstallPrivileges="limited"/)
+  assert.match(xml, /<Icon Id="SpanIcon.ico" SourceFile="Span.ico"/)
+  assert.match(xml, /Id="LocalAppDataFolder"><Directory Id="APPDIR" Name="Span"/)
+  for (const folder of ['DesktopFolder', 'ProgramMenuFolder'])
+    assert.ok(xml.includes(`Directory="${folder}" Name="Span" Target="[APPDIR]Span.exe"`))
+  assert.throws(() => msiSource(app, '1.2.3"'), /Invalid MSI version/)
+  writeFileSync(join(app, 'bad&name'), 'data')
+  assert.throws(() => msiSource(app, '1.2.3'), /Unexpected MSI filename/)
+})
 
 test('installer integrity covers the app while native helpers stay at fixed paths', async (t) => {
   const root = mkdtempSync(join(tmpdir(), 'span archive-'))
@@ -114,7 +135,7 @@ test('signed packaging never falls back to an unsigned build', () => {
   const env = Object.fromEntries(
     Object.entries(process.env).filter(([k]) => !k.startsWith('SPAN_')),
   )
-  for (const flags of [['--signed'], ['--notarize'], ['--sign'], ['--refresh']]) {
+  for (const flags of [['--signed'], ['--notarize'], ['--sign'], ['--refresh'], ['--msi']]) {
     const result = spawnSync(process.execPath, ['scripts/package.mjs', '--installer', ...flags], {
       env,
       encoding: 'utf8',

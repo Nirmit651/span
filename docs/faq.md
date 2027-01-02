@@ -4,22 +4,16 @@
 
 ## How do I install the Mac preview?
 
-1. On an Apple silicon Mac with macOS 14 or later, download the **DMG** and the matching **.sha256** from the [official GitHub release](https://github.com/Nirmit651/span/releases/tag/v0.1.0-preview.1). The source archives are for developers.
-2. A checksum is a fingerprint calculated from the file. To compare your download with the published copy, keep both filenames unchanged and run the following in Terminal.
+1. On an Apple silicon Mac with macOS 14 or later, download the **DMG** from the [official GitHub release](https://github.com/Nirmit651/span/releases/tag/v0.1.1-preview.1). The optional SHA-256 check on the release page compares the file’s fingerprint with the published copy.
+2. Open the DMG, drag **Span** into **Applications**, eject the disk image, then open Span from Applications.
 
-```sh
-cd ~/Downloads
-shasum -a 256 -c Span-0.1.0-macOS-arm64-preview.dmg.sha256
-```
-
-3. Look for `OK` next to the DMG name. A match confirms that the bytes match the checksum. It can't establish that the publisher is trustworthy or that Apple reviewed the app. If the check fails, stop and get fresh copies from the release.
-4. Open the DMG, drag **Span** into **Applications**, eject the disk image, then open Span from Applications.
-
-**macOS may block this preview.** It is ad hoc signed, with no Developer ID or Apple notarization. If the warning says the developer can't be verified or Apple can't check the app, and you trust your copy, try opening Span once. Then go to **System Settings → Privacy & Security → Open Anyway**, confirm and open Span. Some managed Macs prohibit this. Don't proceed if macOS reports malware or damage, or if a security product quarantines a file. See [Apple's guide to these warnings](https://support.apple.com/en-us/102445).
+**macOS may block this preview.** It is ad hoc signed, with no Developer ID or Apple notarization. If macOS can’t verify Span when you first open it, go to **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to Span and confirm. Some managed Macs don't offer this option. See [Apple's guide](https://support.apple.com/en-us/102445).
 
 ## What do I need on Windows?
 
-Use Windows 11 x64 with the [matching source build](../README.md#build). There is no published Microsoft Store listing yet. You can share a window without an extra display driver. Keep the computer awake and unlocked. Run Span as a normal user.
+Use Windows 11 x64 and download the [MSI](../README.md#get-span). Quit any existing Span copy. Double-click the installer once and wait for Windows to finish. This preview is unsigned. Open **Span** from the desktop or Start menu. Its helpers and libraries stay together in the installation folder. Uninstall through **Settings → Apps → Installed apps**.
+
+If you use the older portable ZIP, choose **Extract All**. Keep **Span.exe**, the DLLs and **resources** together. A shortcut can go on the desktop. Moving **Span.exe** by itself breaks the app.
 
 ## Can I keep the original out of the way?
 
@@ -38,9 +32,18 @@ Use Chrome, Edge or Brave. Click **Request sound** on the viewer or **Move one t
 
 For silence, check the video's mute button, viewer mute and output device, then try **Return sound** and request it again. During breakups, compare playback locally and check **Settings → Diagnostics**. Use matching builds and a stable network. **Also send this app** can include other tabs and processes. System audio can include notifications and other apps.
 
+## How do I play a desktop app on just one computer?
+
+Start playing something first. Click **Request sound** on the viewer. On the sending computer choose **Play on Mac only** or **Play on Windows PC only**. Other apps keep playing on the sender. All windows of the selected app may share an audio process. Use **Move one tab** for a single browser tab.
+
+- **From Windows 11** — Use **Settings → Optional Windows drivers → VB-CABLE setup**. Install the standard cable once from [VB-Audio](https://vb-audio.com/Cable/). If **CABLE Input** already appears in Windows Sound settings, skip installation. Leave your usual speakers as the default. Return sound before closing the player. If Windows kept the cable selected, start the player and set just that app’s output to **Default** in **Settings → System → Sound → Volume mixer**.
+- **From Mac** — Moving sound needs macOS 14.2 or later and system audio permission. The player must produce audio in the process that owns the selected window.
+
+**Keep here** leaves sound on the original computer. **Play on both** sends a copy. **Return sound** stops the audio share and leaves the picture open. **Mute** affects just the viewer. Some players use another process, force their own output or ignore changes while playing. In those cases a move may fail. Muting the app yourself can also silence the stream.
+
 ## What if the picture is tiny or frozen?
 
-Restore the source, choose **Show original**, resize it to a usable size and keep the video tab selected. Retry with a single window. Some protected media, menus and separate dialogs can't be captured. Return to the original Mac desktop if the source is on another Space.
+**Show original** brings the source back while sharing continues. If Span moved the window aside or to the temporary display on Windows, minimizing it after **Show original** lets Span move it back there. A window left visible or on another desktop may stop drawing when hidden. Restore the window and use **Settings → Window placement** on the sender to move it aside. Leave resizing off. For a browser, keep the playing tab selected in its own window. Some protected media, menus and separate dialogs can't be captured. Return to the original Mac desktop if the source is on another Space.
 
 ## Can I share in both directions?
 
@@ -48,7 +51,7 @@ Yes. Choose **Share another** or drag another title bar. The pair shares a limit
 
 ## Why can't I click or type?
 
-Enable control for that window on the sender, wait for a moving picture and click inside the viewer before typing. On Mac, check Accessibility for the installed copy. An update can require new permission or Keychain approval. Elevated Windows apps and secure prompts may block input. Keep those prompts local.
+If the viewer says **View only**, enable **Allow keyboard and mouse control** under **Sharing controls** on the sender. Wait for live video and click inside the viewer before typing. If the control grant is on but clicks fail, try **Show original** and focus the source. Some apps handle clicks in a separate process. On Mac, check Accessibility for the installed copy. Elevated Windows apps and secure prompts may block input. Keep those prompts local.
 
 ## Which files and clipboard contents are shared?
 

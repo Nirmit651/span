@@ -210,7 +210,6 @@
         <div id="displaySetup" hidden>
           <button class="text" id="checkDisplay">Check virtual display</button>
           <button class="text" id="displaySettings">Display settings</button>
-          <button class="text" id="driverGuide" hidden>Driver setup guide ↗</button>
           <p role="status" id="displayStatus"></p>
         </div>
         <button id="playbackNow" class="text" hidden>
@@ -227,6 +226,22 @@
         <label id="parkRow" hidden
           ><input type="checkbox" id="park" />Move the original aside for this share</label
         >
+      </div>
+      <div id="windowsDrivers" hidden>
+        <h3>Optional Windows drivers</h3>
+        <p>Sharing a window or moving a browser tab’s sound needs no driver.</p>
+        <p>
+          For a temporary display, follow the driver guide. Leave the virtual monitor disconnected
+          in Windows Display settings, then check it under Window placement.
+        </p>
+        <button class="text" id="driverGuide">Virtual display setup ↗</button>
+        <p>
+          To move a compatible desktop app’s sound, install the standard VB-CABLE once. Skip this
+          step if CABLE Input is already listed in Windows Sound settings. Keep your usual speakers
+          as the default output. Windows may require a restart.
+        </p>
+        <button class="text" id="cableGuide">VB-CABLE setup ↗</button>
+        <button class="text" id="volumeMixer">Windows Volume mixer</button>
       </div>
       <h3>Files</h3>
       <label><input type="checkbox" id="fileDrag" /><span id="fileDragLabel"></span></label>
@@ -310,6 +325,7 @@
         >Sound
         <select id="audio">
           <option value="local">Keep here</option>
+          <option value="move" id="moveApp">Move app sound to the other computer</option>
           <option value="application">Also send this app (all tabs and windows)</option>
           <option value="system">Also send all system audio</option>
         </select>

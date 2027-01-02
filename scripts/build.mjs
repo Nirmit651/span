@@ -93,6 +93,8 @@ if (process.platform === 'darwin') {
       'ScreenCaptureKit',
       '-framework',
       'CoreMedia',
+      '-framework',
+      'CoreAudio',
       'native/mac.mm',
       '-o',
       'dist/input',

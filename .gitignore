@@ -16,6 +16,8 @@ out/
 *.mobileprovision
 *.dmg
 *.msix
+*.msi
+*.wixpdb
 *.msixupload
 *.dSYM/
 *.crash

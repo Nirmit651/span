@@ -201,7 +201,7 @@ async function workspace() {
     state,
     warning,
     shortcut: () => shortcut,
-    canUsePlayback: (): boolean => playbackBuild,
+    canUsePlayback: (): boolean => playbackOnDrop(),
     parkingPoint() {
       if (playbackMonitor === undefined) return
       const d = extraDisplays().find((d) => d.id === playbackMonitor)
@@ -213,18 +213,26 @@ async function workspace() {
         y: y + Math.floor(height / 2),
       })
     },
-    async requestSound(title: string, signal: AbortSignal): Promise<'application' | 'local'> {
+    async requestSound(
+      title: string,
+      signal: AbortSignal,
+    ): Promise<'application' | 'move' | 'local'> {
       show()
+      const other = link.peer?.mac ? 'Mac' : 'Windows PC'
       const result = await dialog.showMessageBox(desk, {
-        message: 'Share app sound with the paired computer?',
+        message: 'Where should this app play?',
         detail:
-          title + '\n\nIncludes all tabs and windows of this app. Sound will still play here.',
-        buttons: ['Keep here', 'Also share sound'],
+          title +
+          '\n\nIncludes all windows of this app. Other apps keep their sound here. ' +
+          (mac
+            ? 'Moving audio requires macOS 14.2 or later and system audio permission.'
+            : 'Start playback first. Span uses VB-CABLE for this app. Return sound before closing it. If it stays silent, select Default for this app in Windows Volume mixer.'),
+        buttons: ['Keep here', 'Play on ' + other + ' only', 'Play on both'],
         defaultId: 0,
         cancelId: 0,
         signal,
       })
-      return result.response === 1 ? 'application' : 'local'
+      return result.response === 1 ? 'move' : result.response === 2 ? 'application' : 'local'
     },
     clearInputWarning() {
       if (warn === inputWarning) warn = ''
@@ -620,8 +628,10 @@ async function workspace() {
         return await share({ id: source.id, name: source.name, input: true }, drop)
       const result = await dialog.showMessageBox({
         message: 'Share ' + source.name + ' with the paired device?',
-        detail: 'App sound includes all tabs and windows of this app. Sound still plays here.',
-        buttons: ['Cancel', 'Share window', 'Share with app sound'],
+        detail:
+          'Sound stays here unless you choose to move all sound from this app. ' +
+          (mac ? 'Moving requires macOS 14.2 or later.' : 'Moving uses VB-CABLE.'),
+        buttons: ['Cancel', 'Share window', 'Share and move app sound'],
         ...(control.available && shortcut
           ? { checkboxLabel: 'Allow keyboard and mouse control', checkboxChecked: false }
           : {}),
@@ -639,7 +649,7 @@ async function workspace() {
             id: source.id,
             name: source.name,
             input: result.checkboxChecked,
-            audio: result.response === 2 ? 'application' : 'local',
+            audio: result.response === 2 ? 'move' : 'local',
           },
           drop,
         )
@@ -808,15 +818,29 @@ async function workspace() {
       link.disconnect()
     }
     if (op === 'fixture') panel('fixture', { width: 800, height: 540 })
+    if (
+      !mac &&
+      desk.isFocused() &&
+      !control.receiving &&
+      !control.portal &&
+      (op === 'cableGuide' || op === 'volumeMixer' || op === 'driverGuide')
+    ) {
+      const url =
+        op === 'cableGuide'
+          ? 'https://vb-audio.com/Cable/'
+          : op === 'driverGuide'
+            ? 'https://github.com/VirtualDrivers/Virtual-Display-Driver'
+            : 'ms-settings:apps-volume'
+      await shell.openExternal(url).catch(() => warning('Could not open Windows setup.'))
+      return
+    }
     if (link.online) {
       if (!mac && desk.isFocused() && !control.receiving && !control.portal) {
         if (op === 'checkDisplay' && control.available) control.write('displaystatus')
-        if (op === 'displaySettings' || op === 'driverGuide') {
-          const url =
-            op === 'displaySettings'
-              ? 'ms-settings:display'
-              : 'https://github.com/VirtualDrivers/Virtual-Display-Driver'
-          await shell.openExternal(url).catch(() => warning('Could not open display setup.'))
+        if (op === 'displaySettings') {
+          await shell
+            .openExternal('ms-settings:display')
+            .catch(() => warning('Could not open display setup.'))
         }
       }
       if (op === 'saveDrops' && typeof data === 'boolean') {

@@ -42,9 +42,10 @@ const char* sourceState(){
     if(!selected.valid())return "closed";
     DWORD cloaked=0;
     HWND w=selected.window;
-    return IsIconic(w)||!IsWindowVisible(w)||
-        (SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked))&&cloaked)
-        ?"hidden":"visible";
+    if(!IsWindowVisible(w)||
+       (SUCCEEDED(DwmGetWindowAttribute(w,DWMWA_CLOAKED,&cloaked,sizeof cloaked))&&cloaked))
+        return "hidden";
+    return IsIconic(w)?"minimized":"visible";
 }
 
 bool moveTo(HWND w,int x,int y){
@@ -209,7 +210,7 @@ bool maintainPlacement(bool returning=false){
 }
 // Crossing monitors can make Chromium apply a second size change on WM_DPICHANGED.
 // Check the settled rectangle on the destination before releasing either display.
-static bool placeBrowser(HMONITOR monitor,RECT target){
+static bool settleBounds(HMONITOR monitor,RECT target){
     const auto w=parked.window;
     int matches=0;
     for(int i=0;i<60&&parked.valid();i++){
@@ -238,7 +239,7 @@ static bool fitBrowser(const RECT& work,int x,int y,SIZE source,UINT fromDpi,UIN
         height=MulDiv(720,dpi,96);
     }
     const double fit=std::min({1.,double(work.right-x)/width,double(work.bottom-y)/height});
-    return placeBrowser(parked.temporary,{x,y,x+LONG(width*fit),y+LONG(height*fit)});
+    return settleBounds(parked.temporary,{x,y,x+LONG(width*fit),y+LONG(height*fit)});
 }
 
 void unpark(){
@@ -256,12 +257,17 @@ void unpark(){
         if(ok&&parked.onDisplay){
             const auto home=MonitorFromRect(&parked.home,MONITOR_DEFAULTTONEAREST);
             ok=false;
-            for(int i=0;i<100&&parked.valid();i++){
+            for(int i=0;i<200&&parked.valid();i++){
                 if(home&&MonitorFromWindow(parked.window,MONITOR_DEFAULTTONULL)==home&&
                    (parked.placement.showCmd!=SW_SHOWMAXIMIZED||IsZoomed(parked.window))){
-                    ok=!parked.temporary||parked.placement.showCmd==SW_SHOWMAXIMIZED||
-                        !(GetWindowLongPtrW(parked.window,GWL_STYLE)&WS_THICKFRAME)||
-                        placeBrowser(home,parked.home);
+                    if(parked.placement.showCmd==SW_SHOWMAXIMIZED){
+                        // Windows can scale the restore rectangle a second time on the way home.
+                        WINDOWPLACEMENT current={sizeof(WINDOWPLACEMENT)};
+                        ok=GetWindowPlacement(parked.window,&current)&&
+                            (EqualRect(&current.rcNormalPosition,&parked.placement.rcNormalPosition)||
+                             SetWindowPlacement(parked.window,&parked.placement));
+                    }else ok=!(GetWindowLongPtrW(parked.window,GWL_STYLE)&WS_THICKFRAME)||
+                        settleBounds(home,parked.home);
                     break;
                 }
                 Sleep(5);
@@ -319,7 +325,8 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
                std::min(r.right-r.left,a.right-a.left-left),std::min(r.bottom-r.top,a.bottom-a.top-top),
                passivePlacement)){
             const SIZE source={r.right-r.left,r.bottom-r.top};
-            for(int i=0;i<60&&parked.valid();i++){
+            // A cold display attach can delay the owner's first WM_WINDOWPOSCHANGED.
+            for(int i=0;i<200&&parked.valid();i++){
                 if(MonitorFromWindow(w,MONITOR_DEFAULTTONULL)==monitor){
                     if(parked.temporary&&(GetWindowLongPtrW(w,GWL_STYLE)&WS_THICKFRAME)){
                         // MonitorFromWindow changes before Chrome acknowledges its new DPI.
@@ -367,6 +374,25 @@ bool invokeButton(HWND w){
     return ok;
 }
 
+// A windowed WebView2 embeds a separate Edge process below an in-process
+// widget. Only that widget can bridge the process boundary, never a popup.
+static bool embeddedWebView(HWND parent,HWND child){
+    DWORD pid=0,host=0;
+    wchar_t name[64],path[1024];
+    DWORD length=ARRAYSIZE(path);
+    if(!selected.valid()||!IsChild(handle(),child)||GetAncestor(child,GA_ROOT)!=handle()||
+       GetParent(child)!=parent||!GetWindowThreadProcessId(parent,&host)||host!=selected.pid||
+       !GetWindowThreadProcessId(child,&pid)||pid==host||
+       !GetClassNameW(parent,name,64)||wcscmp(name,L"Chrome_WidgetWin_0")||
+       !GetClassNameW(child,name,64)||wcscmp(name,L"Chrome_WidgetWin_1"))return false;
+    HANDLE process=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid);
+    if(!process)return false;
+    bool ok=QueryFullProcessImageNameW(process,0,path,&length)!=FALSE;
+    CloseHandle(process);
+    auto slash=ok?wcsrchr(path,L'\\'):nullptr;
+    return slash&&!_wcsicmp(slash+1,L"msedgewebview2.exe");
+}
+
 // Hit test only inside the approved client. An off-display click must never warp the
 // system cursor onto another application or fall back to desktop-wide SendInput.
 bool clientMouse(Pixel p,const std::string& op,int a,int b){
@@ -377,9 +403,21 @@ bool clientMouse(Pixel p,const std::string& op,int a,int b){
         DWORD pid=0;
         RECT client;
         local={p.x,p.y};
-        if(!GetWindowThreadProcessId(w,&pid)||pid!=selected.pid||!IsWindowEnabled(w)||
+        if(!GetWindowThreadProcessId(w,&pid)||!IsWindowEnabled(w)||
            !ScreenToClient(w,&local)||!GetClientRect(w,&client)||!PtInRect(&client,local))return false;
+        if(pid!=selected.pid){
+            if(!embeddedWebView(GetParent(w),w))return false;
+            break;
+        }
         HWND child=ChildWindowFromPointEx(w,local,CWP_SKIPINVISIBLE|CWP_SKIPTRANSPARENT);
+        // WinForms wraps WebView2 in a transparent host. Don't redirect
+        // ordinary transparent overlays or video compositor surfaces.
+        if(child==w){
+            HWND wrap=ChildWindowFromPointEx(w,local,CWP_SKIPINVISIBLE);
+            DWORD owner=0;
+            if(wrap&&wrap!=w&&GetWindowThreadProcessId(wrap,&owner)&&owner==selected.pid&&
+               FindWindowExW(wrap,nullptr,L"Chrome_WidgetWin_0",nullptr))child=wrap;
+        }
         if(!child)return false;
         if(child==w)break;
         if(depth==15)return false;
@@ -500,7 +538,7 @@ bool mouse(Position location,std::string op,int a,int b){
             DWORD owner=0;
             HWND w=parked.pressed;
             if(parked.dragging&&selected.valid()&&w&&GetWindowThreadProcessId(w,&owner)&&
-               owner==selected.pid&&GetAncestor(w,GA_ROOT)==handle()&&
+               (owner==selected.pid||embeddedWebView(GetParent(w),w))&&GetAncestor(w,GA_ROOT)==handle()&&
                !PostMessageW(w,WM_CANCELMODE,0,0))return false;
             parked.dragging=false;
             parked.pressed=nullptr;
@@ -562,11 +600,11 @@ void probe(){
 #endif
 int main(int argc,char** argv){
 #ifdef SPAN_AUDIO
-    if(argc==3&&std::string(argv[1])=="--app-audio"){
+    if(argc==3&&(std::string(argv[1])=="--app-audio"||std::string(argv[1])=="--move-audio")){
         char* end=nullptr;
         Id id=strtoull(argv[2],&end,10);
         if(!id||*end)return 2;
-        return captureAppAudio(id);
+        return captureAppAudio(id,std::string(argv[1])=="--move-audio");
     }
 #endif
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

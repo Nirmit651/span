@@ -10,10 +10,12 @@ Span is a **preview** for two computers you trust. Install the same version on b
 
 | Computer | How to get it |
 | --- | --- |
-| Apple silicon Mac with macOS 14 or later | [Mac preview and checksum](https://github.com/Nirmit651/span/releases/tag/v0.1.0-preview.1) |
-| Windows 11 x64 PC | [Build from source](#build) at the same tag. A Microsoft Store listing is planned. |
+| Apple silicon Mac with macOS 14 or later | [Mac preview (.dmg)](https://github.com/Nirmit651/span/releases/download/v0.1.1-preview.1/Span-0.1.1-macOS-arm64-preview.dmg) |
+| Windows 11 x64 PC | [Unsigned Windows setup (.msi)](https://github.com/Nirmit651/span/releases/download/v0.1.1-preview.1/Span-0.1.1-Windows-x64-setup-unsigned.msi) |
 
-**Before opening the Mac preview** — Apple hasn't notarized this build. It uses an ad hoc signature and macOS may block the first launch. Read the [installation and verification steps](docs/faq.md#how-do-i-install-the-mac-preview). If you trust the download and the warning is about an unverified developer, look for **Open Anyway** in System Settings → Privacy & Security. Leave system protections enabled.
+On Windows, quit older copies and open the MSI once. Start **Span** from the desktop or Start menu. Windows may warn about the unsigned installer. The [release guide](https://github.com/Nirmit651/span/releases/tag/v0.1.1-preview.1) covers setup, optional checksums and limitations of the downloadable builds.
+
+**Before opening the Mac preview** — Apple hasn't notarized this build. It uses an ad hoc signature and macOS may block the first launch. Read the [installation and verification steps](docs/faq.md#how-do-i-install-the-mac-preview). If macOS can’t verify Span, go to **System Settings → Privacy & Security**, scroll down to **Security** and click **Open Anyway** next to Span.
 
 ## First share
 
@@ -28,6 +30,7 @@ On Mac, grant **Screen & System Audio Recording** to share other apps and **Acce
 
 - **Move windows.** Use **Arrange** to match the edges on your desk. Enable **Window dragging**, then drag a restored window by its title bar to the shared edge and release. For view-only sharing, use the picker and leave control off.
 - **Move one tab’s sound.** Click **Request sound** in the viewer. On the sender choose the playing tab in the browser and enable **Share tab audio**. Use **Return sound** to send audio back while keeping the viewer open.
+- **Move a desktop app’s sound.** Start playback, click **Request sound** and choose the viewer only on the sender. This affects the whole app. It requires [compatible playback and setup](docs/faq.md#how-do-i-play-a-desktop-app-on-just-one-computer).
 - **Cross with the pointer.** Enable **Keyboard & mouse** on both computers. With no mouse button down, pause at the shared edge and keep moving across.
 - **Send files.** Drop selected files into Workspace or choose **Send files**. Accept them on the receiver. **Shared clipboard** is a separate opt-in on both computers. Turn it off before copying sensitive content.
 
@@ -40,7 +43,7 @@ Use Git with SHA-256 repository support, Node.js 24 LTS and npm. On Mac install 
 ```sh
 git clone https://github.com/Nirmit651/span.git
 cd span
-git switch --detach v0.1.0-preview.1
+git switch --detach v0.1.1-preview.1
 npm ci
 npm run build
 npm test

@@ -123,6 +123,23 @@ test('only one edge probe is pending and late replies cannot replay a queued cli
   control.stop()
 })
 
+test('moving app sound requests a graceful route restore and rejects late packets', async (t) => {
+  const spawn = mockHelper(t)
+  const { appAudio } = await import('../src/audio.ts')
+  const wc = { send: t.mock.fn(), isDestroyed: () => false }
+  const pipe = appAudio(wc, 42, 1, true)
+  assert.deepEqual(spawn.calls[0].arguments[1], ['--move-audio', '42'])
+  const helper = spawn.calls[0].result
+  helper.stderr.write('ready\n')
+  pipe.close()
+  assert.ok(helper.stdin.writableEnded)
+  helper.stdout.write(Buffer.alloc(3840))
+  helper.emit('exit', 0)
+  t.mock.timers.tick(7000)
+  assert.equal(helper.kill.mock.callCount(), 0)
+  assert.equal(wc.send.mock.callCount(), 0)
+})
+
 test('audio accepts a fragmented readiness line and rejects a misleading substring', async (t) => {
   const spawn = mockHelper(t)
   const { appAudio } = await import('../src/audio.ts')

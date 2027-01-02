@@ -284,7 +284,10 @@ function portableZip(root, app, file) {
   const tar = join(env.SystemRoot, 'System32', 'tar.exe')
   const check = join(root, 'unpacked')
   mkdirSync(check)
-  run(tar, '-a', '-cf', file, '-C', app, '.')
+  // Explorer can reject the "./" entry that bsdtar writes for a directory named ".".
+  run(tar, '-a', '-cf', file, '-C', app, '--', ...readdirSync(app))
+  const entries = execFileSync(tar, ['-tf', file], { encoding: 'utf8' })
+  if (/^\.([/\\]|$)/m.test(entries)) throw Error('Portable ZIP contains a dot directory')
   run(tar, '-xf', file, '-C', check)
 }
 
@@ -324,27 +327,32 @@ export async function makeInstaller(
   root,
   app,
   version,
-  { signed, notarize, portable, preview, store },
+  { signed, notarize, portable, msi, preview, store },
 ) {
   let status = 'development'
   if (store) status = 'store-submission'
   else if (preview) status = 'preview'
   else if (portable) status = 'portable-unsigned'
+  else if (msi) status = 'setup-unsigned'
   else if (signed) status = mac && !notarize ? 'unnotarized' : 'signed'
   const name =
     ['Span', version, mac ? 'macOS' : 'Windows', process.arch, status].join('-') +
-    (mac ? '.dmg' : portable ? '.zip' : '.msix')
+    (mac ? '.dmg' : portable ? '.zip' : msi ? '.msi' : '.msix')
   const file = join(root, name)
   if (mac) dmg(root, file, signed, notarize)
   else {
     if (portable) portableZip(root, app, file)
-    else msix(root, app, file, version, signed, store)
+    else if (msi) {
+      const { makeMsi } = await import('./windows-msi.mjs')
+      makeMsi(root, app, file, version)
+    } else msix(root, app, file, version, signed, store)
     checkWindowsPayload(app, join(root, 'unpacked'))
   }
   if (
     preview ||
     store ||
     portable ||
+    msi ||
     env.GITHUB_ACTIONS === 'true' ||
     env.SPAN_CHECK_INSTALLER === '1'
   )

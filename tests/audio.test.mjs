@@ -133,7 +133,7 @@ test('a failed audio attachment disposes of its graph and permits a fresh attemp
 test('app capture never escalates to system capture on unknown or stale input', () => {
   for (const value of [undefined, true, 'all', 'app', {}, 'local'])
     assert.equal(audioMode(value), 'local')
-  for (const value of ['application', 'system']) assert.equal(audioMode(value), value)
+  for (const value of ['application', 'system', 'move']) assert.equal(audioMode(value), value)
 })
 test('split native audio joins on stereo boundaries and slow renderers skip stale PCM', () => {
   const packets = new AudioPackets()

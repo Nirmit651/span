@@ -11,15 +11,21 @@ git status --short
 git rev-parse HEAD
 npm run installer -- --preview
 cd out/installers
-shasum -a 256 -c Span-0.1.0-macOS-arm64-preview.dmg.sha256
+shasum -a 256 -c Span-0.1.1-macOS-arm64-preview.dmg.sha256
 ```
 
 Update the filename when changing versions. The command ignores any private development signing identity, uses ad hoc signing and checks the installed payload in a temporary directory. It doesn't submit anything to Apple. The preview can't establish a verified publisher. A local test launch doesn't reproduce Gatekeeper's first launch after a browser download.
 
 1. Confirm the tree was clean and both CI jobs passed for the intended commit. Review the DMG, its Applications shortcut, notices, app version, architecture and checksum. Check that the archive has no local profiles or development certificates.
-2. In [GitHub Releases](https://github.com/Nirmit651/span/releases) choose **Draft a new release**. Select a new tag such as `v0.1.0-preview.1` at the exact tested commit. Use a new version and tag for each future release.
-3. Attach only the matching DMG and its `.sha256` file. Mark **pre-release**. Put the [first-launch warning and verification steps](faq.md#how-do-i-install-the-mac-preview) above the change list. Include supported systems and the matching Windows build instructions. Review the draft before publishing. See [GitHub's release guide](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository).
+2. In [GitHub Releases](https://github.com/Nirmit651/span/releases) choose **Draft a new release**. Select a new tag such as `v0.1.1-preview.1` at the exact tested commit. Use a new version and tag for each future release.
+3. Attach the DMG, [Windows setup](#windows-setup-on-github) and their `.sha256` files. Mark **pre-release**. List one download per platform, installation and first-launch warnings, then pairing, controls, sound options and limitations. Review the draft before publishing. See [GitHub's release guide](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository).
 4. Download the published files and compare the checksum. Test the browser download on a clean Mac. Use the specific tag link for a preview, since GitHub's latest stable release link can skip it. Update the [website](#website) separately.
+
+## Windows setup on GitHub
+
+Build on Windows 11 x64 with WiX Toolset 3.14.1. Set `SPAN_WIX_BIN` to the folder containing `candle.exe`, `light.exe` and `dark.exe` or put it on PATH. Run `npm run installer:windows`. WiX validates the MSI. Span extracts it, compares every file with the staged app and checks launch and audio with a disposable profile.
+
+Use the `-setup-unsigned.msi` and its checksum from `out/installers`. Check that the installer places the app in `%LOCALAPPDATA%\Span`, creates Desktop and Start shortcuts for the current user and supports removal from Installed apps. Quit Span before testing an upgrade. Test both shortcuts. Check that the app can share a test window without any optional drivers. The installer doesn't contain a display driver or audio cable. Leave the Store submission package, build records, WiX intermediates and local profiles off the release.
 
 ## Windows Microsoft Store
 

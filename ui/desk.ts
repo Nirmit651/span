@@ -256,6 +256,11 @@ function render(s: any) {
   machine('here', s.mac, s.mac ? 'This Mac' : 'This PC')
   const otherMac = s.peer?.mac ?? !s.mac
   const other = otherMac ? 'Mac' : 'Windows PC'
+  hide('windowsDrivers', s.mac)
+  label(
+    'moveApp',
+    'Move whole app to ' + other + ' only' + (s.mac ? ' (macOS 14.2+)' : ' (VB-CABLE)'),
+  )
   machine('there', otherMac, online || code ? other : 'Other computer')
   label('confirm', s.accepted ? 'Waiting for confirmation…' : 'Codes match')
   field('confirm').disabled = s.accepted
@@ -410,7 +415,6 @@ function render(s: any) {
   label('placementHint', placementHint(s, sharing, windows.length, access))
   hide('displaySetup', s.mac || !online || !s.playbackBuild || !!s.playback || !!s.standby)
   field('checkDisplay').disabled = !s.access
-  hide('driverGuide', s.displayStatus !== 'unavailable')
   label(
     'displayStatus',
     s.displayStatus === 'disconnected'
@@ -569,6 +573,7 @@ type SoundRow = {
   tabSound: boolean
   tabLive: boolean
   soundEnabled: boolean
+  moveApp: boolean
   canMoveSound: boolean
   canShowChooser: boolean
   sourceHidden: boolean
@@ -610,15 +615,23 @@ function renderSound(windows: SoundRow[], other: string) {
           'tab',
         ),
       )
+    output.add(new Option('App → ' + other + ' only', 'move'))
     output.add(new Option('Whole app on both', 'application'))
-    output.value = w.tabSound ? 'tab' : w.soundEnabled ? 'application' : 'local'
+    output.value = w.tabSound
+      ? 'tab'
+      : w.moveApp
+        ? 'move'
+        : w.soundEnabled
+          ? 'application'
+          : 'local'
     output.disabled = w.sourceHidden && !w.soundEnabled
     if (w.sourceHidden)
       for (const option of Array.from(output.options))
         option.disabled = !option.selected && option.value !== 'local'
     output.onchange = () => {
       const mode = output.value
-      void call(mode === 'tab' ? 'tabSound' : 'appSound', { session, enabled: mode !== 'local' })
+      const op = mode === 'tab' ? 'tabSound' : mode === 'move' ? 'moveAppSound' : 'appSound'
+      void call(op, { session, enabled: mode !== 'local' })
     }
     row.append(output)
     list.append(row)
@@ -749,7 +762,16 @@ $('confirm').onclick = () => call('confirm', code)
 for (const id of ['control', 'drag', 'clip', 'fileDrag', 'saveDrops'])
   $(id).onchange = () => call(id, field(id).checked)
 $('explorer').onchange = () => call('explorer', field('explorer').checked)
-for (const op of ['checkDisplay', 'displaySettings', 'driverGuide']) $(op).onclick = () => call(op)
+for (const op of ['checkDisplay', 'displaySettings']) $(op).onclick = () => call(op)
+for (const op of ['driverGuide', 'cableGuide', 'volumeMixer']) {
+  const button = field(op)
+  button.onclick = () => {
+    button.disabled = true
+    // Windows can take several seconds to bring the external page forward.
+    setTimeout(() => (button.disabled = false), 10000)
+    void call(op)
+  }
+}
 $('moveAsideOnDrop').onchange = () => {
   const value = field('moveAsideOnDrop').value
   return value.startsWith('display:')

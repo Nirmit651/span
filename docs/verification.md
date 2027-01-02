@@ -27,11 +27,20 @@ For a disposable identity, start both packaged apps with `--temporary`. Quit fro
 Use a test desktop with one enabled, disconnected MikeTheTech monitor and a physical primary. With Chrome installed, run the following in an interactive session. It can change display topology.
 
 ```sh
+npm run check:windows -- --windows-playback --playback-display
 npm run check:windows -- --windows-playback --playback-display --browser=chrome --ready-display
 npm run check:windows -- --windows-playback --playback-display --browser=chrome --ready-display --short-browser
 ```
 
 Compare with the same tests without `--ready-display`. Check that the original size and position return, the primary display stays selected and the extra monitor disconnects after the last return when dragging is off.
+
+The first command shares a desktop test window. It checks decoded motion and a click in the same viewer after **Show original** followed by minimizing the source. Also exercise a windowed WebView2 host with a local page. Count pointer down, up and click on a button. Expect exactly one of each and no event in an overlapping window. Try a local clip in a desktop player. Check play, seek and scroll while the source is on the temporary display and repeat after minimizing it.
+
+### Desktop app sound
+
+1. Use different tone generators in two separate apps. Start both on the sender. Leave the system output unchanged. For Windows use a single standard VB-CABLE with the usual speakers as default. For Mac use macOS 14.2 or later with audio sharing permission.
+2. Request the first app’s sound and choose the viewer only. Listen for the first tone on the viewer and the second tone on the original speakers. On Windows check each app’s active playback device in Volume mixer. Return sound and confirm both outputs match their starting values. Repeat after ending the share and after disconnecting.
+3. Try a player that ignores output changes. Verify an unsuccessful move stops sharing sound, restores the original setting and leaves video active. Verify the user can ask again. Test closing the source before returning sound and check its output on relaunch. Test **Play on both** separately.
 
 ## Two-computer release pass
 

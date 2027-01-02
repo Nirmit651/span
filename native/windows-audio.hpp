@@ -7,6 +7,7 @@
 #include <vector>
 #include <cstdio>
 #include <atomic>
+#include "windows-route.hpp"
 #if __has_include(<audioclientactivationparams.h>)
 #include <audioclientactivationparams.h>
 #endif
@@ -41,7 +42,7 @@ public:
         return S_OK;
     }
 };
-static int captureAppAudio(Id id){
+static int captureAppAudio(Id id,bool move){
     HWND w=reinterpret_cast<HWND>(static_cast<uintptr_t>(id));
     SpanLoopback params;
     if(!IsWindowVisible(w)||!GetWindowThreadProcessId(w,&params.pid)||!params.pid||
@@ -70,16 +71,24 @@ static int captureAppAudio(Id id){
         FAILED(client->GetService(__uuidof(IAudioCaptureClient),reinterpret_cast<void**>(&reader)))||
         FAILED(client->SetEventHandle(sample))||FAILED(client->Start()))return 2;
     _setmode(_fileno(stdout),_O_BINARY);
-    std::thread([]{getchar();ExitProcess(0);}).detach();
+    static std::atomic<bool> done=false;
+    std::thread([]{getchar();done=true;}).detach();
+    AppRoute route;
+    if(move&&(FAILED(RoInitialize(RO_INIT_MULTITHREADED))||!route.start(params.pid,done)))return 2;
+    ULONGLONG checkRoute=GetTickCount64()+1000;
     fprintf(stderr,"ready\n");fflush(stderr);
     std::vector<BYTE> silence(8192*4);
-    for(;;){
+    while(!done){
         DWORD pid=0;
         if(!GetWindowThreadProcessId(w,&pid)||pid!=params.pid)return 2;
+        if(move&&GetTickCount64()>=checkRoute){
+            if(!route.routed())return 2;
+            checkRoute=GetTickCount64()+1000;
+        }
         DWORD result=WaitForSingleObject(sample,500);
         if(result==WAIT_TIMEOUT)continue;
         if(result!=WAIT_OBJECT_0)return 2;
-        for(;;){
+        while(!done){
             UINT32 count=0;
             if(FAILED(reader->GetNextPacketSize(&count)))return 2;
             if(!count)break;
@@ -91,4 +100,5 @@ static int captureAppAudio(Id id){
             if(FAILED(reader->ReleaseBuffer(count)))return 2;
         }
     }
+    return 0;
 }

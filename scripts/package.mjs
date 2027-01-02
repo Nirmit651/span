@@ -18,9 +18,10 @@ const pkg = require('../package.json')
 const mac = process.platform === 'darwin'
 const refresh = process.argv[2] === '--refresh'
 const portable = process.argv.includes('--portable')
+const msi = process.argv.includes('--msi')
 const preview = process.argv.includes('--preview')
 const store = process.argv.includes('--store')
-const installer = portable || process.argv.includes('--installer')
+const installer = portable || msi || process.argv.includes('--installer')
 const stage = process.argv.includes('--stage')
 const signed = process.argv.includes('--signed')
 const notarize = process.argv.includes('--notarize')
@@ -38,13 +39,14 @@ if (
             '--stage',
             '--installer',
             '--portable',
+            '--msi',
             '--signed',
             '--notarize',
             '--preview',
             '--store',
           ].includes(a),
       )) ||
-  (portable && (process.platform !== 'win32' || process.argv.length !== 3)) ||
+  ((portable || msi) && (process.platform !== 'win32' || process.argv.length !== 3)) ||
   (preview && (!mac || process.arch !== 'arm64')) ||
   (store && process.platform !== 'win32') ||
   ((preview || store) && (!installer || signed || refresh)) ||
@@ -253,6 +255,12 @@ if (mac) {
   const icons = [16, 24, 32, 48, 64, 128, 256].map((n) =>
     Data.RawIconItem.from(readFileSync(`assets/span-${n}.png`), n, n, 32),
   )
+  if (msi) {
+    // Using Span.exe as an MSI icon embeds the entire runtime a second time.
+    const icon = new Data.IconFile()
+    icon.icons = icons.map((data) => ({ data }))
+    writeFileSync(join(root, 'Span.ico'), Buffer.from(icon.generate()))
+  }
   for (const group of groups)
     Resource.IconGroupEntry.replaceIconsForResource(resources.entries, group.id, group.lang, icons)
   if (installer) {
@@ -288,7 +296,7 @@ if (installer) {
     stdio: 'inherit',
     timeout: 90000,
   })
-  await makeInstaller(root, out, version, { signed, notarize, portable, preview, store })
+  await makeInstaller(root, out, version, { signed, notarize, portable, msi, preview, store })
   rmSync(root, { recursive: true })
 } else {
   const record = await recordBuild(out, 'out/build-records', ...buildInfo)

@@ -77,7 +77,18 @@ if (import.meta.main) {
           env._LINK_,
         ]),
   ]
-  const libs = ['user32', 'dwmapi', 'shell32', 'ole32', 'oleacc', 'oleaut32', 'uuid']
+  const libs = [
+    'user32',
+    'dwmapi',
+    'shell32',
+    'ole32',
+    'oleacc',
+    'oleaut32',
+    'uuid',
+    ...(zig
+      ? ['api-ms-win-core-winrt-l1-1-0', 'api-ms-win-core-winrt-string-l1-1-0']
+      : ['runtimeobject']),
+  ]
   const args = zig
     ? [
         'c++',

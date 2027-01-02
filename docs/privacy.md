@@ -15,6 +15,8 @@ This notice covers the Span desktop application. Span connects two computers ove
 
 Span uses encrypted peer connections. Discovery announcements are visible to the local network. The app does not need camera or microphone access. Mac screen recording and accessibility permissions allow window sharing and input. Browser tab audio uses a local chooser and the browser's own sharing prompt.
 
+Moving desktop sound applies to the selected app. Its other windows and child processes may also be audible. The optional Windows move uses the VB-CABLE playback device. Span changes that app’s output preference and attempts to restore it on return. Windows can keep that preference if the player or helper exits unexpectedly. [See recovery steps](faq.md#how-do-i-play-a-desktop-app-on-just-one-computer). Driver setup links open third-party sites in your browser. Drivers are installed separately.
+
 ## What stays on the devices?
 
 The app protects saved pairing keys, the trusted device fingerprint and layout using operating-system storage. It keeps local preferences. Temporary file transfers use local staging folders. Interrupted cleanup can leave staged files. The app doesn't save a recording of your session. The receiving computer or someone using it can still save what you share. Clipboard history and files saved elsewhere can outlive a session.

@@ -26,7 +26,7 @@ export function windowSession(
     parkingPoint?: () => Electron.Point | { display: number } | undefined
     begin: (slot: number) => number
     end: () => void
-    requestSound: (title: string, signal: AbortSignal) => Promise<'application' | 'local'>
+    requestSound: (title: string, signal: AbortSignal) => Promise<'application' | 'move' | 'local'>
   },
 ) {
   const { desktop, state, warning } = host
@@ -40,6 +40,7 @@ export function windowSession(
   let audioPipe: ReturnType<typeof appAudio> | undefined
   let audioWindow = 0
   let soundEnabled = false
+  let moveApp = false
   let tabSound = false
   let tabLive = false
   let chooserTag = ''
@@ -66,6 +67,7 @@ export function windowSession(
   }
   let arrival: number | undefined
   let parkOnDisplay = false
+  let resumeAfterShow: 'playback' | 'aside' | undefined
   if (!mac)
     control.playback.unavailable = () => {
       if (video?.sender && !control.failed && !control.parked && !resizeWindow && host.shortcut())
@@ -122,33 +124,40 @@ export function windowSession(
     if (video?.sender) announceControl()
     state()
   }
-  function setAppSound(enabled: boolean, tab = false) {
+  function setAppSound(mode: 'local' | 'application' | 'move' | 'tab') {
+    const enabled = mode !== 'local'
+    const tab = mode === 'tab'
     if (!video?.sender || !audioWindow || !soundReady) return
     if (tab && !browser) return
     consent?.abort()
     consent = undefined
     if (enabled && sourceHidden) {
       if (!soundEnabled) {
+        moveApp = false
         status = 'Sharing one window'
         link.send('soundDeclined', { token })
+        link.send('soundOffered', { token })
       }
       warning('Restore the original before sharing app sound.')
       return
     }
-    const returning = tabSound
+    const returning = soundEnabled
     chooserTag = ''
     tabLive = false
     tabSound = enabled && tab
+    moveApp = mode === 'move'
     soundEnabled = enabled
     audioPipe?.close()
     audioPipe = undefined
     status = tabSound
       ? 'Choose a tab in your browser'
-      : enabled
-        ? 'Sharing one window with app audio'
-        : 'Sharing one window'
+      : moveApp
+        ? 'Sending app sound to the other computer'
+        : enabled
+          ? 'Sharing one window with app audio'
+          : 'Sharing one window'
     video.wc.send('update', 'appSound', { version: ++soundVersion, enabled, tab: tabSound })
-    link.send('soundActive', { token, value: enabled && !tabSound, tab: tabSound })
+    link.send('soundActive', { token, value: enabled && !tabSound, tab: tabSound, canReturn: true })
     if (returning && !enabled) {
       asked = false
       link.send('soundOffered', { token })
@@ -166,7 +175,7 @@ export function windowSession(
     asked = true
     // The browser's per-tab picker is the local grant. Never fall back to
     // application audio if the user cancels it.
-    if (browser) return setAppSound(true, true)
+    if (browser) return setAppSound('tab')
     const current = video
     const pending = (consent = new AbortController())
     const timeout = setTimeout(() => pending.abort(), 30000)
@@ -174,7 +183,7 @@ export function windowSession(
     clearTimeout(timeout)
     if (current !== video || pending !== consent) return
     consent = undefined
-    if (approved !== 'local' && !pending.signal.aborted && !sourceHidden) setAppSound(true)
+    if (approved !== 'local' && !pending.signal.aborted && !sourceHidden) setAppSound(approved)
     else link.send('soundDeclined', { token })
   }
   function finish(notify = true) {
@@ -184,7 +193,7 @@ export function windowSession(
     consent = undefined
     asked = false
     audioWindow = 0
-    soundReady = soundEnabled = tabSound = tabLive = false
+    soundReady = soundEnabled = tabSound = tabLive = moveApp = false
     chooserTag = ''
     browser = undefined
     audioPipe?.close()
@@ -199,6 +208,7 @@ export function windowSession(
     viewerId = 0
     arrival = undefined
     parkOnDisplay = false
+    resumeAfterShow = undefined
     clearTimeout(deadline)
     clearInterval(watch)
     if (notify) link.send('stop', { token })
@@ -243,15 +253,12 @@ export function windowSession(
       const id = Number(source.id.split(':')[1])
       control.target(id)
       if (audio !== 'system') audioWindow = id
-      soundEnabled = audio === 'application'
+      moveApp = audio === 'move'
+      soundEnabled = audio === 'application' || moveApp
     }
     const sharing =
       'Sharing one window' +
-      (audio === 'system'
-        ? ' and all system audio'
-        : audio === 'application'
-          ? ' with app audio'
-          : '')
+      (audio === 'system' ? ' and all system audio' : soundEnabled ? ' with app audio' : '')
     status = source ? sharing : 'Receiving one window'
 
     const end = () => {
@@ -263,13 +270,14 @@ export function windowSession(
       control.sourceStatus = (reply, visibility) => {
         if (current !== video || currentGeneration !== reply) return
         lastReply = Date.now()
-        if (visibility !== 'visible' && visibility !== 'hidden') {
+        const minimized = !mac && visibility === 'minimized'
+        if (visibility !== 'visible' && visibility !== 'hidden' && !minimized) {
           end()
           return warning(
             'Sharing stopped because the original closed or could no longer be identified.',
           )
         }
-        const hidden = visibility === 'hidden'
+        const hidden = minimized || visibility === 'hidden'
         // Capture can end before the next minimize poll.
         // Only a verified hidden original may wait for capture to resume.
         if (captureEnded && !hidden) {
@@ -289,6 +297,23 @@ export function windowSession(
           announceControl()
           link.send('sourceHidden', { token, value: hidden })
           state()
+        }
+        // Show original is temporary. Only a real minimize of that same window
+        // can resume its earlier placement. Never reveal a cloaked desktop.
+        if (
+          minimized &&
+          resumeAfterShow &&
+          !control.parked &&
+          !control.playback.phase &&
+          control.available &&
+          host.shortcut() &&
+          !resizeWindow &&
+          !crossing()
+        ) {
+          const mode = resumeAfterShow
+          resumeAfterShow = undefined
+          if (mode === 'playback') startPlayback(true)
+          else control.write(parkCommand())
         }
         // A just-restored window may be visible before the OS can capture it.
         // Each attempt requires a fresh native check of the same owner and window.
@@ -336,7 +361,7 @@ export function windowSession(
     return current
   }
 
-  function startPlayback() {
+  function startPlayback(recoverMinimize = false) {
     if (
       !video?.sender ||
       !sourceId ||
@@ -346,7 +371,7 @@ export function windowSession(
       !desktop.available ||
       !host.shortcut() ||
       resizeWindow ||
-      sourceHidden ||
+      (sourceHidden && !recoverMinimize) ||
       desktop.receiving ||
       desktop.portal
     )
@@ -418,7 +443,7 @@ export function windowSession(
       soundReady = true
       if (soundEnabled) {
         soundEnabled = false
-        setAppSound(true)
+        setAppSound(moveApp ? 'move' : 'application')
       } else {
         link.send('soundOffered', { token })
         state()
@@ -428,7 +453,7 @@ export function windowSession(
       if (crossing()) link.send('soundOffered', { token })
       else void requestSound()
     }
-    if (op === 'returnSound' && video.sender && tabSound) setAppSound(false)
+    if (op === 'returnSound' && video.sender && soundReady && soundEnabled) setAppSound('local')
     if ((op === 'soundOffered' || op === 'soundDeclined') && !video.sender)
       video.wc.send('update', op)
     if (
@@ -440,6 +465,7 @@ export function windowSession(
       !blockedVideo()
     ) {
       parkOnDisplay = false
+      if (!mac) resumeAfterShow = control.playback.phase === 'playing' ? 'playback' : 'aside'
       control.write('unpark')
     }
     if (op === 'soundActive' && !video.sender && typeof d === 'boolean') {
@@ -450,7 +476,7 @@ export function windowSession(
         data.pcm > 0 &&
         data.pcm <= 0xffffffff
       video.wc.send('update', 'tabSound', pcm ? data.pcm : data.tab === true)
-      video.wc.send('update', 'soundActive', d)
+      video.wc.send('update', 'soundActive', d && !data.tab && data.canReturn === true ? 'app' : d)
     }
     if (op === 'presented' && video.sender) moveAside()
     if (op === 'access' && !video.sender && typeof d === 'boolean') {
@@ -530,11 +556,11 @@ export function windowSession(
       !audioPipe
     ) {
       if (sourceHidden) {
-        setAppSound(false)
+        setAppSound('local')
         return warning('Restore the original before sharing app sound.')
       }
       if (tabSound) {
-        if (!browser) return setAppSound(false)
+        if (!browser) return setAppSound('local')
         const version = soundVersion
         audioPipe = tabAudio(
           video.wc,
@@ -556,7 +582,7 @@ export function windowSession(
           },
           (failed) => {
             if (!video?.sender || soundVersion !== version || !tabSound) return
-            setAppSound(false)
+            setAppSound('local')
             if (failed) warning('Tab audio unavailable. Check the browser and try again.')
           },
           (tag) => {
@@ -570,7 +596,7 @@ export function windowSession(
               control.write('minimizeChooser ' + audioWindow + ' ' + tag)
           },
         )
-      } else audioPipe = appAudio(video.wc, audioWindow, soundVersion)
+      } else audioPipe = appAudio(video.wc, audioWindow, soundVersion, moveApp)
       return
     }
     if (op === 'audioAck' && data === soundVersion) return audioPipe?.ack()
@@ -626,7 +652,14 @@ export function windowSession(
     if (op === 'audioUnavailable' && video.sender) {
       if (audioWindow) {
         if (!soundEnabled || data !== soundVersion) return
-        setAppSound(false)
+        const moving = moveApp
+        setAppSound('local')
+        if (moving)
+          return warning(
+            mac
+              ? 'Could not move app sound. Start playback first and check system audio permission on macOS 14.2 or later.'
+              : 'Could not move app sound. Start playback first. Check Settings → Optional Windows drivers and the app’s output in Windows Volume mixer.',
+          )
       } else status = 'Sharing one window'
       warning('Audio unavailable. Sharing video only.')
     }
@@ -642,8 +675,10 @@ export function windowSession(
     if (!video?.sender) return
     if (op === 'stop') return finish()
     if (op === 'showChooser' && value) showChooser()
-    if (op === 'appSound' && (soundEnabled !== value || tabSound)) setAppSound(value)
-    if (op === 'tabSound' && value && !tabSound) setAppSound(true, true)
+    if (op === 'appSound' && (soundEnabled !== value || tabSound || moveApp))
+      setAppSound(value ? 'application' : 'local')
+    if (op === 'moveAppSound' && value && !moveApp) setAppSound('move')
+    if (op === 'tabSound' && value && !tabSound) setAppSound('tab')
     if (op === 'input') {
       controlWindow = value && control.available && shortcut
       if (!controlWindow) control.write('reset')
@@ -651,11 +686,14 @@ export function windowSession(
     }
     if (op === 'park' && control.available && shortcut && !control.playback.phase) {
       parkOnDisplay = false
+      resumeAfterShow = undefined
       if (!value) control.write('unpark')
       if (value && !control.parked && !resizeWindow) control.write(parkCommand())
     }
-    if (op === 'resize' && !control.parked && !control.playback.phase)
+    if (op === 'resize' && !control.parked && !control.playback.phase) {
       resizeWindow = value && control.available && shortcut
+      if (resizeWindow) resumeAfterShow = undefined
+    }
   }
   return {
     slot,
@@ -698,6 +736,7 @@ export function windowSession(
     },
     restore() {
       parkOnDisplay = false
+      resumeAfterShow = undefined
       if (video?.sender) control.write('unpark')
     },
     snapshot() {
@@ -705,6 +744,7 @@ export function windowSession(
         input: controlWindow,
         soundSession: audioWindow && soundReady ? token : '',
         soundEnabled,
+        moveApp,
         tabSound,
         tabLive,
         canShowChooser: !!chooserTag,

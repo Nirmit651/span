@@ -1,7 +1,7 @@
 {
   "name": "span",
   "productName": "Span",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "license": "PolyForm-Noncommercial-1.0.0",
   "description": "Pair two nearby desktops and share an individual live window",
@@ -15,6 +15,7 @@
     "av": "electron . --span-test --av-test",
     "site:test": "electron scripts/check-site.cjs",
     "installer": "npm run build && node scripts/package.mjs --installer",
+    "installer:windows": "npm run build && node scripts/package.mjs --msi",
     "release:check": "node scripts/check-release.mjs",
     "package": "npm run build && node scripts/package.mjs",
     "frame": "electron . --span-test --frame-test",

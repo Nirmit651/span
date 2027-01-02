@@ -224,7 +224,21 @@ async function checkGrants(link: Link) {
   resolve(true)
   await wait(10)
   assert.equal(s.snapshot().soundEnabled, true)
+  s.receive('returnSound', { token })
+  assert.equal(s.snapshot().soundEnabled, true)
+  s.receive('returnSound', { token: s.token })
+  assert.ok(s.video && !s.snapshot().soundEnabled)
+  const requests = prompts
+  s.receive('requestSound', { token: s.token })
+  assert.equal(prompts, requests + 1)
+  resolve(true)
+  await wait(10)
+  assert.equal(s.snapshot().soundEnabled, true)
   s.settings('appSound', false)
+  s.settings('moveAppSound', true)
+  assert.ok(s.snapshot().soundEnabled && s.snapshot().moveApp)
+  s.receive('returnSound', { token: s.token })
+  assert.ok(!s.snapshot().moveApp && !s.snapshot().soundEnabled)
   s.settings('tabSound', true)
   assert.equal(s.snapshot().soundEnabled, false)
   if (browserPath('chrome')) {
@@ -356,6 +370,22 @@ async function checkGrants(link: Link) {
     if (!mac) {
       writes.length = 0
       control.parked = false
+      s.share(source, { input: true }, undefined, 'aside')
+      s.receive('presented', { token: s.token })
+      control.parked = true
+      s.receive('showOriginal', { token: s.token })
+      assert.equal(writes.at(-1), 'unpark')
+      control.parked = false
+      writes.length = 0
+      control.sourceStatus(1, 'hidden')
+      control.sourceStatus(2, 'minimized')
+      assert.ok(!writes.includes('park'), 'Never re-show a cloaked or stale source')
+      control.sourceStatus(1, 'minimized')
+      control.sourceStatus(1, 'minimized')
+      assert.equal(writes.filter((w) => w === 'park').length, 1)
+      control.sourceStatus(1, 'visible')
+      s.finish(false)
+      writes.length = 0
       s.share(source, {}, undefined, 'playback')
       assert.equal(starts, 2)
       control.playback.unavailable()
@@ -1136,7 +1166,7 @@ async function checkWindowsPlacement(
     }
     sender.share(
       source,
-      {},
+      { input: !!original },
       original ? { id, along: 0.5, origin: original.getBounds() } : undefined,
       virtual ? 'playback' : 'aside',
     )
@@ -1304,6 +1334,23 @@ async function checkWindowsPlacement(
     await until('minimize noticed', () => sender.snapshot().sourceHidden)
     await until('restored', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
     await motion('after automatic restore')
+    sender.receive('showOriginal', { token: sender.token })
+    await until('Show original', () => !sender.control.parked && !sender.control.playback.phase)
+    assert.ok(ids.includes(screen.getDisplayMatching(original.getBounds()).id))
+    original.minimize()
+    await until('minimized after Show original', () => sender.snapshot().sourceHidden)
+    await placement()
+    await until('picture resumed', () => !original.isMinimized() && !sender.snapshot().sourceHidden)
+    await motion('after Show original and minimize')
+    assert.equal(viewer.video, initial)
+    await original.webContents.executeJavaScript(
+      'document.onclick = () => window.clicked = true; void 0',
+    )
+    for (const type of ['down', 'up'])
+      sender.receive('input', { token: sender.token, value: { type, button: 0, x: 0.5, y: 0.5 } })
+    await until('control after minimize', () =>
+      original.webContents.executeJavaScript('!!window.clicked'),
+    )
     if (virtual) {
       const extra = new BrowserWindow({ x: area.x + 55, y: area.y + 55, width: 640, height: 400 })
       try {

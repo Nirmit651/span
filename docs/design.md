@@ -23,11 +23,19 @@ The [connection code](../src/link.ts) exchanges session setup over this channel.
 
 **Control.** The viewer removes the empty borders around the picture when mapping a click. The native helper checks the target and maps to Windows pixels or Mac display points. Desktop pointer crossing uses the screen alignment set in Arrange, independently of a viewer. Input acts on the operating system and can change focus. See the [security limits](security.md).
 
+With **Show original**, the Windows sender remembers whether it had moved that window aside or onto a temporary screen. A later minimize can put it back there. Closing the share or changing placement clears that choice. A hidden window on another desktop stays hidden. Span checks the original window and owning process before sending clicks, including clicks inside an embedded WebView2 control.
+
 ## Sound
 
 By default sound stays at the source. For a browser tab, the sender opens a local chooser and the browser asks which tab to share. The chooser page uses a temporary loopback address and a single-use token. It sends audio from the selected tab to Span on that same computer.
 
 On matching builds, the [tab stream](../ui/tab-stream.ts) sends numbered 20 ms packets of 48 kHz stereo audio. The viewer briefly buffers them to smooth uneven delivery and adjusts picture timing for playback. This adds latency. Late packets and packets from a previous selection are discarded. **Return sound** stops the route while leaving the video running. App and system audio have broader capture scopes.
+
+### Desktop audio
+
+**Play on both** copies app audio. **Play on the other computer only** also asks the sender to silence the chosen app locally. On macOS 14.2 or later a private Core Audio process tap silences the selected process for the duration of the tap. On Windows 11, Span captures the selected process tree through WASAPI process loopback. The optional move uses the per-app output setting and a standard VB-CABLE playback device. The cable’s recording endpoint and the system audio mix are never used for app sound.
+
+The Windows mixer interface is undocumented. Span checks for a compatible interface and an active player, saves the previous app output, requests the cable and checks the playback session. An unsuccessful move stops the stream and attempts to restore the setting. Other apps keep their original output. Windows can remember the preference if the app exits first. Return sound before quitting the player. Apps with a separate renderer, a fixed output device or protected media may not support a move.
 
 ## Files and clipboard
 

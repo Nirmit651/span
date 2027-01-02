@@ -1164,8 +1164,15 @@ async function checkWindowsPlacement(
     if (original) {
       original.removeMenu()
       await original.loadFile(join(__dirname, 'fixture.html'))
-      // The decoder samples the middle scanline, including the native title bar.
-      await original.webContents.insertCSS('i {position:fixed;top:25%;height:50%;left:0;}')
+      // Override the fixture's fixed stripe height so the middle scanline crosses it at any DPI.
+      await original.webContents.insertCSS('body i {position:fixed;top:25%;height:50%;left:0;}')
+      assert.ok(
+        await original.webContents.executeJavaScript(`(() => {
+          const stripe = document.querySelector('i').getBoundingClientRect()
+          return stripe.top < innerHeight / 2 && stripe.bottom > innerHeight / 2
+        })()`),
+        'Motion stripe misses the center of the test window',
+      )
       await wait(600)
     }
     const fixtureId = original?.getMediaSourceId().split(':')[1]

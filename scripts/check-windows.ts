@@ -397,6 +397,7 @@ async function checkGrants(link: Link) {
       control.sourceStatus(1, 'minimized')
       control.sourceStatus(1, 'minimized')
       assert.equal(starts, 3)
+      assert.equal(writes.filter((w) => w === 'rememberzoom').length, 1)
       control.sourceStatus(1, 'visible')
       s.restore()
       control.sourceStatus(1, 'minimized')

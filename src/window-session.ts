@@ -386,6 +386,7 @@ export function windowSession(
     parkOnDisplay = false
     if (!mac && !recoverMinimize) resumeOnMinimize = 'playback'
     desktop.release()
+    if (!mac && recoverMinimize) control.write('rememberzoom')
     control.playback.start(screen.getAllDisplays(), undefined, link.windowLimit)
     return true
   }

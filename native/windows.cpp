@@ -13,7 +13,7 @@ HWND handle(){return reinterpret_cast<HWND>(static_cast<uintptr_t>(target));}
 struct WindowIdentity {
     HWND window;
     DWORD thread,pid;
-    bool browser;
+    bool browser,restoreZoom;
     bool valid() const {
         DWORD owner=0;
         return window&&window==handle()&&thread&&
@@ -302,6 +302,7 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
     Parking saved={selected};
     saved.placement.length=sizeof(WINDOWPLACEMENT);
     if(!saved.valid()||!GetWindowRect(w,&saved.home)||!GetWindowPlacement(w,&saved.placement))return false;
+    if(temporary&&selected.restoreZoom)saved.placement.showCmd=SW_SHOWMAXIMIZED;
     // Give each of the five windows its own exposed strip.
     const int x=MulDiv(16+5*slot,GetDpiForWindow(w),96);
     const int y=MulDiv(24-3*slot,GetDpiForWindow(w),96);
@@ -309,7 +310,15 @@ bool park(int slot,const POINT* destination=nullptr,bool temporary=false){
     parked.onDisplay=destination!=nullptr;
     if(IsZoomed(w)){
         if(!ShowWindowAsync(w,SW_SHOWNOACTIVATE)){parked={};return false;}
-        for(int i=0;i<60&&parked.valid()&&IsZoomed(w);i++)Sleep(5);
+        // The zoom bit can clear before the window leaves its maximized rectangle.
+        const auto& normal=saved.placement.rcNormalPosition;
+        for(int i=0;i<60&&parked.valid();i++){
+            RECT r;
+            if(!IsZoomed(w)&&GetWindowRect(w,&r)&&
+               std::abs((r.right-r.left)-(normal.right-normal.left))<=2&&
+               std::abs((r.bottom-r.top)-(normal.bottom-normal.top))<=2)break;
+            Sleep(5);
+        }
     }
     if(destination){
         if(temporary&&selected.browser){
@@ -646,6 +655,13 @@ int main(int argc,char** argv){
             continue;
         }
         if(line=="park"||(line.size()==5&&line.compare(0,4,"park")==0&&line[4]>='2'&&line[4]<='5')){std::cout<<(park(line=="park"?0:line[4]-'1')?"parked":"parkfailed")<<std::endl;continue;}
+        if(line=="rememberzoom"){
+            // Connecting the display can itself restore a minimized app to normal size.
+            WINDOWPLACEMENT p={sizeof(WINDOWPLACEMENT)};
+            selected.restoreZoom=selected.valid()&&!parked.window&&IsIconic(handle())&&
+                GetWindowPlacement(handle(),&p)&&(p.flags&WPF_RESTORETOMAXIMIZED);
+            continue;
+        }
         if(line.starts_with("playbackvirtual ")){
             playbackDisplay::Output output;
             POINT point;
@@ -653,6 +669,7 @@ int main(int argc,char** argv){
                 playbackDisplay::identify(output)&&playbackDisplay::center(output,point);
             if(ok&&parked.window)unpark();
             std::cout<<(ok&&park(line.back()-'0',&point,true)?"playing":"playbackfailed")<<std::endl;
+            selected.restoreZoom=false;
             continue;
         }
         if(line=="endplayback"){
@@ -668,7 +685,7 @@ int main(int argc,char** argv){
             std::cout<<(ok?"displayparked":"parkfailed")<<std::endl;
             continue;
         }
-        if(line=="unpark"){unpark();continue;}
+        if(line=="unpark"){selected.restoreZoom=false;unpark();continue;}
         if(line=="maintain"){maintainPlacement();continue;}
         if(line.starts_with("source ")){
             std::cout<<line<<" "<<sourceState()<<std::endl;
